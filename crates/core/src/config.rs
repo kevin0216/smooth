@@ -199,6 +199,8 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    /// the number beside the battery (its icon stays)
+    pub battery_percent: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -351,6 +353,7 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            battery_percent: true,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -488,6 +491,14 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn the_battery_keeps_its_number_until_it_is_hidden() {
+        let mut c = Config::parse("[bar]\nmagnify = false");
+        assert!(c.bar.battery_percent, "settings from before the option");
+        c.bar.battery_percent = false;
+        assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.battery_percent);
     }
 
     #[test]

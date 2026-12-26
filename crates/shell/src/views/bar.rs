@@ -306,8 +306,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    if st.cfg.bar.battery_percent {
+                        f.gap(3.0);
+                        f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    }
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));

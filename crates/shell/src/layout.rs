@@ -146,6 +146,18 @@ mod tests {
     }
 
     #[test]
+    fn the_battery_takes_less_space_without_its_number() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let width = |st: &State| bar::size(st, &sh, ctx, Island::Status).0;
+        let none = width(&st);
+        st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: false, saver: false, minutes: None });
+        let full = width(&st);
+        st.cfg.bar.battery_percent = false;
+        assert!(none < width(&st) && width(&st) < full, "the icon stays, its number goes");
+    }
+
+    #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
