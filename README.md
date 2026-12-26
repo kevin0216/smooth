@@ -131,6 +131,9 @@ smooth.exe --install    copies it to your programs, with a shortcut
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
+Turn on *Settings → General → Start with Windows* to have it there as soon as you sign in. Windows takes its time with the startup apps in Task
+Manager, so Smooth is not one of them but a task for your account in the Task Scheduler. A startup entry from an earlier version becomes one by itself.
+
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
 

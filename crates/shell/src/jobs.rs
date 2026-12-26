@@ -49,6 +49,8 @@ pub enum Msg {
     AppsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
+    /// whether Windows starts Smooth, and what went wrong
+    Autostart(bool, Option<String>),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -221,6 +223,23 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                 }
             };
             link.send(Msg::Stats(now, list));
+        }
+    });
+    tx
+}
+
+/// starting with Windows: what the user wants, or None to only look (the Task Scheduler may take a while to answer)
+pub fn startup(link: &Link, trial: bool) -> Sender<Option<bool>> {
+    let (tx, rx) = channel::<Option<bool>>();
+    let link = link.clone();
+    thread("startup", move || {
+        if !trial {
+            crate::install::start_earlier();
+        }
+        link.send(Msg::Autostart(crate::install::autostart(), None));
+        for wish in rx {
+            let failed = wish.and_then(|on| crate::install::set_autostart(on).err());
+            link.send(Msg::Autostart(crate::install::autostart(), failed.map(|e| e.message())));
         }
     });
     tx

@@ -393,11 +393,9 @@ impl App {
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
-                if let Err(e) = crate::install::set_autostart(on) {
-                    self.say(tr("That did not work"), &e.message());
-                }
-                self.st.autostart = crate::install::autostart();
+                self.st.autostart = on;
                 self.dirty |= topic::VIEW;
+                let _ = self.to.startup.send(Some(on));
             }
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };

@@ -4,7 +4,7 @@ use crate::win::{call, Call};
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
+use smooth_platform::{apps, logon, taskbar, util};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -31,17 +31,42 @@ fn wrong(m: impl std::fmt::Display) -> Error {
     Error::new(E_FAIL, m.to_string())
 }
 
-pub fn autostart() -> bool {
+/// startup entry of Explorer, if Task Manager has not switched it off
+fn entry() -> Option<String> {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
-    !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
+    util::reg_text(HKEY_CURRENT_USER, RUN, APP).filter(|_| !off)
+}
+/// whether a startup entry is about this program
+fn is_for(entry: &str, exe: &Path) -> bool {
+    entry.trim().trim_matches('"').to_lowercase() == exe.to_string_lossy().to_lowercase()
+}
+pub fn autostart() -> bool {
+    logon::on(APP) || entry().is_some()
 }
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
-    } else {
+        return start_with_windows(&exe());
+    }
+    util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
+    match logon::remove(APP) {
+        Err(e) if logon::on(APP) => Err(e),
+        _ => Ok(()),
+    }
+}
+/// as a task that runs at sign-in, or as a startup entry where tasks are not allowed; never as both,
+/// because a second start opens the settings
+fn start_with_windows(exe: &Path) -> Done {
+    if logon::add(APP, exe, tr("A shell for Windows 11")).is_ok() {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
-        Ok(())
+        return Ok(());
+    }
+    util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe.display()))
+}
+/// earlier versions made a startup entry; Explorer gets to those long after the desktop is there
+pub fn start_earlier() {
+    if entry().is_some_and(|e| is_for(&e, &exe())) {
+        let _ = start_with_windows(&exe());
     }
 }
 
@@ -95,7 +120,10 @@ pub fn install() -> Done {
     }
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
-        if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
+        if autostart() {
+            start_with_windows(&to)?;
+        } else if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
+            // Switched off in Task Manager, where it can be switched on again
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
         }
         Command::new(&to).spawn().map_err(wrong)?;
@@ -297,9 +325,16 @@ pub fn claude_line() {
 
 #[cfg(test)]
 mod tests {
-    use super::copy;
+    use super::{copy, is_for};
     use std::path::Path;
 
+    #[test]
+    fn only_an_entry_for_this_copy_is_moved() {
+        let exe = Path::new(r"C:\My Apps\smooth.exe");
+        assert!(is_for(r#""C:\My Apps\smooth.exe""#, exe) && is_for(r"c:\my apps\Smooth.exe", exe));
+        assert!(!is_for(r#""C:\smooth.exe""#, exe), "another copy");
+        assert!(!is_for(r#""C:\My Apps\smooth.exe" --try"#, exe), "somebody has changed it");
+    }
     #[test]
     fn knows_which_copy_a_status_line_runs() {
         assert_eq!(copy("C:/Apps/smooth.exe --claude-statusline"), Some(Path::new("C:/Apps/smooth.exe")));

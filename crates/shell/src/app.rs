@@ -135,6 +135,7 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
+    pub startup: Sender<Option<bool>>,
     pub loader: Loader,
 }
 impl Services {
@@ -269,7 +270,6 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
-        st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -280,6 +280,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
+            startup: jobs::startup(&link, run.trial),
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -998,6 +999,13 @@ impl App {
                 if self.st.net != n {
                     self.st.net = n;
                     self.dirty |= topic::NET;
+                }
+            }
+            Msg::Autostart(on, failed) => {
+                st.autostart = on;
+                self.dirty |= topic::VIEW;
+                if let Some(e) = failed {
+                    self.say(tr("That did not work"), &e);
                 }
             }
             Msg::Input(i) => {
@@ -1800,7 +1808,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
-                self.st.autostart = crate::install::autostart();
+                let _ = self.to.startup.send(None);
                 self.st.claude_ready = crate::install::claude_ready();
             }
             _ => {}
