@@ -3,6 +3,25 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### New
+
+- The bar shows the input method you type with, and whether it writes signs of the language or letters, such as あ or A. Click it to
+  change either. It is there if you have more than one input method or keyboard layout, or write Japanese, Chinese or Korean.
+- Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
+  whether it is roaming.
+- The percentage beside the battery can be hidden. Turn off "Show battery percentage" under Settings → Bar.
+
+### Better
+
+- Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows
+  takes its time with those. If Smooth started with Windows before, there is nothing you have to do.
+
+### Fixed
+
+- The islands can be dragged again while the settings are open.
+
 ## 0.6.0
 
 ### New

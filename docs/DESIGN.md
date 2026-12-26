@@ -19,7 +19,7 @@ motion   springs; no dependencies            ┐
 shapes   colours, palettes, rectangles       ├ MIT or Apache-2.0, usable on their own
 compose  glass, text, small moving parts     ┘
 core     settings, dates, search, parsers, which button belongs to which window
-platform windows, keys, sound, media, network, notifications, taskbar, tray
+platform windows, keys, input methods, sound, media, network, notifications, taskbar, tray
 shell    state, views, input, and the loop that ties them together
 ```
 
@@ -127,6 +127,18 @@ Not everything that changes the volume is a key. A gesture on the touchpad goes 
 appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
 somebody else's business: a program that sets the volume by itself, or the brightness, which has the same window.
 
+## Input methods
+
+Windows tells only those programs about a switch that load every input method into themselves, and none about the mode in another program. So
+`platform/ime.rs` looks: after a key that may have switched something (`Key::Typing`), when another window comes to the front, and every two seconds
+while somebody is at the computer. It asks the window with the keyboard for its language, and the input method of that window for its mode. A window
+that does not answer within a tenth of a second has none. With one plain keyboard there is nothing to tell apart, so nothing is asked.
+
+The method and the mode chosen in the panel are meant for the program below. So the panel closes, and the switch waits until that program has had the
+keyboard back for a moment. Without the wait, its text field kept the mode of the method before.
+
+`core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch.
+
 ## Handing on the keyboard
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
@@ -163,6 +175,8 @@ goes, and a screenshot that nobody took flies back into the pill.
    If Explorer is down at that moment, the guard keeps trying for ten minutes.
 3. If both die, the next start (or `smooth --restore`) finds the file.
 4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
+5. At sign-in Smooth is there before the taskbar. There is no state to write down yet, and a made-up one would replace what the user has chosen.
+   So `hide` only remembers that it is wanted, and the same broadcast makes up for it.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
@@ -170,6 +184,22 @@ request there and goes on, even if Explorer never answers. On the way out it wai
 The bar reserves its strip as an ordinary app bar, so maximised windows end above it. A bar that hides by itself reserves nothing.
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
+
+## Starting with Windows
+
+Explorer gets to its startup entries late. On a laptop with ten of them, the first ran 46 seconds after signing in, but tasks after 11. So *Start with
+Windows* is a task (`platform/logon.rs`). It belongs to one account and needs no administrator. Without being told otherwise, the Task Scheduler would
+not start it on battery, would end it after three days, and would run it at the low priority of background work. Where tasks are not allowed, a startup
+entry has to do. It is never both, because a second start opens the settings.
+
+At the next start, the entry of an earlier version becomes a task, unless Task Manager has switched it off or it is about another copy.
+
+So early, some of Windows is not there yet:
+
+- Services for sound, players, notifications and the network may not answer. `util::patiently` asks again for about a minute.
+- The wallpaper is known to Explorer only, and is asked for in the same way.
+- Our tray host waits for the taskbar, see below. If there is none after a minute, it has to do without.
+- Weather, calendars and the like wait for a connection, five seconds at most.
 
 ## Hiding
 
@@ -204,9 +234,16 @@ The live picture is moved, not registered again, or it would blink with every st
 ## Notification-area icons
 
 Programs send their icons to the window of class `Shell_TrayWnd`. Smooth has one of the same name in front of Explorer's, reads each request, and
-passes it on unchanged, so Explorer stays up to date and takes over without a gap when Smooth ends. The layout of those requests is
-not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
+passes it on unchanged, so Explorer stays up to date and takes over without a gap when Smooth ends. At sign-in it waits until Explorer has its own.
+The layout of those requests is not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project
+(Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
+
+## Mobile data
+
+Windows lists several connections for one modem, and the one in use is often the one without a name. `core/mobile.rs` sums them up. The name is that of
+the provider: Windows may name the connection after the number of the SIM, which should not be on a bar that others see. Nothing announces a
+change of the signal, so it is read once a minute while the bar is on screen, and whenever quick settings open.
 
 ## Limits and faces
 
@@ -283,7 +320,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `mobile`, `input`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
