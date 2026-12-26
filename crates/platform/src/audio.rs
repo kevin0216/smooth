@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{ERROR_NOT_FOUND, PROPERTYKEY};
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
@@ -232,6 +232,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         };
         let on_volume: IAudioEndpointVolumeCallback = refresh().into();
         let on_device: IMMNotificationClient = refresh().into();
+        // A computer without a device is fine, one whose sound service is still starting is not
+        crate::util::patiently(|| match e.GetDefaultAudioEndpoint(eRender, eMultimedia) {
+            Err(x) if x.code() != ERROR_NOT_FOUND.to_hresult() => Err(x),
+            _ => Ok(()),
+        });
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();

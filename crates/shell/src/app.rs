@@ -45,6 +45,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// Explorer was not there to show its taskbar first
+    Tray,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -96,6 +98,8 @@ struct TrayMenu {
 const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
+/// what comes from the internet by itself
+const FEEDS: [Tick; 3] = [Tick::Weather, Tick::Calendars, Tick::Github];
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 
@@ -230,6 +234,8 @@ pub struct App {
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
+    /// there was a connection to the internet since the start
+    connected: bool,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -330,6 +336,7 @@ impl App {
             reveal: false,
             apps_at: None,
             apps_again: vec![],
+            connected: false,
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
@@ -353,8 +360,12 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
+        }
+        // As soon as there is a connection, or without one: Windows may be wrong about that
+        for t in FEEDS {
+            a.after(t, 5000);
         }
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
@@ -621,6 +632,7 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover_again(),
+            Tick::Tray => tray::start(self.link.post(Msg::Tray)),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {
@@ -786,7 +798,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in FEEDS {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -811,7 +823,13 @@ impl App {
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
-                self.reserve();
+                if self.waiting(Tick::Tray) {
+                    // Signed in just now, and the list of apps may not have been complete before
+                    self.take_over();
+                    self.apps_changed(3000);
+                } else {
+                    self.reserve();
+                }
                 self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {
@@ -971,8 +989,14 @@ impl App {
                 }
             }
             Msg::Net(n) => {
-                if st.net != n {
-                    st.net = n;
+                if n.online && !std::mem::replace(&mut self.connected, true) {
+                    // Right after sign-in there may have been no network to ask
+                    for t in FEEDS {
+                        self.later(t, 0);
+                    }
+                }
+                if self.st.net != n {
+                    self.st.net = n;
                     self.dirty |= topic::NET;
                 }
             }
@@ -1310,6 +1334,7 @@ impl App {
             self.failed += 1;
             if self.failed == GIVE_BACK && !self.run.trial {
                 // Nothing to show, so nobody should have to do without the real one.
+                self.cancel(Tick::Tray);
                 keys::stop();
                 tray::stop();
                 taskbar::give_back(Duration::ZERO);
@@ -1349,14 +1374,19 @@ impl App {
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         self.take_keys();
-        let g = &self.st.cfg.general;
+        self.cancel(Tick::Tray);
         let on = !self.run.trial;
-        if on && g.replace_taskbar {
+        if on && self.st.cfg.general.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
-            tray::start(self.link.post(Msg::Tray));
+            if taskbar::explorer_bars().is_empty() {
+                // At sign-in Smooth is there first. Explorer tells when its taskbar is ready, and if it never does, ours has to do
+                self.after(Tick::Tray, 60_000);
+            } else {
+                tray::start(self.link.post(Msg::Tray));
+            }
         } else if on {
             tray::stop();
             taskbar::give_back(Duration::ZERO);

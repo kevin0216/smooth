@@ -125,12 +125,20 @@ pub fn finish(time: Duration) -> bool {
 
 /// It is being given back, so nobody may hide it again.
 static RETURNED: AtomicBool = AtomicBool::new(false);
+/// to be hidden, but not there yet: at sign-in Smooth is faster than Explorer
+static AWAITED: AtomicBool = AtomicBool::new(false);
 
 pub fn hidden() -> bool {
     note().exists()
 }
 pub fn hide() {
     ask(|| {
+        // Without a taskbar there is no state to note, and a made-up one would replace what the user has chosen
+        let missing = explorer_bars().is_empty();
+        AWAITED.store(missing, SeqCst);
+        if missing {
+            return;
+        }
         let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
         if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
             return;
@@ -144,6 +152,9 @@ pub fn hide() {
 }
 /// Hide what Explorer has shown again.
 pub fn cover() {
+    if AWAITED.load(SeqCst) {
+        return hide();
+    }
     if RETURNED.load(SeqCst) || !hidden() {
         return;
     }
@@ -175,6 +186,7 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
+    AWAITED.store(false, SeqCst);
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();
     if bars.is_empty() {

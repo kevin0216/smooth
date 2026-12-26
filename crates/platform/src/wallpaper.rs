@@ -10,6 +10,11 @@ fn desktop() -> Result<IDesktopWallpaper> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
 }
 
+/// wait until Explorer can say what the picture is (at sign-in it comes later than Smooth)
+pub fn wait() {
+    crate::util::patiently(desktop);
+}
+
 /// The picture shown at a point of the desktop, or a plain colour if there is none.
 pub enum Picture {
     File(String),

@@ -41,7 +41,7 @@ const GET_OPEN: u32 = 5;
 pub fn start(post: Post<Input>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     crate::util::thread("input method", move || {
-        let Ok(windows) = Profiles::open() else { return };
+        let Some(windows) = crate::util::patiently(Profiles::open) else { return };
         let mut input = Input::default();
         let mut last = None;
         let mut seen = None;

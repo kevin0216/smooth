@@ -67,8 +67,28 @@ pub enum Cmd {
     Disconnect,
 }
 
+fn radios() -> Vec<Radio> {
+    Radio::GetRadiosAsync().and_then(|a| a.join()).map(|v| v.into_iter().collect()).unwrap_or_default()
+}
 fn radio(kind: RadioKind) -> Option<Radio> {
-    Radio::GetRadiosAsync().ok()?.join().ok()?.into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
+    radios().into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
+}
+/// hear when a radio is switched, unless Windows does not know any yet
+fn watch_radios(own: &Sender<Cmd>) -> bool {
+    let all = radios();
+    let some = !all.is_empty();
+    for r in all {
+        if r.Kind().is_ok_and(|k| [RadioKind::WiFi, RadioKind::Bluetooth, RadioKind::MobileBroadband].contains(&k)) {
+            let send = own.clone();
+            let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+                let _ = send.send(Cmd::Refresh);
+                Ok(())
+            }));
+            // Keep it: the event dies with the object.
+            std::mem::forget(r);
+        }
+    }
+    some
 }
 fn power(kind: RadioKind, on: bool) {
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
@@ -369,26 +389,18 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
     let own = tx.clone();
     crate::util::thread("network", move || {
         let send = own.clone();
-        let _ = NetworkInformation::NetworkStatusChanged(&NetworkStatusChangedEventHandler::new(move |_| {
+        let changed = NetworkStatusChangedEventHandler::new(move |_| {
             let _ = send.send(Cmd::Refresh);
             Ok(())
-        }));
-        for kind in [RadioKind::WiFi, RadioKind::Bluetooth, RadioKind::MobileBroadband] {
-            if let Some(r) = radio(kind) {
-                let send = own.clone();
-                let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                    let _ = send.send(Cmd::Refresh);
-                    Ok(())
-                }));
-                // Keep it: the event dies with the object.
-                std::mem::forget(r);
-            }
-        }
+        });
+        crate::util::patiently(|| NetworkInformation::NetworkStatusChanged(&changed));
+        let mut heard = false;
         let mut net = Net::default();
         let mut pending: Option<Scan> = None;
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
+            heard = heard || watch_radios(&own);
             let scan = matches!(cmd, Cmd::Scan);
             let devices = matches!(cmd, Cmd::Devices);
             match cmd {

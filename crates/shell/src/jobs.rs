@@ -515,6 +515,7 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
     let link = link.clone();
     thread("wallpaper", move || {
+        os::wallpaper::wait();
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens

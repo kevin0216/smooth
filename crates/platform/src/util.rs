@@ -286,6 +286,14 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// ask again for about a minute (Smooth is there before some services of Windows are)
+pub fn patiently<T>(ask: impl Fn() -> Result<T>) -> Option<T> {
+    [0, 1, 2, 4, 8, 16, 32].into_iter().find_map(|s| {
+        std::thread::sleep(std::time::Duration::from_secs(s));
+        ask().ok()
+    })
+}
+
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
