@@ -14,7 +14,9 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
-use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
+use windows::Win32::Storage::FileSystem::{
+    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_ATTRIBUTE_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, WIN32_FIND_DATAW,
+};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
@@ -490,8 +492,9 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
         leads.insert(p, (at, to.clone()));
         if let Some(t) = to {
             let path = Path::new(&t);
-            // Do not wake a sleeping network share just to list it.
-            if !crate::run::remote(&t) && path.is_file() && !out.iter().any(|o| o.1 == t) {
+            // Do not wake a sleeping network share just to list it. What is on a drive of the network is taken to be there still
+            let there = !t.starts_with(r"\\") && (crate::run::remote(&t) || path.is_file());
+            if there && !out.iter().any(|o| o.1 == t) {
                 out.push((path.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
             }
         }
@@ -502,14 +505,15 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
     *known = leads;
     out
 }
-/// Where a shortcut leads, as it says itself. The shell takes much longer to tell, since it looks at the file as well.
+/// Where a shortcut to a file leads, as it says itself. The shell takes much longer to tell, since it looks at the file as well.
 fn lead(lnk: &Path) -> Option<String> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(lnk.as_os_str()), STGM_READ).ok()?;
-        let mut to = [0u16; 1024];
-        l.GetPath(&mut to, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).ok()?;
-        Some(expand(&text(&to))).filter(|t| !t.is_empty())
+        let (mut to, mut facts) = ([0u16; 1024], WIN32_FIND_DATAW::default());
+        l.GetPath(&mut to, &mut facts, SLGP_RAWPATH.0 as u32).ok()?;
+        let folder = facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+        Some(expand(&text(&to))).filter(|t| !folder && !t.is_empty())
     }
 }
 
