@@ -519,14 +519,17 @@ enum Source {
     /// A folder of Steam and the games in it. During a download files there are written anew every few seconds.
     Games(HANDLE, PathBuf, Vec<PathBuf>),
 }
+/// tells of files and folders that come and go in a folder
+fn changes(path: &Path, subtree: bool) -> Option<HANDLE> {
+    let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) }.ok()?;
+    (!h.is_invalid()).then_some(h)
+}
 impl Source {
     fn dir(path: &Path, subtree: bool) -> Option<Source> {
-        let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) }.ok()?;
-        (!h.is_invalid()).then_some(Source::Dir(h))
+        changes(path, subtree).map(Source::Dir)
     }
     fn games(path: &Path) -> Option<Source> {
-        let Some(Source::Dir(h)) = Source::dir(path, false) else { return None };
-        Some(Source::Games(h, path.into(), manifests(path)))
+        Some(Source::Games(changes(path, false)?, path.into(), manifests(path)))
     }
     /// whether something has changed that matters
     fn news(&mut self) -> bool {
@@ -663,13 +666,15 @@ mod tests {
         let write = |name: &str| std::fs::write(dir.join(name), "x").unwrap();
         write("appmanifest_10.acf");
         let mut games = Source::games(&dir).unwrap();
+        // Heard of within two seconds, and ready for the next time
+        let heard = |g: &Source| unsafe { WaitForMultipleObjects(&[g.handle()], false, 2000) } == WAIT_OBJECT_0 && g.arm();
         write("appmanifest_10.acf.123.tmp");
         write("appmanifest_10.acf");
-        assert!(!games.news());
+        assert!(heard(&games) && !games.news());
         write("appmanifest_20.acf");
-        assert!(games.news() && !games.news());
+        assert!(heard(&games) && games.news() && !games.news());
         std::fs::remove_file(dir.join("appmanifest_10.acf")).unwrap();
-        assert!(games.news());
+        assert!(heard(&games) && games.news());
         drop(games);
         let _ = std::fs::remove_dir_all(&dir);
     }
