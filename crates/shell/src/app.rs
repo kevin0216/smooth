@@ -298,8 +298,15 @@ impl App {
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
+        // In the network of a company another computer may be asked for it, and that one may be out of reach
+        let (tx, name) = std::sync::mpsc::channel();
+        let late = link.clone();
+        util::thread("name", move || {
+            let name = util::user_name();
+            let _ = tx.send(name.clone());
+            late.send(Msg::User(name));
+        });
         let mut st = State::new(cfg, look);
-        st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
@@ -397,6 +404,7 @@ impl App {
         }
         a.look();
         a.windows();
+        a.st.user = util::wait(&name, Duration::from_millis(200)).unwrap_or_default();
         a.build()?;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
@@ -1219,6 +1227,11 @@ impl App {
             Msg::Dragged => self.drag_on(),
             Msg::Dropped => self.screens.iter_mut().for_each(|s| s.let_go(self.motion, true)),
             Msg::Taken(yes) => self.taken(yes),
+            Msg::User(name) if name == st.user => {}
+            Msg::User(name) => {
+                st.user = name;
+                self.dirty |= topic::VIEW;
+            }
             Msg::Unsaved(what) => {
                 // The disk may be full or busy; what is not written yet is not forgotten.
                 let u = &mut self.unsaved;

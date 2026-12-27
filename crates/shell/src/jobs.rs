@@ -27,6 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub enum Msg {
     /// a key, and when it was pressed
     Key(os::keys::Key, Instant),
+    /// the full name of the user
+    User(String),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
