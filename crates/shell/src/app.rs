@@ -842,6 +842,7 @@ impl App {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
+                let _ = self.to.audio.send(audio::Cmd::Again);
                 self.power();
                 self.refresh_power();
             }

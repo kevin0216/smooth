@@ -38,6 +38,8 @@ pub struct Sound {
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
+    /// open everything again: after sleep nothing of before is certain to work
+    Again,
     Volume(f32),
     /// Change by hundredths.
     Step(i32),
@@ -232,25 +234,30 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         };
         let on_volume: IAudioEndpointVolumeCallback = refresh().into();
         let on_device: IMMNotificationClient = refresh().into();
-        // A computer without a device is fine, one whose sound service is still starting is not
-        crate::util::patiently(|| match e.GetDefaultAudioEndpoint(eRender, eMultimedia) {
-            Err(x) if x.code() != ERROR_NOT_FOUND.to_hresult() => Err(x),
-            _ => Ok(()),
-        });
-        let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let mut silences = 0;
         let mut last = Sound::default();
         let mut watch = false;
-        let mut next = Cmd::Refresh;
+        let mut next = Cmd::Again;
         // Taken from the queue, but not yet its turn.
         let mut kept = None;
         loop {
-            let current = e.GetDefaultAudioEndpoint(eRender, eMultimedia).ok();
+            let current = e.GetDefaultAudioEndpoint(eRender, eMultimedia);
+            // A computer without a device is fine, one whose sound service is still starting is not
+            let silent = current.as_ref().is_err_and(|x| x.code() != ERROR_NOT_FOUND.to_hresult());
+            let back = !silent && silences > 0;
+            silences = if silent { silences + 1 } else { 0 };
+            let current = current.ok();
             let id = current.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
-            if open.as_ref().map_or("", |o| o.2.as_str()) != id {
+            // One that was gone for a moment has the same id as before, but what was open of it stays dead
+            let alive = |o: &(IMMDevice, IAudioEndpointVolume, String)| o.2 == id && o.1.GetMasterVolumeLevelScalar().is_ok();
+            if back || matches!(next, Cmd::Again) || !open.as_ref().map_or(id.is_empty(), alive) {
                 if let Some(o) = open.take() {
                     let _ = o.1.UnregisterControlChangeNotify(&on_volume);
                 }
+                // A sound service that has started again does not know who wanted to hear of it
+                let _ = e.UnregisterEndpointNotificationCallback(&on_device);
+                let _ = e.RegisterEndpointNotificationCallback(&on_device);
                 if let Some(d) = current {
                     if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let _ = v.RegisterControlChangeNotify(&on_volume);
@@ -312,9 +319,13 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 last = now.clone();
                 post(now);
             }
+            let look = match silences {
+                1..=6 => Some(Duration::from_secs(1 << (silences - 1))),
+                _ => watch.then_some(Duration::from_millis(900)),
+            };
             next = match kept.take() {
                 Some(c) => c,
-                None => match if watch { rx.recv_timeout(Duration::from_millis(900)) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } {
+                None => match look.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |t| rx.recv_timeout(t)) {
                     Ok(c) => c,
                     Err(RecvTimeoutError::Timeout) => Cmd::Refresh,
                     Err(_) => break,
