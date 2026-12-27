@@ -281,8 +281,16 @@ struct Host {
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
+/// Explorer's taskbar. To find it takes longer than anything else here, and some programs send a new picture many times a second.
 fn explorer() -> Option<HWND> {
-    crate::taskbar::explorer_bars().into_iter().next()
+    thread_local!(static KNOWN: Cell<isize> = const { Cell::new(0) });
+    let known = hwnd(KNOWN.get());
+    if unsafe { IsWindow(Some(known)) }.as_bool() && crate::wins::class(known) == "Shell_TrayWnd" {
+        return Some(known);
+    }
+    let bar = crate::taskbar::explorer_bars().into_iter().next()?;
+    KNOWN.set(id(bar));
+    Some(bar)
 }
 /// Explorer sends this to whichever window is called `Shell_TrayWnd` while it starts its taskbar.
 /// Forwarded with `SendMessage`, Explorer runs the startup inside our synchronous send and

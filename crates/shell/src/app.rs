@@ -288,6 +288,12 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
+/// whether tray icons still look the same, as far as they are on show (some change many times a second, hidden or not)
+fn same_icons(a: &[tray::Icon], b: &[tray::Icon], on_show: impl Fn(&tray::Icon) -> bool) -> bool {
+    let same = |(a, b): (&tray::Icon, &tray::Icon)| a.pin_key == b.pin_key && a.available() == b.available() && (!on_show(b) || a.image == b.image && a.tip == b.tip);
+    a.len() == b.len() && a.iter().zip(b).all(same)
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -2333,15 +2339,22 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
+                let was = std::mem::take(&mut self.st.tray);
                 let mut icons = self.st.icons.borrow_mut();
-                icons.retain(|k, _| !k.starts_with("tray:"));
-                for (i, t) in v.iter().enumerate() {
-                    let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
-                    icons.insert(format!("tray:{i}"), b);
+                for i in 0..was.len().max(v.len()) {
+                    let (old, new, key) = (was.get(i), v.get(i), format!("tray:{i}"));
+                    match new {
+                        None => drop(icons.remove(&key)),
+                        Some(n) if icons.contains_key(&key) && old.is_some_and(|o| o.image == n.image) => {}
+                        Some(n) => drop(icons.insert(key, n.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone())))),
+                    }
                 }
                 drop(icons);
+                let open = matches!(self.panel(), Some(What::Quick(_)));
+                if !same_icons(&was, &v, |i| open || self.st.cfg.bar.tray_pins.contains(&i.pin_key)) {
+                    self.picture(topic::TRAY);
+                }
                 self.st.tray = v;
-                self.dirty |= topic::TRAY;
             }
             tray::Event::Badges(v) => {
                 self.st.badges = v.into_iter().map(|(w, p)| (w, crate::ui::Badge::picture(p.w, p.h, &p.bgra))).collect();
