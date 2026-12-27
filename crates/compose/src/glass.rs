@@ -86,6 +86,60 @@ pub struct Shape {
     pub radius: f32,
 }
 
+/// a shape on its way to another one, for what lies on the glass without being part of it
+#[derive(Clone, Copy, Debug)]
+pub struct Way {
+    numbers: [Animated; 5],
+    anchor: (f32, f32),
+}
+
+impl Way {
+    pub fn goal(&self) -> Rect {
+        let [px, py, w, h, _] = self.numbers.map(|n| n.target());
+        rect(px - w * self.anchor.0, py - h * self.anchor.1, w, h)
+    }
+    /// Whether it leads to the same shape
+    pub fn joins(&self, o: &Way) -> bool {
+        self.anchor == o.anchor && (0..5).all(|i| self.numbers[i].target() == o.numbers[i].target())
+    }
+    /// Left, upper, right and lower edge and the radius, and how fast each of them moves
+    pub(crate) fn at(&self, t: Instant) -> [(f32, f32); 5] {
+        let [px, py, w, h, r] = self.numbers.map(|n| n.at(t));
+        let on = |a: (f32, f32), k: f32, b: (f32, f32)| (a.0 + k * b.0, a.1 + k * b.1);
+        let (ax, ay) = self.anchor;
+        let half = (h.0 / 2.0, h.1 / 2.0);
+        [on(px, -ax, w), on(py, -ay, h), on(px, 1.0 - ax, w), on(py, 1.0 - ay, h), if r.0 < half.0 { r } else { half }]
+    }
+    /// How long until none of it is more than `near` from where it belongs
+    pub(crate) fn left(&self, now: Instant, near: f32) -> Duration {
+        self.numbers.iter().map(|n| n.left(now, near)).max().unwrap_or_default()
+    }
+    /// The spring it goes sideways on, if it does
+    pub(crate) fn sideways(&self, now: Instant) -> Option<Spring> {
+        [0, 2].map(|i| self.numbers[i]).iter().find(|n| !n.settled(now)).map(|n| n.spring)
+    }
+    /// The same before it has set out
+    pub(crate) fn before(&self) -> Way {
+        Way { numbers: self.numbers.map(|n| Animated::new(n.origin())), ..*self }
+    }
+    /// Go where `to` goes, setting out `now`, but only after a while where that means to grow from a standstill. Returns
+    /// when it sets out sideways
+    pub(crate) fn follow(&mut self, to: &Way, now: Instant, late: Duration) -> Instant {
+        let start = |i: usize| {
+            let (a, b) = (&self.numbers[i], &to.numbers[i]);
+            now + if b.target() > a.target() && a.settled(now) { late } else { Duration::ZERO }
+        };
+        let (wide, high) = (start(2), start(3));
+        for (i, t) in [wide, high, wide, high, high].into_iter().enumerate() {
+            if self.numbers[i].target() != to.numbers[i].target() {
+                self.numbers[i] = to.numbers[i].since(t);
+            }
+        }
+        self.anchor = to.anchor;
+        wide
+    }
+}
+
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
@@ -275,10 +329,10 @@ impl Glass {
         v.StartAnimation(h!("Offset"), &x)
     }
 
-    /// The same, but it goes with the left edge while the glass gets wider or narrower
-    pub fn pin_left(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
+    /// The same, but only up and down. Its `Offset.X` is up to the caller
+    pub fn pin_down(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
-        v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax, g.py - {h} * g.ay, 0)")))?)
+        v.StartAnimation(h!("Offset.Y"), &self.expr(&HSTRING::from(format!("g.py - {h} * g.ay")))?)
     }
 
     fn numbers(&self, s: Shape) -> [f32; 5] {
@@ -318,6 +372,9 @@ impl Glass {
         let [px, py, w, h, r] = [0, 1, 2, 3, 4].map(|i| v[i].value(now));
         let (ax, ay) = self.anchor.get();
         Shape { rect: rect(px - w * ax, py - h * ay, w, h), radius: r }
+    }
+    pub fn way(&self) -> Way {
+        Way { numbers: *self.values.borrow(), anchor: self.anchor.get() }
     }
     pub fn target(&self) -> Shape {
         let v = self.values.borrow();
@@ -526,4 +583,71 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LATE: Duration = Duration::from_millis(12);
+    /// Numbers of glass whose lower edge stays, at rest: its middle, width, height and radius
+    fn glass(x: f32, w: f32, h: f32, r: f32) -> Way {
+        Way { numbers: [x, 960.0, w, h, r].map(Animated::new), anchor: (0.5, 1.0) }
+    }
+    fn go(from: &Way, to: &Way, now: Instant) -> Way {
+        let mut way = *from;
+        for (n, t) in way.numbers.iter_mut().zip(to.numbers) {
+            if n.target() != t.target() {
+                n.go(now, t.target(), Some(Spring::new(34.0, 1.0)));
+            }
+        }
+        way
+    }
+
+    #[test]
+    fn what_lies_on_glass_keeps_to_its_edges() {
+        let (now, ms) = (Instant::now(), Duration::from_millis);
+        let (pill, panel) = (glass(400.0, 200.0, 40.0, 20.0), glass(727.0, 1366.0, 280.0, 34.0));
+        let (open, mut cards) = (go(&pill, &panel, now), pill);
+        assert_eq!(open.goal(), rect(44.0, 680.0, 1366.0, 280.0));
+        assert!(!cards.joins(&open));
+        cards.follow(&open, now, LATE);
+        assert!(cards.joins(&open));
+        let edges = |w: &Way, t: u64| w.at(now + ms(t)).map(|e| e.0);
+        assert_eq!(edges(&cards, 11), [300.0, 920.0, 500.0, 960.0, 20.0], "it waits for glass that grows");
+        for t in 0..400 {
+            let (a, b) = (edges(&open, t), edges(&cards, t + 12));
+            assert!((0..5).all(|i| (a[i] - b[i]).abs() < 0.05), "{a:?} and {b:?} after {t} ms");
+        }
+        assert_eq!(edges(&cards, 2000), [44.0, 680.0, 1410.0, 960.0, 34.0]);
+        // Nothing sticks out of glass that closes when it is ahead of it
+        let later = now + ms(2000);
+        cards.follow(&go(&open, &pill, later), later, LATE);
+        let soon = edges(&cards, 2010);
+        assert!(soon[0] > 44.0 && soon[1] > 680.0 && soon[2] < 1410.0, "{soon:?}");
+    }
+
+    #[test]
+    fn what_is_on_its_way_does_not_stop() {
+        let (now, ms) = (Instant::now(), Duration::from_millis);
+        let pill = glass(400.0, 200.0, 40.0, 20.0);
+        let open = go(&pill, &glass(400.0, 600.0, 280.0, 34.0), now);
+        let mut cards = pill;
+        cards.follow(&open, now, LATE);
+        let t = now + ms(60);
+        let before = cards.at(t);
+        cards.follow(&go(&open, &glass(400.0, 900.0, 280.0, 34.0), t), t, LATE);
+        // The glass itself was a little ahead
+        assert!((cards.at(t)[2].0 - before[2].0).abs() < 60.0 && cards.at(t)[2].1 > 0.0);
+        assert_eq!((cards.at(t)[1], cards.at(t)[3]), (before[1], before[3]), "it is as high as it was");
+        assert_eq!(cards.goal(), rect(-50.0, 680.0, 900.0, 280.0));
+        assert_eq!(cards.sideways(t + ms(2000)), None);
+    }
+
+    #[test]
+    fn corners_of_low_glass_are_half_as_large() {
+        let now = Instant::now();
+        let radius = |h: f32| glass(400.0, 600.0, h, 34.0).at(now)[4].0;
+        assert_eq!([0.0, 30.0, 68.0, 280.0].map(radius), [0.0, 15.0, 34.0, 34.0]);
+    }
 }

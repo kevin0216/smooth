@@ -108,7 +108,7 @@ impl App {
         // Windows also says so when something else has moved under it
         let still = self.last == pos;
         self.last = pos;
-        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
+        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet | Slot::Bar(Island::Pill), _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
         }

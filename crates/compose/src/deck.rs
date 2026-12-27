@@ -3,8 +3,9 @@
 //! The window manager draws live pictures above everything else of ours. So it also gets what belongs on top of
 //! them, and moves all of it on the same springs as the glass below.
 use crate::gfx::Gfx;
+use crate::glass::Way;
 use crate::painter::Painter;
-use crate::thumbs::{shared, Pic, Thumbs, Tree};
+use crate::thumbs::{round, shared, Pic, Thumbs, Tree};
 use smooth_motion::{Animated, Motion, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
@@ -23,6 +24,10 @@ pub const DIM: f32 = 0.7;
 const CUT: f32 = 0.25;
 /// how much later the glass sets out than what is handed over here in the same frame
 const LATE: Duration = Duration::from_millis(12);
+/// and how much later still in a window that has just been shown
+const WAKING: Duration = Duration::from_millis(16);
+/// how close to its place an edge is close enough
+const NEAR: f32 = 0.25;
 
 /// picture of a window and what is painted on it
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +64,8 @@ impl Hand {
 pub struct Look<'a> {
     pub scale: f32,
     pub motion: Motion,
+    /// whether the window has just been shown
+    pub woken: bool,
     pub ring: Color,
     /// paints a card, given its number and whether its window has a picture
     pub face: &'a dyn Fn(&mut Painter, usize, bool),
@@ -74,19 +81,43 @@ pub fn works() -> bool {
 type Piece = (f32, [f32; 4]);
 const STEP: f32 = 0.016;
 
-/// The rest of the way of a value on its spring, in pieces that meet at the right places and speeds, and when it ends
-fn pieces(a: &Animated, now: Instant, near: f32, map: (f32, f32)) -> (Vec<Piece>, f32) {
-    let n = (a.left(now, near).as_secs_f32() / STEP).ceil() as usize;
-    let at = |i: usize| {
-        let (x, v) = a.at(now + Duration::from_secs_f32(i as f32 * STEP));
-        (map.0 + map.1 * x, map.1 * v)
-    };
+/// The next part of a movement that takes `time`, in pieces that meet at the right places and speeds, and when it ends
+///
+/// `at` is a place and the speed there
+fn pieces(at: impl Fn(Instant) -> (f32, f32), now: Instant, time: Duration) -> (Vec<Piece>, f32) {
+    let n = (time.as_secs_f32() / STEP).ceil() as usize;
+    let at = |i: usize| at(now + Duration::from_secs_f32(i as f32 * STEP));
     let piece = |i: usize| {
         let ((x0, v0), (x1, v1)) = (at(i), at(i + 1));
         let mean = (x1 - x0) / STEP;
         (i as f32 * STEP, [x0, v0, (3.0 * mean - 2.0 * v0 - v1) / STEP, (v0 + v1 - 2.0 * mean) / (STEP * STEP)])
     };
     ((0..n).map(piece).collect(), n as f32 * STEP)
+}
+
+/// Let something follow a number, as a movement, or as the value it has once it rests
+fn tell(
+    dev: &IDCompositionDesktopDevice,
+    now: Instant,
+    time: Duration,
+    at: impl Fn(Instant) -> (f32, f32),
+    go: impl FnOnce(&IDCompositionAnimation) -> Result<()>,
+    put: impl FnOnce(f32) -> Result<()>,
+) -> Result<()> {
+    // Long after that it is exactly where it belongs
+    let end = at(now + time + Duration::from_secs(60)).0;
+    let (way, over) = pieces(at, now, time);
+    if way.is_empty() {
+        return put(end);
+    }
+    unsafe {
+        let a = dev.CreateAnimation()?;
+        for (t, [x, v, q, w]) in way {
+            a.AddCubic(t as f64, x, v, q, w)?;
+        }
+        a.End(over as f64, end)?;
+        go(&a)
+    }
 }
 
 /// number the window manager is told about, on its way to a goal
@@ -111,33 +142,13 @@ impl Mover {
         }
         other
     }
-    /// When to set out for `to` with the glass. Cards that are ahead of it stay on it where it shrinks. Where it grows
-    /// they have to wait
-    fn start(&self, to: f32, now: Instant) -> Instant {
-        if to > self.goal() && self.now.settled(now) {
-            now + LATE
-        } else {
-            now
-        }
+    fn left(&self, now: Instant) -> Duration {
+        self.now.left(now, self.near)
     }
-    /// Let something follow it: `map.0` + `map.1` times the number, as a movement, or as a value once it rests
-    fn tell(&self, dev: &IDCompositionDesktopDevice, now: Instant, map: (f32, f32), go: impl FnOnce(&IDCompositionAnimation) -> Result<()>, put: impl FnOnce(f32) -> Result<()>) -> Result<()> {
-        let end = map.0 + map.1 * self.goal();
-        let (way, over) = pieces(&self.now, now, self.near, map);
-        if way.is_empty() {
-            return put(end);
-        }
-        unsafe {
-            let a = dev.CreateAnimation()?;
-            for (t, [x, v, q, w]) in way {
-                a.AddCubic(t as f64, x, v, q, w)?;
-            }
-            a.End(over as f64, end)?;
-            go(&a)
-        }
+    fn tell(&self, dev: &IDCompositionDesktopDevice, now: Instant, go: impl FnOnce(&IDCompositionAnimation) -> Result<()>, put: impl FnOnce(f32) -> Result<()>) -> Result<()> {
+        tell(dev, now, self.left(now), |t| self.now.at(t), go, put)
     }
 }
-const SAME: (f32, f32) = (0.0, 1.0);
 
 /// how much of something can be seen
 struct Light {
@@ -161,7 +172,7 @@ impl Light {
             return Ok(());
         }
         let fx = &self.fx;
-        self.level.tell(dev, now, SAME, |a| unsafe { fx.SetOpacity(a) }, |v| unsafe { fx.SetOpacity2(v) })
+        self.level.tell(dev, now, |a| unsafe { fx.SetOpacity(a) }, |v| unsafe { fx.SetOpacity2(v) })
     }
 }
 
@@ -196,19 +207,18 @@ struct Ring {
 
 pub(crate) struct Deck {
     host: IDCompositionVisual2,
-    /// corner of the page, which keeps to the left edge of the glass
+    /// corner of the page, which stays where it is while the glass opens over it or closes, and goes along with its left edge
+    /// when it changes in between
     root: IDCompositionVisual2,
+    x: Mover,
+    y: f32,
     light: Light,
     /// shows as much of the page as there is glass
     pane: IDCompositionVisual2,
     clip: IDCompositionRectangleClip,
     bed: IDCompositionVisual2,
-    x: Mover,
-    w: Mover,
-    h: Mover,
-    /// where the glass comes to rest, and whether it is the lower edge that stays
-    glass: Rect,
-    up: bool,
+    /// the glass, setting out when we do
+    glass: Way,
     hand: Hand,
     cards: Vec<Laid>,
     ring: Option<Ring>,
@@ -241,53 +251,60 @@ fn paint(t: &Tree, gfx: &Gfx, (w, h): (f32, f32), scale: f32, draw: impl FnOnce(
 }
 
 impl Deck {
-    /// Still rolled up, at the edge that stays
-    fn new(t: &Tree, glass: Rect, up: bool) -> Result<Deck> {
+    /// On glass that has not set out yet
+    fn new(t: &Tree, glass: &Way) -> Result<Deck> {
         unsafe {
             let (root, pane, bed) = (t.dev.CreateVisual()?, t.dev.CreateVisual()?, t.dev.CreateVisual()?);
             let clip = t.dev.CreateRectangleClip()?;
-            let edge = if up { glass.h } else { 0.0 };
-            clip.SetLeft2(0.0)?;
-            clip.SetRight2(glass.w)?;
-            clip.SetTop2(edge)?;
-            clip.SetBottom2(edge)?;
             pane.SetClip(&clip)?;
             pane.AddVisual(&bed, false, None)?;
             root.AddVisual(&pane, false, None)?;
-            place(&root, glass.x, glass.y)?;
+            let to = glass.goal();
+            place(&root, to.x, to.y)?;
             let light = Light::new(&t.dev, &root, 0.0)?;
             t.host.AddVisual(&root, false, None)?;
-            let [x, w, h] = [glass.x, glass.w, 0.0].map(|v| Mover::new(v, 0.25));
-            Ok(Deck { host: t.host.clone(), root, light, pane, clip, bed, x, w, h, glass, up, hand: Hand::default(), cards: vec![], ring: None })
+            let d = Deck { host: t.host.clone(), root, x: Mover::new(to.x, NEAR), y: to.y, light, pane, clip, bed, glass: glass.before(), hand: Hand::default(), cards: vec![], ring: None };
+            d.open(t, Instant::now())?;
+            Ok(d)
         }
     }
 
-    /// Stay on the glass on its way to `to`
-    fn follow(&mut self, t: &Tree, to: Rect, on: Option<Spring>, now: Instant) -> Result<()> {
-        let (root, clip) = (&self.root, &self.clip);
-        let (wide, high) = (self.w.start(to.w, now), self.h.start(to.h, now));
-        if self.x.send(to.x, on, wide) {
-            self.x.tell(&t.dev, now, SAME, |a| unsafe { root.SetOffsetX(a) }, |v| unsafe { root.SetOffsetX2(v) })?;
-        }
-        if self.w.send(to.w, on, wide) {
-            self.w.tell(&t.dev, now, SAME, |a| unsafe { clip.SetRight(a) }, |v| unsafe { clip.SetRight2(v) })?;
+    /// Stay on the glass and go along with it, `late` by that much where it grows
+    fn follow(&mut self, t: &Tree, glass: &Way, late: Duration, now: Instant) -> Result<()> {
+        let (to, on) = (glass.goal(), glass.sideways(now));
+        let start = self.glass.follow(glass, now, late);
+        if self.x.send(to.x, on, start) {
+            let root = &self.root;
+            self.x.tell(&t.dev, now, |a| unsafe { root.SetOffsetX(a) }, |v| unsafe { root.SetOffsetX2(v) })?;
         }
         // The page is in its place at once, whatever its height
-        unsafe { root.SetOffsetY2(to.y)? };
-        self.glass = to;
-        if self.h.send(to.h, on, high) {
-            self.open(t, now)?;
-        }
-        Ok(())
+        self.y = to.y;
+        unsafe { self.root.SetOffsetY2(to.y)? };
+        self.open(t, now)
     }
-    /// Show as much of the height as there is glass
+    /// Show as much of the page as there is glass
     fn open(&self, t: &Tree, now: Instant) -> Result<()> {
-        let clip = &self.clip;
-        if self.up {
-            unsafe { clip.SetBottom2(self.glass.h)? };
-            self.h.tell(&t.dev, now, (self.glass.h, -1.0), |a| unsafe { clip.SetTop(a) }, |v| unsafe { clip.SetTop2(v) })
-        } else {
-            self.h.tell(&t.dev, now, SAME, |a| unsafe { clip.SetBottom(a) }, |v| unsafe { clip.SetBottom2(v) })
+        let c = &self.clip;
+        let time = self.glass.left(now, NEAR).max(self.x.left(now));
+        let page = |t: Instant| [self.x.now.at(t), (self.y, 0.0), self.x.now.at(t), (self.y, 0.0), (0.0, 0.0)];
+        let edge = |i: usize| move |t: Instant| (self.glass.at(t)[i].0 - page(t)[i].0, self.glass.at(t)[i].1 - page(t)[i].1);
+        let dev = &t.dev;
+        unsafe {
+            tell(dev, now, time, edge(0), |a| c.SetLeft(a), |v| c.SetLeft2(v))?;
+            tell(dev, now, time, edge(1), |a| c.SetTop(a), |v| c.SetTop2(v))?;
+            tell(dev, now, time, edge(2), |a| c.SetRight(a), |v| c.SetRight2(v))?;
+            tell(dev, now, time, edge(3), |a| c.SetBottom(a), |v| c.SetBottom2(v))?;
+            let go = |a: &IDCompositionAnimation| {
+                c.SetTopLeftRadiusX(a)?;
+                c.SetTopLeftRadiusY(a)?;
+                c.SetTopRightRadiusX(a)?;
+                c.SetTopRightRadiusY(a)?;
+                c.SetBottomLeftRadiusX(a)?;
+                c.SetBottomLeftRadiusY(a)?;
+                c.SetBottomRightRadiusX(a)?;
+                c.SetBottomRightRadiusY(a)
+            };
+            tell(dev, now, time, edge(4), go, |v| round(c, v))
         }
     }
 
@@ -362,56 +379,58 @@ impl Deck {
         }
         let (v, on) = (&f.v, look.motion.stride());
         if f.x.send(r.x, on, now) {
-            f.x.tell(&t.dev, now, SAME, |a| unsafe { v.SetOffsetX(a) }, |x| unsafe { v.SetOffsetX2(x) })?;
+            f.x.tell(&t.dev, now, |a| unsafe { v.SetOffsetX(a) }, |x| unsafe { v.SetOffsetX2(x) })?;
         }
         if f.y.send(r.y, on, now) {
-            f.y.tell(&t.dev, now, SAME, |a| unsafe { v.SetOffsetY(a) }, |y| unsafe { v.SetOffsetY2(y) })?;
+            f.y.tell(&t.dev, now, |a| unsafe { v.SetOffsetY(a) }, |y| unsafe { v.SetOffsetY2(y) })?;
         }
         Ok(())
     }
 
-    /// Roll up again, with everything on it fading ahead of that. Returns how long that takes
-    fn fold(&mut self, t: &Tree, motion: Motion, now: Instant) -> Result<Duration> {
-        self.h.send(0.0, motion.unroll(), now);
-        self.open(t, now)?;
+    /// Fade away while the glass closes. Returns how long that takes
+    fn fold(&mut self, t: &Tree, glass: Option<&Way>, motion: Motion, now: Instant) -> Result<Duration> {
+        if let Some(g) = glass {
+            self.glass.follow(g, now, LATE);
+            self.open(t, now)?;
+        }
         self.light.go(&t.dev, 0.0, motion.fade(), now)?;
-        Ok(self.light.level.now.left(now, self.light.level.near))
+        Ok(self.light.level.left(now))
     }
 }
 
 impl Thumbs {
-    /// Show these cards on the glass that is or comes to rest at `glass`, or bring them to their new places
+    /// Show these cards on this glass, or bring them to their new places
     ///
-    /// New ones roll out together with the glass, away from its lower edge if `up`. False if the window manager does not take
-    /// them; then nothing is shown
-    pub fn deal(&mut self, glass: Rect, up: bool, hand: &Hand, look: &Look) -> bool {
+    /// New ones are uncovered by the glass when it opens. False if the window manager does not take them; then nothing is shown
+    pub fn deal(&mut self, glass: Way, hand: &Hand, look: &Look) -> bool {
         // A lost device gets a second chance with a new one
         for _ in 0..2 {
             if !self.healthy() {
                 self.recover();
             }
-            if self.deck.as_ref().is_some_and(|d| (d.glass, d.up) == (glass, up) && d.hand == *hand) {
+            if self.deck.as_ref().is_some_and(|d| d.glass.joins(&glass) && d.hand == *hand) {
                 return true;
             }
-            // What hangs from the other edge now comes from there
-            let old = self.deck.take().filter(|d| d.up == up);
+            let old = self.deck.take();
+            let less = |d: &Deck| glass.goal().w < d.glass.goal().w || glass.goal().h < d.glass.goal().h;
+            let shrinks = old.as_ref().is_some_and(less);
             let (win, gfx, now) = (self.win, self.gfx.clone(), Instant::now());
             let deal = |t: &Tree| -> Result<Deck> {
                 let mut d = match old {
                     Some(d) => d,
-                    None => Deck::new(t, glass, up)?,
+                    None => Deck::new(t, &glass)?,
                 };
                 d.lay(t, win, &gfx, hand, look, now)?;
                 // New cards take their time, so they go ahead, and only the movement is left to be handed over with the glass
                 unsafe { t.dev.Commit()? };
                 let now = Instant::now();
-                d.follow(t, glass, look.motion.unroll(), now)?;
+                d.follow(t, &glass, if look.woken { LATE + WAKING } else { LATE }, now)?;
                 d.light.go(&t.dev, 1.0, look.motion.fade(), now)?;
                 Ok(d)
             };
             self.deck = self.tree().and_then(|t| deal(t).ok());
-            self.due = self.deck.is_some();
-            if self.due {
+            if self.deck.is_some() {
+                self.hand_over(shrinks);
                 return true;
             }
             self.recover();
@@ -419,22 +438,34 @@ impl Thumbs {
         BROKEN.store(true, Relaxed);
         false
     }
+    /// whether there are cards on show
+    pub fn dealt(&self) -> bool {
+        self.deck.is_some()
+    }
     /// Take the cards away together with their glass
-    pub fn fold(&mut self, motion: Motion) {
+    pub fn fold(&mut self, glass: Option<Way>, motion: Motion) {
         let (Some(mut d), now) = (self.deck.take(), Instant::now()) else { return };
-        self.due = true;
-        if let Some(time) = self.tree.as_ref().and_then(|t| d.fold(t, motion, now).ok()).filter(|t| !t.is_zero()) {
+        if let Some(time) = self.tree.as_ref().and_then(|t| d.fold(t, glass.as_ref(), motion, now).ok()).filter(|t| !t.is_zero()) {
             self.folded.push((d, now + time));
+        }
+        self.hand_over(true);
+    }
+    /// Cards and glass can end up in different frames. On glass that shrinks the cards may be the first, on glass that grows
+    /// they must not
+    fn hand_over(&mut self, first: bool) {
+        self.due = !first;
+        if first {
+            self.commit();
         }
     }
     /// Hand over what has changed, and finish what is on its way out. Returns when to look again
     ///
-    /// This comes last before the thread waits, and after the glass, so that both go into the same frame
+    /// This comes last before the thread waits
     pub fn tick(&mut self, now: Instant) -> Option<Instant> {
         let n = self.folded.len();
         self.folded.retain(|(_, t)| now < *t);
         if std::mem::take(&mut self.due) || self.folded.len() != n {
-            // The compositor sends the glass as soon as the thread looks for messages. Cards sent before it would be ahead of it
+            // The compositor sends the glass as soon as the thread looks for messages
             let _ = unsafe { PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE) };
             self.commit();
         }
@@ -456,40 +487,22 @@ mod tests {
             // Another goal on the way: place and speed carry over
             let t1 = t0 + Duration::from_millis(40);
             a.go(t1, 368.0, spring);
-            for map in [SAME, (900.0, -1.0)] {
-                let (way, end) = pieces(&a, t1, 0.25, map);
-                for ms in 0..(end * 1000.0) as u64 {
-                    let t = ms as f32 / 1000.0;
-                    let (from, [x, v, q, w]) = *way.iter().rev().find(|p| p.0 <= t).unwrap();
-                    let s = t - from;
-                    let real = map.0 + map.1 * a.value(t1 + Duration::from_millis(ms));
-                    assert!((x + s * (v + s * (q + s * w)) - real).abs() < 1.0, "{omega} {zeta} after {ms} ms");
-                }
-                assert!((a.value(t1 + Duration::from_secs_f32(end)) - 368.0).abs() <= 0.25);
+            let (way, end) = pieces(|t| a.at(t), t1, a.left(t1, NEAR));
+            for ms in 0..(end * 1000.0) as u64 {
+                let t = ms as f32 / 1000.0;
+                let (from, [x, v, q, w]) = *way.iter().rev().find(|p| p.0 <= t).unwrap();
+                let s = t - from;
+                assert!((x + s * (v + s * (q + s * w)) - a.value(t1 + Duration::from_millis(ms))).abs() < 1.0, "{omega} {zeta} after {ms} ms");
             }
+            assert!((a.value(t1 + Duration::from_secs_f32(end)) - 368.0).abs() <= NEAR);
         }
-    }
-
-    #[test]
-    fn cards_wait_for_glass_that_grows() {
-        let now = Instant::now();
-        let (spring, ms) = (Some(Spring::new(34.0, 1.0)), Duration::from_millis);
-        let mut m = Mover::new(300.0, 0.25);
-        assert_eq!(m.start(200.0, now), now, "they are on it all the same");
-        assert_eq!(m.start(400.0, now), now + LATE);
-        m.send(400.0, spring, now + LATE);
-        let (way, end) = pieces(&m.now, now, m.near, SAME);
-        let ([x, v, q, w], s) = (way[0].1, LATE.as_secs_f32());
-        assert!((x + s * (v + s * (q + s * w)) - 300.0).abs() < 0.5, "they stay until then");
-        assert!((m.now.value(now + Duration::from_secs_f32(end)) - 400.0).abs() <= 0.25);
-        assert_eq!(m.start(500.0, now + ms(50)), now + ms(50), "what is on its way does not stop");
     }
 
     #[test]
     fn what_rests_has_no_way_to_go() {
         let now = Instant::now();
-        let way = |m: &Mover| pieces(&m.now, now, m.near, SAME).0.len();
-        let mut m = Mover::new(5.0, 0.25);
+        let way = |m: &Mover| pieces(|t| m.now.at(t), now, m.left(now)).0.len();
+        let mut m = Mover::new(5.0, NEAR);
         assert_eq!(way(&m), 0);
         assert!(!m.send(5.0, Some(Spring::new(20.0, 1.0)), now), "it is there");
         assert!(m.send(9.0, None, now) && way(&m) == 0, "without a spring it is there at once");

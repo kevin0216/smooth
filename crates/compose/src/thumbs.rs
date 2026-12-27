@@ -287,6 +287,20 @@ impl Pic {
     }
 }
 
+/// Give all four corners this radius
+pub(crate) fn round(clip: &IDCompositionRectangleClip, q: f32) -> Result<()> {
+    unsafe {
+        clip.SetTopLeftRadiusX2(q)?;
+        clip.SetTopLeftRadiusY2(q)?;
+        clip.SetTopRightRadiusX2(q)?;
+        clip.SetTopRightRadiusY2(q)?;
+        clip.SetBottomLeftRadiusX2(q)?;
+        clip.SetBottomLeftRadiusY2(q)?;
+        clip.SetBottomRightRadiusX2(q)?;
+        clip.SetBottomRightRadiusY2(q)
+    }
+}
+
 fn place(t: &Tree, on: &IDCompositionVisual2, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32) -> Result<IDCompositionVisual2> {
     unsafe {
         let v: IDCompositionVisual2 = v.cast()?;
@@ -295,15 +309,7 @@ fn place(t: &Tree, on: &IDCompositionVisual2, v: &IUnknown, at: Rect, k: f32, si
         clip.SetTop2(0.0)?;
         clip.SetRight2(size.0)?;
         clip.SetBottom2(size.1)?;
-        let q = radius / k;
-        clip.SetTopLeftRadiusX2(q)?;
-        clip.SetTopLeftRadiusY2(q)?;
-        clip.SetTopRightRadiusX2(q)?;
-        clip.SetTopRightRadiusY2(q)?;
-        clip.SetBottomLeftRadiusX2(q)?;
-        clip.SetBottomLeftRadiusY2(q)?;
-        clip.SetBottomRightRadiusX2(q)?;
-        clip.SetBottomRightRadiusY2(q)?;
+        round(&clip, radius / k)?;
         let page = t.dev.CreateVisual()?;
         page.SetTransform2(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: at.x, M32: at.y })?;
         page.SetClip(&clip)?;

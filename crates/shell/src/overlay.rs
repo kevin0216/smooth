@@ -57,7 +57,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Switcher => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -184,6 +184,8 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+    /// whether the window has just been shown again
+    woken: bool,
 }
 
 impl Overlay {
@@ -246,6 +248,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             hide_at: None,
+            woken: false,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -330,7 +333,10 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip, methods) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)), mine(&shown.methods));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let switcher = |w: &What| *w == What::Switcher;
+        let grown = panel.as_ref().and_then(|p| Some(layout::Grown { island: self.grows(st, &p.what)?, size: views::size(st, &sh, self.ctx, &p.what), middle: switcher(&p.what) }));
+        // Nobody wants to wait for the switcher, nor for the bar after it
+        let swift = panel.as_ref().map_or_else(|| self.surface(Slot::Bar(Island::Pill)).is_some_and(|s| switcher(&s.what)), |p| switcher(&p.what));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
@@ -362,7 +368,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
+            let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|g| g.island == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -371,6 +377,7 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if swift => motion.unroll(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -391,7 +398,8 @@ impl Overlay {
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
-                    self.bars.Children()?.InsertAtTop(&c.visual)?;
+                    // Below a panel that is still closing
+                    self.bars.Children()?.InsertAtBottom(&c.visual)?;
                     if first || !self.side.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
@@ -430,7 +438,6 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
-        let switcher = |w: &What| *w == What::Switcher;
         let hangs = panel.as_ref().is_some_and(|p| switcher(&p.what));
         let slots = [
             (&mut self.pop, floating(&panel, false), edge),
@@ -440,7 +447,7 @@ impl Overlay {
             (&mut self.methods, methods, edge),
         ];
         for (slot, want, anchor) in slots {
-            // Nothing turns into the switcher, which comes out of the bar and goes back there
+            // Nothing turns into a switcher that comes out of the edge and goes back there
             if let Some(s) = slot.take_if(|s| want.as_ref().is_none_or(|p| switcher(&s.what) != switcher(&p.what))) {
                 if switcher(&s.what) {
                     s.roll_up(motion)?;
@@ -589,7 +596,7 @@ impl Overlay {
     fn pictures(&mut self, motion: Motion) {
         let list = self.wanted_pictures();
         let now = Instant::now();
-        let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
+        let there = self.pop.iter().chain(self.switcher()).map(|s| s.glass.left(now)).max().unwrap_or_default();
         let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
         match plan_thumbs(&list, self.thumbs.shows(&list), self.thumbs_at, &self.thumbs_for, now, delay) {
             ThumbPlan::Clear => {
@@ -612,26 +619,35 @@ impl Overlay {
             }
         }
     }
+    /// pill that has turned into the switcher
+    fn switcher(&self) -> Option<&Surface> {
+        self.surface(Slot::Bar(Island::Pill)).filter(|s| s.what == What::Switcher)
+    }
     /// The cards of the switcher belong to the window manager with everything on them, and travel with the glass
     fn deal(&mut self, st: &State, motion: Motion) -> Result<()> {
-        let k = self.scale;
-        let hand = self.sheet.as_ref().and_then(|s| s.page.out.hand.as_ref()).map(|h| h.scaled(k));
-        let (Some(s), Some(hand)) = (&mut self.sheet, hand) else {
-            self.thumbs.fold(motion);
+        let (k, woken) = (self.scale, std::mem::take(&mut self.woken));
+        let Some(s) = self.sheet.iter_mut().chain(self.bar.iter_mut().map(|b| &mut b.1)).find(|s| s.page.out.hand.is_some()) else {
+            if self.thumbs.dealt() {
+                // It rolls up, or is the pill again
+                let up = self.leaving.iter().rev().map(|l| &l.0).find(|s| s.what == What::Switcher);
+                let glass = up.or(self.surface(Slot::Bar(Island::Pill))).map(|s| s.glass.way());
+                self.thumbs.fold(glass, motion);
+            }
             return Ok(());
         };
+        let hand = s.page.out.hand.as_ref().map(|h| h.scaled(k)).unwrap_or_default();
         let face = |p: &mut Painter, i: usize, pictured: bool| views::switcher::face(p, st, i, pictured, 1.0);
-        let look = Look { scale: k, motion, ring: st.pal.text, face: &face };
-        if self.thumbs.deal(px(s.rect, k), st.cfg.bar.edge == Edge::Bottom, &hand, &look) {
+        let look = Look { scale: k, motion, woken, ring: st.pal.text, face: &face };
+        if self.thumbs.deal(s.glass.way(), &hand, &look) {
             return Ok(());
         }
         // The page knows now that it has to paint them itself
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: k, lens: &self.lens };
-        s.update(&cx, &What::Switcher, s.rect, views::topic::ALL, None)
+        s.update(&cx, &What::Switcher, s.rect, views::topic::ALL, motion.unroll())
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
         let k = self.scale;
-        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
+        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().chain(self.switcher()).flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
     /// Take clicks exactly where there is glass.
@@ -737,6 +753,12 @@ impl Overlay {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
+    /// The island a panel grows out of here. The switcher does so where the pill can be seen. Elsewhere it comes out of the edge,
+    /// and stays there until it closes
+    pub fn grows(&self, st: &State, w: &What) -> Option<Island> {
+        let hangs = |i| self.sheet.as_ref().is_some_and(|s| s.what == What::Switcher) || !self.side.shows(i);
+        grows_from(st, w).filter(|i| *w != What::Switcher || !hangs(*i))
+    }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
@@ -823,6 +845,7 @@ impl Overlay {
         self.mask(st);
     }
     fn wake(&mut self) {
+        self.woken = true;
         self.hide_at = None;
         win::visible(self.show, true);
         win::raise(self.show);
@@ -1041,7 +1064,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
+            for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update, What::Switcher] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));

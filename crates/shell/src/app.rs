@@ -1685,12 +1685,14 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            // The switcher keeps what it has grown out of
+            let grown = panel.is_some() && self.panel() == Some(&What::Switcher) && s.grows(&self.st, &What::Switcher).is_some();
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                used: panel == Some(false) && !shot || grown && s.side == Side::Here || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || [&self.shown.picker, &self.shown.methods].into_iter().flatten().any(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: pointed || shot || grown && s.side == Side::Pill || self.news(full),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);

@@ -83,6 +83,18 @@ impl Animated {
     pub fn target(&self) -> f32 {
         self.target
     }
+    /// where it set out from
+    pub fn origin(&self) -> f32 {
+        if self.instant {
+            self.target
+        } else {
+            self.from
+        }
+    }
+    /// the same movement, setting out at another time
+    pub fn since(self, start: Instant) -> Self {
+        Self { start, ..self }
+    }
     pub fn at(&self, now: Instant) -> (f32, f32) {
         if self.instant {
             return (self.target, 0.0);
@@ -185,9 +197,9 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
-    /// glass that rolls out of the bar, and up again
+    /// glass that rolls out of the edge and up again, and the pill growing into the switcher and back
     pub fn unroll(&self) -> Option<Spring> {
-        self.spring(34.0, 1.0)
+        self.spring(30.0, 1.0)
     }
     /// what is on such glass (there before it, and gone before it)
     pub fn fade(&self) -> Option<Spring> {

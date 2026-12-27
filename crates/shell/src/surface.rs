@@ -247,6 +247,8 @@ pub struct Page {
     above: ContainerVisual,
     chrome: Layer,
     size: Rect,
+    /// where along the edge it is or is heading, if that is not up to the glass
+    x: Option<f32>,
     body: Option<Body>,
     hover: Option<Frame>,
     ring: Option<Frame>,
@@ -276,6 +278,7 @@ impl Page {
             above,
             chrome,
             size: Rect::default(),
+            x: None,
             body: None,
             hover: None,
             ring: None,
@@ -289,6 +292,20 @@ impl Page {
             held: None,
             out: Out::default(),
         })
+    }
+
+    /// Tie it to the glass
+    fn pin(&self, glass: &Glass, w: &What, size: Rect) -> Result<()> {
+        [&self.root, &self.above].into_iter().try_for_each(|v| if *w == What::Switcher { glass.pin_down(v, size.w, size.h) } else { glass.pin(v, size.w, size.h) })
+    }
+    /// The page of the switcher stays where it is while the glass opens over it. Once that is open, they go together
+    fn slide(&mut self, w: &What, to: f32, on: Option<Spring>) -> Result<()> {
+        if *w != What::Switcher || self.x == Some(to) {
+            return Ok(());
+        }
+        let on = on.filter(|_| self.x.is_some());
+        self.x = Some(to);
+        [&self.root, &self.above].into_iter().try_for_each(|v| go(v, h!("Offset.X"), None, to, on, Duration::ZERO))
     }
 
     fn drop_part(&self, v: &impl Interface) {
@@ -312,13 +329,7 @@ impl Page {
         let p = px(at, k);
         if (p.w, p.h) != (self.size.w, self.size.h) {
             self.size = p;
-            for v in [&self.root, &self.above] {
-                if *w == What::Switcher {
-                    glass.pin_left(v, p.w, p.h)?;
-                } else {
-                    glass.pin(v, p.w, p.h)?;
-                }
-            }
+            self.pin(glass, w, p)?;
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
@@ -839,6 +850,7 @@ impl Surface {
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
+        s.page.slide(what, px(r, cx.scale).x, None)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
@@ -869,8 +881,7 @@ impl Surface {
                 f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                 next.root.Children()?.InsertAtTop(&f.visual)?;
                 next.size = px(r, cx.scale);
-                self.glass.pin(&next.root, next.size.w, next.size.h)?;
-                self.glass.pin(&next.above, next.size.w, next.size.h)?;
+                next.pin(&self.glass, what, next.size)?;
                 next.ring = Some(f);
             }
             next.paint(cx, &self.glass, what, r, false)?;
@@ -878,6 +889,11 @@ impl Surface {
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
+                    if *what == What::Switcher {
+                        // Its cards, which it knows nothing of, are there as soon as the glass is
+                        fade(v, Some(0.0), 1.0, out, Duration::ZERO)?;
+                        continue;
+                    }
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
@@ -891,6 +907,7 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;
+        self.page.slide(what, px(r, cx.scale).x, spring)?;
         self.glass.move_to(self.shape(cx, r), spring)
     }
     /// Go back into the edge it came from; what is on it is gone before that
@@ -906,6 +923,7 @@ impl Surface {
         }
         let mut next = Page::new(cx, &self.glass)?;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
+        next.slide(&self.what, px(self.rect, cx.scale).x, None)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;
         }

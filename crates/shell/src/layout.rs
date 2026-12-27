@@ -13,9 +13,18 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
+/// an island that has turned into a panel
+#[derive(Clone, Copy, Debug)]
+pub struct Grown {
+    pub island: Island,
+    pub size: (f32, f32),
+    /// as close to the middle of the screen as it gets while it still covers its island
+    pub middle: bool,
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
-/// `grown`: an island that has turned into a panel of that size; the others make room for it.
-pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+/// `grown`: what the others make room for.
+pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -49,15 +58,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         room
     });
-    if let Some((i, s)) = grown {
+    if let Some(g) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
+        let at = order.iter().position(|o| *o == g.island).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        let old = placed.iter().find(|p| g.middle && p.kind == g.island && p.w < g.size.0);
+        let hold = old.map_or(hold, |p| ((p.x - (ctx.w - g.size.0) / 2.0) / (g.size.0 - p.w)).clamp(0.0, 1.0));
+        placed = grow(&placed, g.island, g.size.0, hold, ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -66,7 +77,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
-            Some((i, s)) if i == p.kind => s.1,
+            Some(g) if g.island == p.kind => g.size.1,
             _ if p.kind == Island::Pill => bar::pill_height(st),
             _ => bar::H,
         };
@@ -128,6 +139,9 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    fn grown(island: Island, size: (f32, f32)) -> Grown {
+        Grown { island, size, middle: false }
+    }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
@@ -188,17 +202,39 @@ mod tests {
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
-            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+            for grown in [None, Some(grown(Island::Pill, (456.0, 700.0))), Some(grown(Island::Status, (384.0, 500.0)))] {
                 let (mut ctx, st) = screen(w, h);
                 let v = islands(&st, &sh, &mut ctx, grown);
                 assert!(v.iter().any(|i| i.0 == Island::Pill));
-                if let Some((i, s)) = grown {
-                    let r = v.iter().find(|x| x.0 == i).unwrap().1;
-                    assert_eq!((r.w, r.h), s);
+                if let Some(g) = grown {
+                    let r = v.iter().find(|x| x.0 == g.island).unwrap().1;
+                    assert_eq!((r.w, r.h), g.size);
                 }
                 for (i, r) in &v {
                     assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{i:?} {r:?} on {w}x{h}");
                 }
+            }
+        }
+    }
+    #[test]
+    fn a_panel_for_the_middle_still_covers_its_island() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1454.0, 970.0);
+        let i = Island::Pill;
+        for (at, edge) in [(0, Edge::Bottom), (1, Edge::Top), (st.cfg.bar.order.len(), Edge::Bottom)] {
+            st.cfg.bar.edge = edge;
+            st.cfg.bar.order.retain(|o| *o != i);
+            st.cfg.bar.order.insert(at.min(st.cfg.bar.order.len()), i);
+            let find = |v: Vec<(Island, Rect)>| v.into_iter().find(|x| x.0 == i).unwrap().1;
+            let pill = find(islands(&st, &sh, &mut ctx, None));
+            for w in [566.0, 830.0, 1098.0, 1366.0] {
+                let r = find(islands(&st, &sh, &mut ctx, Some(Grown { island: i, size: (w, 281.0), middle: true })));
+                assert_eq!((r.w, r.h), (w, 281.0));
+                assert!(r.x <= pill.x + 0.5 && r.right() >= pill.right() - 0.5, "{r:?} over {pill:?}");
+                // It is there, or as near as it can be
+                let off = r.cx() - ctx.w / 2.0;
+                assert!(off.abs() <= 1.0 || off < 0.0 && (r.x - pill.x).abs() <= 0.5 || off > 0.0 && (r.right() - pill.right()).abs() <= 0.5, "{r:?} over {pill:?}");
+                assert_eq!(if edge == Edge::Bottom { r.bottom() - pill.bottom() } else { r.y - pill.y }, 0.0);
             }
         }
     }
@@ -269,7 +305,7 @@ mod tests {
         assert_eq!(after, before, "the others do not make room for it");
         // It gives way to a panel that needs its place.
         for (w, stays) in [(300.0, true), (1500.0, false)] {
-            let v = islands(&st, &sh, &mut ctx, Some((Island::Pill, (w, 500.0))));
+            let v = islands(&st, &sh, &mut ctx, Some(grown(Island::Pill, (w, 500.0))));
             assert_eq!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), stays);
         }
         // Anywhere else, and without room to stand apart, it is one of the row.
