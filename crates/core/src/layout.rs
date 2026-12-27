@@ -91,6 +91,22 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// where an arrow key goes from `here`: to the nearest of `places` that way
+pub fn toward<P>(here: Rect, places: impl Iterator<Item = (P, Rect)>, dx: f32, dy: f32) -> Option<P> {
+    // Left and right are up and down on a page that lies on its side
+    let turned = |r: Rect| if dx != 0.0 { rect(r.y, r.x, r.h, r.w) } else { r };
+    let a = turned(here);
+    let far = |b: Rect| {
+        let along = (b.cy() - a.cy()) * (dx + dy);
+        let (gap, off) = (along - (a.h + b.h) / 2.0, (b.cx() - a.cx()).abs());
+        // The next row of tiles may be a shorter one
+        let row = dy != 0.0 && gap < b.h && (a.w - b.w).abs() < 1.0 && (a.h - b.h).abs() < 1.0;
+        let aside = if row { 0.0 } else { (off - (a.w + b.w) / 2.0).max(0.0) };
+        (gap > -4.0 && along > 1.0).then(|| gap.max(0.0) + aside * 3.0 + off * 0.2)
+    };
+    places.filter_map(|(p, r)| Some((p, far(turned(r))?))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|p| p.0)
+}
+
 /// Tight bounding box `(x, y, w, h)` covering `boxes`, clamped to `0..w` and `0..h`.
 /// Empty input yields `(0, 0, 1, 1)` so an input window stays tiny and never spans the screen.
 pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32, i32, i32, i32) {
@@ -122,6 +138,20 @@ mod tests {
         assert_eq!(land((800.0, 600.0), (-1919.0, 361.0), work), rect(-1920.0, 360.0, 800.0, 600.0));
         assert_eq!(land((800.0, 600.0), (-1.0, 1399.0), work), rect(-800.0, 800.0, 800.0, 600.0));
         assert_eq!(land((2560.0, 1400.0), (-5.0, 900.0), work), work);
+    }
+    #[test]
+    fn the_arrow_keys_pass_over_no_row_of_a_grid() {
+        // Letters with eight tiles, one and six below them
+        let (letter, tile) = (|y| rect(4.0, y, 92.0, 30.0), |i: usize, y| rect(i as f32 * 100.0 + 4.0, y, 92.0, 86.0));
+        let mut all = vec![letter(0.0)];
+        all.extend((0..6).map(|i| tile(i, 34.0)).chain((0..2).map(|i| tile(i, 126.0))));
+        all.extend([letter(216.0), tile(0, 250.0), letter(340.0)].into_iter().chain((0..6).map(|i| tile(i, 374.0))));
+        let go = |from: usize, dx, dy| toward(all[from], all.iter().copied().enumerate(), dx, dy);
+        let way = |mut at: usize, dy| std::iter::from_fn(|| go(at, 0.0, dy).inspect(|n| at = *n)).collect::<Vec<_>>();
+        assert_eq!(way(0, 1.0), [1, 7, 9, 10, 11, 12], "the first column has the letters");
+        assert_eq!(way(12, -1.0), [11, 10, 9, 7, 1, 0]);
+        assert_eq!((way(6, 1.0), way(17, -1.0)), (vec![8, 9, 10, 11, 12], vec![10, 9, 7, 1, 0]), "a short row is entered at its end");
+        assert_eq!((go(3, 1.0, 0.0), go(3, -1.0, 0.0), go(1, -1.0, 0.0)), (Some(4), Some(2), None));
     }
     fn it(k: char, w: f32) -> Item<char> {
         Item { kind: k, w }

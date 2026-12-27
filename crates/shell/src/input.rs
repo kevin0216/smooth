@@ -12,7 +12,7 @@ use smooth_core::bubble::About;
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, move_item, toward};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, ime, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -912,23 +912,23 @@ impl App {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         let all: Vec<(Place, Rect)> = s.page.order().into_iter().filter_map(|p| Some((p, s.page.place(p)?))).collect();
-        let here = match self.focus.filter(|f| f.1 == slot).and_then(|f| s.page.place(f.2)) {
+        let from = self.focus.filter(|f| f.1 == slot).map(|f| f.2);
+        let here = match from.and_then(|p| s.page.place(p)) {
             Some(r) => r,
             None => match self.st.field.and_then(|f| s.page.edit(f)) {
                 Some((r, _)) => r,
                 None => return self.step(1),
             },
         };
-        let best = all
-            .into_iter()
-            .filter_map(|(p, r)| {
-                let (ox, oy) = (r.cx() - here.cx(), r.cy() - here.cy());
-                let (along, across) = if dx != 0.0 { (ox * dx, (oy.abs() - (r.h + here.h) / 2.0).max(0.0)) } else { (oy * dy, (ox.abs() - (r.w + here.w) / 2.0).max(0.0)) };
-                let edge = if dx != 0.0 { along - (r.w + here.w) / 2.0 } else { along - (r.h + here.h) / 2.0 };
-                (edge > -4.0 && along > 1.0).then(|| (p, edge.max(0.0) + across * 3.0 + if dx != 0.0 { oy.abs() } else { ox.abs() } * 0.2))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((p, _)) = best {
+        let inside = |p: &Place| matches!(p, Place::Body(_));
+        let scrolled = from.as_ref().is_some_and(inside);
+        // Where a row of apps ends the next one begins
+        if dx != 0.0 && scrolled && self.panel() == Some(&What::Start) {
+            return self.step(dx as isize);
+        }
+        // Up and down go through all of the scrolled part before they leave it
+        let further = if dy != 0.0 && scrolled { toward(here, all.iter().copied().filter(|p| inside(&p.0)), dx, dy) } else { None };
+        if let Some(p) = further.or_else(|| toward(here, all.into_iter(), dx, dy)) {
             self.focus_on(n, slot, p);
         }
     }
