@@ -32,6 +32,7 @@ those who use Smooth: what they will notice, in plain words.
 - Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows
   takes its time with those. If Smooth started with Windows before, there is nothing you have to do.
 - "All apps" in Start is a list under letters, as in the Start menu of Windows. Click a letter to see all letters and jump to another one.
+  If you liked the grid better, choose it at "Show all apps as" under Settings → Start and search. It has the letters too.
 - The apps are sorted the way Windows sorts names: from A to Z, then kana, then Chinese characters. The order of those and their headings
   depend on the region set in Windows. You can also have them by strokes, Pinyin, Zhuyin or in the Japanese order, with "Order of Chinese
   characters" under Settings → Start and search.
@@ -40,6 +41,7 @@ those who use Smooth: what they will notice, in plain words.
 
 - The islands can be dragged again while the settings are open.
 - The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
+- The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
 
 ## 0.6.0
 
