@@ -44,6 +44,30 @@ pub enum Mode {
 const EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
 const BETTER: GUID = GUID::from_u128(0x3af9b8d9_7c97_431d_ad78_34a8bfea439f);
 const BEST: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
+const BALANCED_SCHEME: GUID = GUID::from_u128(0x381b4222_f694_41f0_9685_ff5bb260df2e);
+
+fn active_scheme() -> GUID {
+    unsafe {
+        let mut p = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut p).is_ok() && !p.is_null() {
+            let g = *p;
+            let _ = LocalFree(Some(HLOCAL(p as _)));
+            g
+        } else {
+            GUID::zeroed()
+        }
+    }
+}
+fn mode_for_scheme(active: GUID, overlay: GUID) -> Option<Mode> {
+    if active != BALANCED_SCHEME {
+        return None;
+    }
+    Some(match overlay {
+        EFFICIENCY => Mode::Efficiency,
+        BEST | BETTER => Mode::Performance,
+        _ => Mode::Balanced,
+    })
+}
 
 fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     static DLL: OnceLock<Option<isize>> = OnceLock::new();
@@ -52,14 +76,14 @@ fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
 }
 /// The slider in Windows' power settings. `None` when the current plan has no modes.
 pub fn mode() -> Option<Mode> {
+    let active = active_scheme();
+    if active != BALANCED_SCHEME {
+        return None;
+    }
     unsafe {
         let f: unsafe extern "system" fn(*mut GUID) -> u32 = std::mem::transmute(powrprof(s!("PowerGetEffectiveOverlayScheme"))?);
         let mut g = GUID::zeroed();
-        (f(&mut g) == 0).then_some(match g {
-            EFFICIENCY => Mode::Efficiency,
-            BEST | BETTER => Mode::Performance,
-            _ => Mode::Balanced,
-        })
+        (f(&mut g) == 0).then(|| mode_for_scheme(active, g)).flatten()
     }
 }
 fn set_mode(m: Mode) {
@@ -82,14 +106,7 @@ pub struct Plan {
 }
 pub fn plans() -> Vec<Plan> {
     unsafe {
-        let mut p = std::ptr::null_mut();
-        let active = if PowerGetActiveScheme(None, &mut p).is_ok() && !p.is_null() {
-            let g = *p;
-            let _ = LocalFree(Some(HLOCAL(p as _)));
-            g
-        } else {
-            GUID::zeroed()
-        };
+        let active = active_scheme();
         let mut out = vec![];
         for i in 0.. {
             let (mut g, mut n) = (GUID::zeroed(), 16u32);
@@ -432,5 +449,16 @@ mod tests {
     #[test]
     fn structures_have_the_size_windows_expects() {
         assert_eq!((size_of::<ColorInfo>(), size_of::<SetWhite>()), (36, 28));
+    }
+    #[test]
+    fn overlay_mode_applies_only_to_balanced_scheme() {
+        assert_eq!(mode_for_scheme(BALANCED_SCHEME, EFFICIENCY), Some(Mode::Efficiency));
+        assert_eq!(mode_for_scheme(BALANCED_SCHEME, BEST), Some(Mode::Performance));
+        assert_eq!(mode_for_scheme(BALANCED_SCHEME, BETTER), Some(Mode::Performance));
+        assert_eq!(mode_for_scheme(BALANCED_SCHEME, GUID::zeroed()), Some(Mode::Balanced));
+        let gaming = GUID::from_u128(0x5cdbf6c8_d387_4e22_a7f9_b663a2414595);
+        for overlay in [EFFICIENCY, BEST, BETTER, GUID::zeroed()] {
+            assert_eq!(mode_for_scheme(gaming, overlay), None);
+        }
     }
 }

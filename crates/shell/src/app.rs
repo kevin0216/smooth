@@ -836,6 +836,7 @@ impl App {
                 }
             }
             Ev::Light(percent) => self.light(percent as f32 / 100.0),
+            Ev::PowerScheme => self.refresh_power(),
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
