@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
-use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS};
+use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS, GUID_SESSION_DISPLAY_STATUS};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -54,8 +54,10 @@ pub enum Ev {
     Display,
     /// Woke up from sleep.
     Resumed,
-    /// The screen went on or off, or the session was locked or unlocked.
-    Visible(bool),
+    /// the screens went on or off (all of those this session is shown on)
+    Lit(bool),
+    /// the session was locked or unlocked
+    Locked(bool),
     Power,
     /// brightness of the panel in percent, after every change
     Light(u8),
@@ -147,6 +149,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             (p.x, p.y)
         };
         let [shell, explorer, call] = IDS.get();
+        let host = smooth_platform::util::HOST.load(Relaxed) == me;
         match m {
             WM_MOUSEMOVE => {
                 if WATCHED.replace(me) != me {
@@ -251,6 +254,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 // This is what gives the window the keyboard.
                 return DefWindowProcW(h, m, w, l);
             }
+            // These go to every window there is, and one of ours is enough
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DWMCOMPOSITIONCHANGED | WM_DEVICECHANGE | WM_POWERBROADCAST if !host => {}
+            _ if m == explorer && explorer != 0 && !host => {}
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
@@ -261,7 +267,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 PBT_POWERSETTINGCHANGE => {
                     let s = &*(l.0 as *const POWERBROADCAST_SETTING);
                     match s.PowerSetting {
-                        GUID_CONSOLE_DISPLAY_STATE => push(Ev::Visible(s.Data[0] != 0)),
+                        GUID_SESSION_DISPLAY_STATUS => push(Ev::Lit(s.Data[0] != 0)),
                         GUID_ACTIVE_POWERSCHEME => push(Ev::PowerScheme),
                         GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS => push(Ev::Light(s.Data[0])),
                         GUID_POWER_SAVING_STATUS => push(Ev::Power),
@@ -275,12 +281,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 _ => push(Ev::Power),
             },
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
-                WTS_SESSION_LOCK => push(Ev::Visible(false)),
-                WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
+                WTS_SESSION_LOCK => push(Ev::Locked(true)),
+                WTS_SESSION_UNLOCK => push(Ev::Locked(false)),
                 _ => {}
             },
             WM_QUERYENDSESSION => {
-                push(Ev::Ending);
+                if host {
+                    push(Ev::Ending);
+                }
                 return LRESULT(1);
             }
             WM_ENDSESSION if w.0 != 0 => {
@@ -336,7 +344,7 @@ pub fn host() -> Result<isize> {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
         let _ = RegisterShellHookWindow(h);
-        for what in [&GUID_CONSOLE_DISPLAY_STATE, &GUID_ACTIVE_POWERSCHEME, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &GUID_POWER_SAVING_STATUS, &ENERGY_SAVER] {
+        for what in [&GUID_SESSION_DISPLAY_STATUS, &GUID_ACTIVE_POWERSCHEME, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &GUID_POWER_SAVING_STATUS, &ENERGY_SAVER] {
             let _ = RegisterPowerSettingNotification(h.into(), what, DEVICE_NOTIFY_WINDOW_HANDLE);
         }
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);

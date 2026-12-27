@@ -226,7 +226,10 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    /// Whether anybody can see the bar: `lit`, and not `locked`
     visible: bool,
+    lit: bool,
+    locked: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
@@ -349,6 +352,8 @@ impl App {
             revealed: None,
             game: false,
             visible: true,
+            lit: true,
+            locked: false,
             listening: None,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -495,7 +500,8 @@ impl App {
     fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
         for s in &mut self.screens {
-            failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
+            // While nobody can see it, once a minute is enough
+            failed |= s.refresh(&self.st, self.motion, &self.shown, dirty, self.visible || dirty & topic::CLOCK != 0).is_err();
         }
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
@@ -505,7 +511,7 @@ impl App {
             self.restyle();
             failed = false;
             for s in &mut self.screens {
-                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
+                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL, true).is_err();
             }
         }
         if !failed {
@@ -839,6 +845,8 @@ impl App {
                     self.to.clips.look();
                 }
             }
+            // SPI_SETWORKAREA: there is another amount of space for windows, and nothing else
+            Ev::Settings(0x2F) => self.after(Tick::Display, 400),
             Ev::Settings(what) => {
                 // SPI_SETDESKWALLPAPER
                 if what == 0x14 {
@@ -872,14 +880,8 @@ impl App {
                 self.power();
                 self.refresh_power();
             }
-            Ev::Visible(on) => {
-                self.screen_time();
-                self.visible = on;
-                if on {
-                    keys::again();
-                }
-                self.dirty |= topic::CLOCK;
-            }
+            Ev::Lit(on) => self.seen(on, self.locked),
+            Ev::Locked(on) => self.seen(self.lit, on),
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
@@ -928,9 +930,21 @@ impl App {
         }
     }
 
+    /// The screens went on or off, or the session was locked or unlocked.
+    fn seen(&mut self, lit: bool, locked: bool) {
+        self.screen_time();
+        (self.lit, self.locked) = (lit, locked);
+        self.visible = lit && !locked;
+        if self.visible {
+            keys::again();
+        }
+        self.dirty |= topic::CLOCK;
+    }
+
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         const FLASH: u32 = 0x8006;
+        const RENAMED: u32 = 6;
         // One of its keys was pressed, which is worth knowing where it changes nothing any more (not documented)
         const BRIGHTNESS: u32 = 55;
         if code == BRIGHTNESS {
@@ -958,7 +972,8 @@ impl App {
                 }
             }
         }
-        self.after(Tick::Windows, 40);
+        // Some programs count the seconds in the names of their windows
+        self.after(Tick::Windows, if code == RENAMED { 400 } else { 40 });
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -1659,7 +1674,9 @@ impl App {
             // Its picture was looked for while there was no window to ask.
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
-        if tasks != st.tasks || list != st.wins {
+        // The names of the windows and their order are only to be seen in some of the panels
+        let named = matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Windows(_) | What::Carried(_) | What::Switcher | What::Start));
+        if tasks != st.tasks || if named { list != st.wins } else { !alike(&list, &st.wins) } {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
@@ -2567,6 +2584,12 @@ impl App {
     }
 }
 
+/// whether the bar looks the same with these windows
+fn alike(a: &[wins::Win], b: &[wins::Win]) -> bool {
+    let same = |a: &wins::Win, b: &wins::Win| (a.hwnd, a.minimized, a.monitor, &a.aumid) == (b.hwnd, b.minimized, b.monitor, &b.aumid);
+    a.len() == b.len() && a.iter().all(|a| b.iter().any(|b| same(a, b)))
+}
+
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2612,6 +2635,15 @@ mod tests {
         // Disabling the setting exits game mode immediately even while native Start is open.
         assert!(!step_aside_game(false, true, true, true, false));
         assert!(!step_aside_game(false, true, true, false, true));
+    }
+    #[test]
+    fn names_and_order_of_windows_change_nothing_on_the_bar() {
+        let w = |hwnd, title: &str, minimized| wins::Win { hwnd, title: title.into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 1 };
+        let was = [w(1, "One", false), w(2, "Two", false)];
+        assert!(alike(&[w(2, "Two (3)", false), w(1, "One", false)], &was));
+        assert!(!alike(&[w(1, "One", false), w(2, "Two", true)], &was));
+        assert!(!alike(&[w(1, "One", false)], &was));
+        assert!(!alike(&[w(1, "One", false), w(3, "Two", false)], &was));
     }
     #[test]
     fn stale_levels_after_pause_are_ignored() {

@@ -188,6 +188,8 @@ pub struct Overlay {
     woken: bool,
     /// the glass could not be made as it should be
     torn: bool,
+    /// what has changed while nobody could see it
+    missed: u32,
 }
 
 impl Overlay {
@@ -252,6 +254,7 @@ impl Overlay {
             hide_at: None,
             woken: false,
             torn: false,
+            missed: 0,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -335,8 +338,15 @@ impl Overlay {
         self.strip_at = None;
     }
 
-    /// Bring everything on this screen in line with the state. If something cannot be painted, the rest is all the same
-    pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+    /// Bring everything on this screen in line with the state. If something cannot be painted, the rest is all the same.
+    /// What nobody can see waits until it is `seen` again, or until the bar comes back
+    pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32, seen: bool) -> Result<()> {
+        let gone = self.side == Side::Gone && self.hide_at.is_none() && !self.bar.is_empty();
+        if gone || !seen {
+            self.missed |= dirty;
+            return Ok(());
+        }
+        let dirty = dirty | std::mem::take(&mut self.missed);
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip, methods) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)), mine(&shown.methods));
