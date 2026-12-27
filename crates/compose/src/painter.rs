@@ -5,6 +5,7 @@ use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use windows::core::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -294,19 +295,23 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
-    /// box that keeps a distance to such a shape on top of it
-    pub fn fill_around(&self, a: Rect, radius: f32, points: &[(f32, f32)], distance: f32, col: Color) {
+    /// draw in `a`, but keep a distance to such a shape, which comes on top
+    pub fn around(&self, a: Rect, points: &[(f32, f32)], distance: f32, draw: impl FnOnce()) {
         const FINE: f32 = 0.05;
-        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
         let rest = || unsafe {
             let shape = self.sides(points)?;
             let near = self.path(|s| _ = shape.Widen(distance * 2.0, &self.gfx.shared.round, None, FINE, s))?;
             let hole = self.path(|s| _ = shape.CombineWithGeometry(&near, D2D1_COMBINE_MODE_UNION, None, FINE, s))?;
-            let whole = self.gfx.factory.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }).ok()?;
+            let whole = self.gfx.factory.CreateRectangleGeometry(&r(a)).ok()?;
             self.path(|s| _ = whole.CombineWithGeometry(&hole, D2D1_COMBINE_MODE_EXCLUDE, None, FINE, s))
         };
-        if let (Some(g), Some(b)) = (rest(), self.brush(col)) {
-            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        let Some(rest) = rest().and_then(|g| g.cast().ok()) else { return draw() };
+        let mut layer = D2D1_LAYER_PARAMETERS1 { contentBounds: r(a), geometricMask: ManuallyDrop::new(Some(rest)), maskTransform: Matrix3x2::identity(), opacity: 1.0, ..Default::default() };
+        unsafe {
+            self.dc.PushLayer(&layer, None);
+            draw();
+            self.dc.PopLayer();
+            ManuallyDrop::drop(&mut layer.geometricMask);
         }
     }
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {

@@ -28,6 +28,10 @@ pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 pub const BATTERY: (f32, f32) = (20.5, 9.2);
 /// sign for mains power, in a box of 1 by 1
 const BOLT: [(f32, f32); 6] = [(0.64, 0.0), (0.06, 0.57), (0.46, 0.57), (0.36, 1.0), (0.94, 0.43), (0.54, 0.43)];
+/// size of that box, which reaches over the outline
+const BOLT_SIZE: (f32, f32) = (9.0, 13.4);
+/// battery that is being saved (for a text on a light ground it would be too bright, unlike `warn`)
+const SAVING: Color = smooth_core::color::rgb(0xfac80a);
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -265,9 +269,9 @@ pub fn volume_glyph(st: &State) -> char {
 pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
     let (p, c) = (&ui.p, ui.c);
     let (line, level) = match b {
+        _ if b.percent <= 10 && !b.plugged => (c.bad, c.bad),
+        _ if b.saver => (c.dim, SAVING),
         _ if b.plugged => (c.dim, c.good),
-        _ if b.percent <= 10 => (c.bad, c.bad),
-        _ if b.saver => (c.dim, c.warn),
         _ => (c.dim, c.text),
     };
     let (one, gap) = (p.whole(1.1), p.whole(0.8));
@@ -275,18 +279,24 @@ pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
     let mut body = p.snap(r.center(BATTERY.0, BATTERY.1).offset(0.0, 0.75));
     let contact = body.cut_right(p.whole(2.0));
     body.cut_right(gap);
-    p.fill(contact.inset(0.0, p.whole(body.h * 0.3)), contact.w / 2.0, line);
-    p.stroke(body, 3.2, one, line);
     let inside = body.inset(one + gap, one + gap);
     let full = p.snap(rect(inside.x, inside.y, (inside.w * b.percent as f32 / 100.0).max(p.whole(2.0)), inside.h));
+    let draw = || {
+        // Of a level that ends beside the bolt only crumbs are left, so the whole battery has its colour
+        if b.saver || b.plugged {
+            p.fill(body, 3.2, if b.saver { SAVING.alpha(0.5) } else { c.good.alpha(0.4) });
+        }
+        p.fill(contact.inset(0.0, p.whole(body.h * 0.3)), contact.w / 2.0, line);
+        p.stroke(body, 3.2, one, line);
+        p.fill(full, 1.3, level);
+    };
     if b.plugged {
-        let high = body.h - one * 2.0;
-        let at = body.center(high * 0.72, high);
+        let at = body.center(BOLT_SIZE.0, BOLT_SIZE.1);
         let bolt = BOLT.map(|(x, y)| (at.x + x * at.w, at.y + y * at.h));
-        p.fill_around(full, 1.3, &bolt, 1.1, level);
+        p.around(r.inset(-1.0, -1.0), &bolt, 1.0, draw);
         p.shape(&bolt, c.text);
     } else {
-        p.fill(full, 1.3, level);
+        draw();
     }
 }
 

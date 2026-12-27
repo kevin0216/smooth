@@ -238,6 +238,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Quick(Quick::Main)
         }
+        "battery-charging" | "battery-saving" | "battery-saving-charging" => {
+            let b = st.battery.as_mut()?;
+            (b.plugged, b.saver) = (name.ends_with("charging"), name.contains("saving"));
+            return Some(vec![]);
+        }
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
