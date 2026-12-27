@@ -307,7 +307,6 @@ impl App {
         let host = win::host()?;
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
-        gfx.shared.set_family(&cfg.look.font);
         // In the network of a company another computer may be asked for it, and that one may be out of reach
         let (tx, name) = std::sync::mpsc::channel();
         let late = link.clone();
@@ -1463,6 +1462,7 @@ impl App {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
+        self.gfx.shared.set_family(&cfg.look.font);
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
         let dark = match cfg.look.theme {
             Theme::Dark => true,
@@ -1573,6 +1573,8 @@ impl App {
     fn renew(&mut self) {
         if let Ok(g) = Gfx::new() {
             self.gfx = g;
+            // It knows neither the font nor the language of the texts yet
+            self.look();
         }
         self.start_over();
     }
@@ -2070,7 +2072,6 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    /// Have ready what a panel is going to show.
     /// what Start finds or lists besides apps
     fn look_up_start(&self) {
         jobs::programs(&self.link);
@@ -2078,6 +2079,7 @@ impl App {
             jobs::recent(&self.link);
         }
     }
+    /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         jobs::stop_looking();
         (self.st.drawer, self.st.unfolded) = (None, None);
@@ -2549,9 +2551,6 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language {
-            if was.look.font != now.look.font {
-                self.gfx.shared.set_family(&now.look.font);
-            }
             self.look();
             if was.look.glass != now.look.glass {
                 self.wallpaper();

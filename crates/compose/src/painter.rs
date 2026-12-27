@@ -77,9 +77,12 @@ impl Shared {
     /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
         let sys = name.is_empty() || !self.has_family(name);
-        *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
-        self.formats.borrow_mut().clear();
-        self.widths.borrow_mut().clear();
+        let new = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
+        if *self.family.borrow() != new {
+            *self.family.borrow_mut() = new;
+            self.formats.borrow_mut().clear();
+            self.widths.borrow_mut().clear();
+        }
     }
     /// Texts that were drawn since the last call and had to be cut. Nothing is collected before the first one.
     pub fn cut(&self) -> Vec<String> {
