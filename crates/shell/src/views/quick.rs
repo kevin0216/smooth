@@ -487,9 +487,7 @@ fn thunderbolt(ui: &mut Ui, mut a: Rect) {
     let (state, tone) = details::connected(st);
     bolt(ui.p, r.cut_left(30.0), 26.0, thunder_ink(c, tone));
     r.cut_left(14.0);
-    let mut names: Vec<_> = st.thunderbolt.controllers.iter().map(|c| c.name()).collect();
-    names.dedup();
-    let names = names.join(" · ");
+    let names = details::names(st);
     ui.text(&names, rect(r.x, r.cy() - 21.0, r.w, 22.0), 15.0, 600, c.text);
     ui.text(&state, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, if tone == details::Tone::Warn { c.warn } else { c.dim });
     ui.reading(card, &format!("{names}, {state}"));

@@ -223,6 +223,15 @@ pub fn family(st: &State) -> &'static str {
         "USB4"
     }
 }
+/// names of the controllers; an older one is only there while something is connected to it
+pub fn names(st: &State) -> String {
+    let mut all: Vec<_> = st.thunderbolt.controllers.iter().map(|c| c.name()).collect();
+    all.dedup();
+    if all.is_empty() {
+        all.push(family(st));
+    }
+    all.join(" · ")
+}
 /// what is connected, or what is wrong
 pub fn connected(st: &State) -> (String, Tone) {
     let t = &st.thunderbolt;
@@ -414,13 +423,18 @@ mod tests {
         assert_eq!((all.len(), all[0].title.as_str()), (1, ""));
         let own = ["Status: Ready", "Version: USB4 1.0", "Model: INTEL Gen12", "Firmware: 18.3", "Screens: 1 / 2", "Driver: Microsoft 10.0", "Memory access protection: On"];
         assert_eq!(lines(&all[0]), own);
-        assert_eq!((family(&st), connected(&st)), ("Thunderbolt", ("Nothing connected".into(), Tone::Faint)));
+        assert_eq!((names(&st).as_str(), connected(&st)), ("Thunderbolt 4", ("Nothing connected".into(), Tone::Faint)));
         let older = Controller { chip: (0x8086, 0x15eb), router: None, ..controller(vec![]) };
         let st = plugged_in(vec![older, Controller { chip: (0x1b21, 0x2425), ..controller(vec![]) }], None);
         let all = thunderbolt(&st);
         assert_eq!(all.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Controller 1 · Thunderbolt 3", "Controller 2 · USB4"]);
         assert_eq!(lines(&all[0]), ["Status: Ready", "Driver: Microsoft 10.0"]);
-        assert_eq!(connected(&st).0, "Ready", "nobody knows what is connected to the first one");
+        assert_eq!((names(&st).as_str(), connected(&st).0.as_str()), ("Thunderbolt 3 · USB4", "Ready"), "nobody knows what is connected to the first one");
+    }
+    #[test]
+    fn a_controller_may_be_gone_while_its_page_is_open() {
+        let st = plugged_in(vec![], Some(true));
+        assert_eq!((names(&st).as_str(), connected(&st).0.as_str(), thunderbolt(&st).len()), ("Thunderbolt", "Nothing connected", 0));
     }
     #[test]
     fn what_is_connected_tells_how_fast_it_is() {
