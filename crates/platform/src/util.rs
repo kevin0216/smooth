@@ -1,5 +1,7 @@
 //! Small helpers shared by the other modules.
+use crate::Post;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -312,6 +314,18 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = r {
         eprintln!("cannot start a thread: {e}");
     }
+}
+
+/// a thread that looks whenever it is asked to, and once for several requests
+pub fn looker<T: 'static>(name: &str, look: impl Fn() -> T + Send + 'static, post: Post<T>) -> Sender<()> {
+    let (tx, rx) = channel();
+    thread(name, move || {
+        while rx.recv().is_ok() {
+            while rx.try_recv().is_ok() {}
+            post(look());
+        }
+    });
+    tx
 }
 
 /// ask again for about a minute (Smooth is there before some services of Windows are)

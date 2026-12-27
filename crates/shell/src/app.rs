@@ -142,6 +142,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub charge: Sender<()>,
+    pub thunderbolt: Sender<()>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
     pub startup: Sender<Option<bool>>,
@@ -294,6 +295,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             charge: os::charge::start(link.post(Msg::Charge)),
+            thunderbolt: os::thunderbolt::start(link.post(Msg::Thunderbolt)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             startup: jobs::startup(&link, run.trial),
@@ -703,8 +705,8 @@ impl App {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     Some(What::Quick(Quick::Mobile)) => net::Cmd::Refresh,
-                    Some(What::Quick(Quick::Battery)) => {
-                        let _ = self.to.charge.send(());
+                    Some(What::Quick(q @ (Quick::Battery | Quick::Thunderbolt))) => {
+                        let _ = if *q == Quick::Battery { &self.to.charge } else { &self.to.thunderbolt }.send(());
                         return self.after(Tick::Rescan, 2000);
                     }
                     _ => return,
@@ -855,6 +857,11 @@ impl App {
             }
             Ev::Light(percent) => self.light(percent as f32 / 100.0),
             Ev::PowerScheme => self.refresh_power(),
+            Ev::Devices => {
+                if matches!(self.panel(), Some(What::Quick(_))) {
+                    let _ = self.to.thunderbolt.send(());
+                }
+            }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -1083,6 +1090,12 @@ impl App {
                 if st.charge != c {
                     st.charge = c;
                     self.dirty |= topic::POWER;
+                }
+            }
+            Msg::Thunderbolt(t) => {
+                if st.thunderbolt != t {
+                    st.thunderbolt = t;
+                    self.dirty |= topic::VIEW;
                 }
             }
             Msg::InUse(v) => {
@@ -1385,9 +1398,10 @@ impl App {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
         self.restyle();
-        // Both take a while to answer, and the panel that shows them should open complete.
+        // They take a while to answer, and the panel that shows them should open complete.
         let _ = self.to.light.send(power::Cmd::Refresh);
         let _ = self.to.power.send(power::Pick::Refresh);
+        let _ = self.to.thunderbolt.send(());
         self.look_at_user();
         Ok(())
     }
@@ -1938,12 +1952,13 @@ impl App {
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 // Known before its page is opened, which would change its size otherwise
                 let _ = self.to.charge.send(());
+                let _ = self.to.thunderbolt.send(());
                 match q {
                     Quick::Wifi | Quick::Bluetooth | Quick::Mobile => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
                     }
-                    Quick::Battery => self.after(Tick::Rescan, 2000),
+                    Quick::Battery | Quick::Thunderbolt => self.after(Tick::Rescan, 2000),
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         let _ = self.to.input.send(ime::Cmd::List);

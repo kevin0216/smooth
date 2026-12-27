@@ -335,6 +335,7 @@ impl IRawElementProviderSimple_Impl for Item_Impl {
                     Some(Role::Radio(_)) => UIA_RadioButtonControlTypeId,
                     Some(Role::Slider) => UIA_SliderControlTypeId,
                     Some(Role::Field) => UIA_EditControlTypeId,
+                    Some(Role::Text) => UIA_TextControlTypeId,
                 }
                 .0,
             ),

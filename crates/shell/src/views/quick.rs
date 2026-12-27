@@ -4,6 +4,8 @@ use super::details;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_compose::Painter;
+use smooth_core::color::{Color, Palette};
 use smooth_core::i18n::tr;
 use smooth_core::ime::Method;
 use smooth_core::mobile::Mobile;
@@ -77,6 +79,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             (PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len().max(1) as f32 * 42.0 + 46.0).min(520.0)
         }
         Quick::Battery => (PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + details::height(&details::battery(st)) + 46.0).min(720.0),
+        Quick::Thunderbolt => (PAD * 2.0 + 48.0 + 76.0 + details::height(&details::thunderbolt(st)) + 46.0).min(720.0),
         Quick::Input => (PAD * 2.0 + 48.0 + if st.input.modes().is_some() { 52.0 } else { 0.0 } + st.input.methods.len() as f32 * INPUT_H + 46.0).min(500.0),
         Quick::Mobile => PAD * 2.0 + 48.0 + 78.0 + 46.0,
     };
@@ -107,6 +110,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Power => power(ui, a),
         Quick::Battery => charge(ui, a),
+        Quick::Thunderbolt => thunderbolt(ui, a),
         Quick::Input => input(ui, a),
         Quick::Mobile => mobile(ui, a),
     }
@@ -295,6 +299,13 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let (gl, l, _, act) = accessibility();
         ui.icon_button(foot.cut_right(36.0), gl, l, act);
     }
+    if !st.thunderbolt.controllers.is_empty() {
+        let (state, tone) = details::connected(st);
+        let r = foot.cut_right(36.0);
+        bolt(ui.p, r, 15.0, thunder_ink(c, tone));
+        let label = format!("{}: {state}", details::family(st));
+        ui.spot(r, &label, r.h / 2.0, Act::Open(What::Quick(Quick::Thunderbolt))).tip = Some(label.clone());
+    }
     if let Some(b) = &st.battery {
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
         let text = smooth_core::i18n::percent(b.percent) + &left;
@@ -307,6 +318,23 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
         ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
+    }
+}
+
+/// sign of Thunderbolt, which Windows' icons do not have: a bolt with an arrow at its end (in parts of its height)
+fn bolt(p: &Painter, r: Rect, size: f32, col: Color) {
+    const BOLT: [(f32, f32); 4] = [(0.25, -0.48), (-0.27, -0.02), (0.23, -0.02), (-0.23, 0.47)];
+    const TIP: [(f32, f32); 3] = [(-0.23, 0.16), (-0.23, 0.47), (0.08, 0.47)];
+    let at = |(x, y): (f32, f32)| (r.cx() + x * size, r.cy() + y * size);
+    let width = size * 0.08;
+    p.line(&BOLT.map(at), width, col);
+    p.line(&TIP.map(at), width, col);
+}
+fn thunder_ink(c: Palette, tone: details::Tone) -> Color {
+    match tone {
+        details::Tone::Plain => c.accent,
+        details::Tone::Faint => c.dim,
+        details::Tone::Warn => c.warn,
     }
 }
 
@@ -438,12 +466,36 @@ fn charge(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     head_from(ui, &mut a, tr("Battery"), None, st.back);
     if let Some(b) = &st.battery {
-        level(ui, a.cut_top(64.0), b);
+        let r = a.cut_top(64.0);
         a.cut_top(12.0);
+        let now = level(ui, r, b);
+        ui.reading(r, &now);
     }
     ui.button(a.cut_bottom(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
     a.cut_bottom(10.0);
     ui.out.body = Some((a, details::height(&details::battery(st))));
+}
+
+/// everything about the controllers for Thunderbolt and what is connected to them
+fn thunderbolt(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    head(ui, &mut a, details::family(st), None);
+    let card = a.cut_top(64.0);
+    a.cut_top(12.0);
+    ui.card(card);
+    let mut r = card.inset(16.0, 0.0);
+    let (state, tone) = details::connected(st);
+    bolt(ui.p, r.cut_left(30.0), 26.0, thunder_ink(c, tone));
+    r.cut_left(14.0);
+    let mut names: Vec<_> = st.thunderbolt.controllers.iter().map(|c| c.name()).collect();
+    names.dedup();
+    let names = names.join(" · ");
+    ui.text(&names, rect(r.x, r.cy() - 21.0, r.w, 22.0), 15.0, 600, c.text);
+    ui.text(&state, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, if tone == details::Tone::Warn { c.warn } else { c.dim });
+    ui.reading(card, &format!("{names}, {state}"));
+    ui.button(a.cut_bottom(36.0), None, tr("USB settings"), Kind::Normal, Act::Url("ms-settings:usb".into()));
+    a.cut_bottom(10.0);
+    ui.out.body = Some((a, details::height(&details::thunderbolt(st))));
 }
 
 fn mobile(ui: &mut Ui, mut a: Rect) {
@@ -598,6 +650,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Battery => details::draw(ui, a, &details::battery(st)),
+        Quick::Thunderbolt => details::draw(ui, a, &details::thunderbolt(st)),
         Quick::Input => {
             for (i, m) in st.input.methods.iter().enumerate() {
                 let used = st.input.current == Some(i);

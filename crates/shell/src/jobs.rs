@@ -35,6 +35,7 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     Charge(smooth_core::charge::Charge),
+    Thunderbolt(smooth_core::thunderbolt::Thunderbolt),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),

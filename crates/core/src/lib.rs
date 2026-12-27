@@ -26,6 +26,7 @@ pub mod search;
 pub mod stash;
 pub mod store;
 pub mod tasks;
+pub mod thunderbolt;
 pub mod toast;
 pub mod tools;
 pub mod tray_menu;

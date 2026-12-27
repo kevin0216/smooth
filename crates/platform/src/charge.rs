@@ -1,25 +1,17 @@
 //! batteries, and the chargers at USB-C ports
 use crate::devices::{interfaces, Device};
-use crate::util::text;
+use crate::util::{looker, text};
 use crate::Post;
 use smooth_core::charge::*;
 use smooth_core::date::Date;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::Sender;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Power::*;
 
 /// look whenever asked to, away from the interface: a battery takes its time to answer
 pub fn start(post: Post<Charge>) -> Sender<()> {
-    let (tx, rx) = channel();
-    crate::util::thread("charge", move || {
-        while rx.recv().is_ok() {
-            // Several requests need one answer
-            while rx.try_recv().is_ok() {}
-            post(Charge { cells: cells(), ports: ports() });
-        }
-    });
-    tx
+    looker("charge", || Charge { cells: cells(), ports: ports() }, post)
 }
 
 fn cells() -> Vec<Cell> {

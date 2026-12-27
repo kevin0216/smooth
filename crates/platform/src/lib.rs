@@ -25,6 +25,7 @@ pub mod run;
 pub mod sqlite;
 pub mod stats;
 pub mod taskbar;
+pub mod thunderbolt;
 pub mod tray;
 pub mod util;
 pub mod wallpaper;

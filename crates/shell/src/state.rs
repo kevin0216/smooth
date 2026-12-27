@@ -61,6 +61,7 @@ pub enum Quick {
     Sound,
     Power,
     Battery,
+    Thunderbolt,
     Input,
     Mobile,
 }
@@ -477,6 +478,7 @@ pub struct State {
     pub charge: smooth_core::charge::Charge,
     /// page that led to the one about the battery
     pub back: Quick,
+    pub thunderbolt: smooth_core::thunderbolt::Thunderbolt,
     pub screens: Vec<os::power::Screen>,
     /// brightness of the panel, 0–1, once Windows has told it
     pub light: Option<f32>,
@@ -585,6 +587,7 @@ impl State {
             battery: None,
             charge: Default::default(),
             back: Quick::Main,
+            thunderbolt: Default::default(),
             screens: vec![],
             light: None,
             mode: None,

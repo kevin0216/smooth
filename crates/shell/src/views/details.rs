@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::charge::{Cell, Offer, Pace, Partner, Port};
 use smooth_core::i18n::{month_year, percent, tr};
+use smooth_core::thunderbolt::{Device, Link, Router};
 use smooth_core::{rect, Rect};
 
 const TITLE: f32 = 28.0;
@@ -71,10 +72,9 @@ pub fn draw(ui: &mut Ui, mut a: Rect, all: &[Group]) {
                 };
                 ui.right(is, line, 13.0, 600, ink);
             }
-            // Nothing happens on a click, but a screen reader finds it, and the keyboard scrolls the page with it
             let all: Vec<_> = g.facts.iter().map(|(what, is, _)| format!("{what}: {is}")).collect();
             let title = if g.title.is_empty() { String::new() } else { format!("{}. ", g.title) };
-            ui.spot(card, &(title + &all.join(", ")), 16.0, Act::None).glow = None;
+            ui.reading(card, &(title + &all.join(", ")));
         }
         for row in g.offers.chunks(TILES) {
             for ((o, on), r) in row.iter().zip(a.cut_top(TILE).columns(TILES, GAP)) {
@@ -214,10 +214,122 @@ fn partner(p: &Port) -> (&'static str, Tone) {
     }
 }
 
+/// what people call it, if one of the controllers may be called so
+pub fn family(st: &State) -> &'static str {
+    let all = &st.thunderbolt.controllers;
+    if all.is_empty() || all.iter().any(|c| c.name() != "USB4") {
+        "Thunderbolt"
+    } else {
+        "USB4"
+    }
+}
+/// what is connected, or what is wrong
+pub fn connected(st: &State) -> (String, Tone) {
+    let t = &st.thunderbolt;
+    if let Some(n) = t.problem() {
+        return (problem(n), Tone::Warn);
+    }
+    let all: Vec<_> = t.devices().map(device_name).collect();
+    match all.as_slice() {
+        [] if t.controllers.iter().all(|c| c.router.is_some()) => (tr("Nothing connected").into(), Tone::Faint),
+        // Older drivers do not tell
+        [] => (tr("Ready").into(), Tone::Faint),
+        [one] => (one.clone(), Tone::Plain),
+        [one, more @ ..] => (format!("{one} +{}", more.len()), Tone::Plain),
+    }
+}
+/// with the number that people find in Windows and on the web
+fn problem(n: u32) -> String {
+    tr("Problem (code {})").replace("{}", &n.to_string())
+}
+/// the controllers for Thunderbolt and USB4, each with its devices
+pub fn thunderbolt(st: &State) -> Vec<Group> {
+    let t = &st.thunderbolt;
+    let mut all = vec![];
+    for (i, c) in t.controllers.iter().enumerate() {
+        let several = t.controllers.len() > 1;
+        let mut g = Group::new(if several { format!("{} · {}", tr("Controller {}").replace("{}", &(i + 1).to_string()), c.name()) } else { String::new() });
+        match c.router.iter().map(|r| r.problem).chain([c.problem]).find(|n| *n > 0) {
+            Some(n) => g.toned(tr("Status"), problem(n), Tone::Warn),
+            None => g.fact(tr("Status"), tr("Ready")),
+        }
+        if let Some(r) = &c.router {
+            router(&mut g, r);
+        }
+        if !c.driver.is_empty() {
+            g.fact(tr("Driver"), &c.driver);
+        }
+        if let Some(on) = t.guarded {
+            g.fact(tr("Memory access protection"), if on { tr("On") } else { tr("Off") });
+        }
+        all.push(g);
+        for d in &c.devices {
+            let mut g = Group::new(device_name(d));
+            if d.router.problem > 0 {
+                g.toned(tr("Status"), problem(d.router.problem), Tone::Warn);
+            }
+            if d.computer {
+                g.fact(tr("Connection"), tr("Network"));
+            }
+            if let Some(l) = &d.router.link {
+                g.fact(tr("Speed"), speed(l));
+            }
+            if let Some(o) = d.behind.and_then(|i| c.devices.get(i)) {
+                g.fact(tr("Connected to"), device_name(o));
+            }
+            router(&mut g, &d.router);
+            all.push(g);
+        }
+    }
+    all
+}
+fn router(g: &mut Group, r: &Router) {
+    if r.old || r.version.is_some() {
+        g.fact(tr("Version"), generation(r));
+    }
+    let name = r.name();
+    if !name.is_empty() && name != g.title {
+        g.fact(tr("Model"), name);
+    }
+    if !r.firmware.is_empty() {
+        g.fact(tr("Firmware"), &r.firmware);
+    }
+    if let Some((used, all)) = r.screens {
+        g.fact(tr("Screens"), format!("{used} / {all}"));
+    }
+}
+fn generation(r: &Router) -> String {
+    match r.version {
+        _ if r.old => "Thunderbolt 3".into(),
+        Some((a, b)) => format!("USB4 {a}.{b}"),
+        None => "USB4".into(),
+    }
+}
+fn device_name(d: &Device) -> String {
+    let name = d.router.name();
+    if !name.is_empty() {
+        name
+    } else if d.computer {
+        tr("Computer").into()
+    } else {
+        generation(&d.router)
+    }
+}
+/// all lanes together, and what they are made of
+fn speed(l: &Link) -> String {
+    let unit = tr("Gb/s");
+    if l.down == l.up {
+        format!("{} {unit} · {} × {}", l.down * l.lane, l.down, l.lane)
+    } else {
+        format!("↓ {} · ↑ {} {unit}", l.down * l.lane, l.up * l.lane)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use smooth_core::charge::{Charge, Contract};
+    use smooth_core::thunderbolt::{Controller, Thunderbolt};
     use smooth_platform::power::Battery;
 
     fn state(plugged: bool, cells: Vec<Cell>, ports: Vec<Port>) -> State {
@@ -281,6 +393,59 @@ mod tests {
         assert_eq!(lines(&all[1]), ["Connection: Power adapter", "At most: Unknown"]);
         assert_eq!(lines(&all[2]), ["Port 1: Device · 15 W"]);
         assert_eq!(battery(&state(true, vec![], vec![charger()])).len(), 2, "the only port is the charger's");
+    }
+    fn controller(devices: Vec<Device>) -> Controller {
+        let own = Router { maker: "INTEL".into(), model: "Gen12".into(), version: Some((1, 0)), firmware: "18.3".into(), screens: Some((1, 2)), ..Default::default() };
+        Controller { chip: (0x8086, 0x463e), driver: "Microsoft 10.0".into(), router: Some(own), devices, ..Default::default() }
+    }
+    fn dock() -> Device {
+        let router = Router { maker: "Acme".into(), model: "Dock".into(), version: Some((2, 0)), firmware: "41.2".into(), link: Link::read(2, 8), ..Default::default() };
+        Device { router, ..Default::default() }
+    }
+    fn plugged_in(controllers: Vec<Controller>, guarded: Option<bool>) -> State {
+        let mut st = state(false, vec![], vec![]);
+        st.thunderbolt = Thunderbolt { controllers, guarded };
+        st
+    }
+    #[test]
+    fn a_controller_tells_what_it_is() {
+        let st = plugged_in(vec![controller(vec![])], Some(true));
+        let all = thunderbolt(&st);
+        assert_eq!((all.len(), all[0].title.as_str()), (1, ""));
+        let own = ["Status: Ready", "Version: USB4 1.0", "Model: INTEL Gen12", "Firmware: 18.3", "Screens: 1 / 2", "Driver: Microsoft 10.0", "Memory access protection: On"];
+        assert_eq!(lines(&all[0]), own);
+        assert_eq!((family(&st), connected(&st)), ("Thunderbolt", ("Nothing connected".into(), Tone::Faint)));
+        let older = Controller { chip: (0x8086, 0x15eb), router: None, ..controller(vec![]) };
+        let st = plugged_in(vec![older, Controller { chip: (0x1b21, 0x2425), ..controller(vec![]) }], None);
+        let all = thunderbolt(&st);
+        assert_eq!(all.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Controller 1 · Thunderbolt 3", "Controller 2 · USB4"]);
+        assert_eq!(lines(&all[0]), ["Status: Ready", "Driver: Microsoft 10.0"]);
+        assert_eq!(connected(&st).0, "Ready", "nobody knows what is connected to the first one");
+    }
+    #[test]
+    fn what_is_connected_tells_how_fast_it_is() {
+        let disk = Router { maker: "Acme".into(), old: true, link: Link::read(4, 2), ..Default::default() };
+        let nameless = Device { router: Router { version: Some((1, 0)), ..Default::default() }, behind: Some(1), ..Default::default() };
+        let st = plugged_in(vec![controller(vec![dock(), Device { router: disk, behind: Some(0), ..Default::default() }, nameless])], None);
+        let all = thunderbolt(&st);
+        assert_eq!(all[1..].iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Acme Dock", "Acme", "USB4 1.0"]);
+        assert_eq!(lines(&all[1]), ["Speed: ↓ 120 · ↑ 40 Gb/s", "Version: USB4 2.0", "Firmware: 41.2"]);
+        assert_eq!(lines(&all[2]), ["Speed: 40 Gb/s · 2 × 20", "Connected to: Acme Dock", "Version: Thunderbolt 3"]);
+        assert_eq!(connected(&st), ("Acme Dock +2".into(), Tone::Plain));
+        let st = plugged_in(vec![Controller { chip: (0x1022, 0x162e), ..controller(vec![Device { computer: true, ..Default::default() }]) }], None);
+        assert_eq!((thunderbolt(&st)[1].title.as_str(), lines(&thunderbolt(&st)[1])), ("Computer", vec!["Connection: Network".into()]));
+        assert_eq!((family(&st), connected(&st).0.as_str()), ("USB4", "Computer"));
+    }
+    #[test]
+    fn a_problem_is_said_where_it_is_and_above() {
+        let mut broken = dock();
+        broken.router.problem = 43;
+        let mut st = plugged_in(vec![controller(vec![broken])], None);
+        assert_eq!((lines(&thunderbolt(&st)[0])[0].as_str(), lines(&thunderbolt(&st)[1])[0].as_str()), ("Status: Ready", "Status: Problem (code 43)"));
+        assert_eq!(connected(&st), ("Problem (code 43)".into(), Tone::Warn));
+        st.thunderbolt.controllers[0].problem = 10;
+        assert_eq!(lines(&thunderbolt(&st)[0])[0], "Status: Problem (code 10)");
+        assert_eq!(connected(&st).0, "Problem (code 10)");
     }
     #[test]
     fn a_range_of_voltages_is_one_offer() {

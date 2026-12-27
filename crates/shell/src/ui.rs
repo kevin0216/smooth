@@ -107,6 +107,7 @@ pub enum Role {
     Radio(bool),
     Slider,
     Field,
+    Text,
 }
 
 #[derive(Clone)]
@@ -283,6 +284,11 @@ impl<'a, 'p> Ui<'a, 'p> {
             pic: None,
         });
         self.out.spots.last_mut().unwrap()
+    }
+    /// something to read: it does nothing, but screen readers find it, and the keyboard scrolls the page with it
+    pub fn reading(&mut self, r: Rect, label: &str) {
+        let s = self.spot(r, label, 0.0, Act::None);
+        (s.role, s.glow) = (Role::Text, None);
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);

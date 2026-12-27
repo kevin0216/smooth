@@ -23,6 +23,7 @@ use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::thunderbolt::{Controller, Device, Link, Router};
 use smooth_core::tools::{tool, Tool};
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
@@ -265,6 +266,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.charge.cells[0].flow = Some(-6400);
             st.charge.ports[0] = Default::default();
             What::Quick(Quick::Battery)
+        }
+        "thunderbolt" => What::Quick(Quick::Thunderbolt),
+        "thunderbolt-none" => {
+            st.thunderbolt.controllers[0].devices.clear();
+            What::Quick(Quick::Thunderbolt)
         }
         "input" => What::Quick(Quick::Input),
         "methods" => {
@@ -795,6 +801,17 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         flow: Some(31500),
         temperature: Some(31.0),
         ..Default::default()
+    }];
+    let router = |model: &str, firmware: &str, version| Router { maker: "Acme".into(), model: model.into(), firmware: firmware.into(), version, ..Default::default() };
+    let dock = Router { link: Link::read(4, 2), ..router("Dock 40", "41.2", Some((1, 0))) };
+    let disk = Router { link: Link::read(4, 2), old: true, ..router("Speed Disk", "33.1", None) };
+    st.thunderbolt.guarded = Some(true);
+    st.thunderbolt.controllers = vec![Controller {
+        chip: (0x8086, 0x9a1b),
+        driver: "Microsoft 10.0.26100.1".into(),
+        problem: 0,
+        router: Some(Router { screens: Some((1, 2)), ..router("Laptop 14", "18.3", Some((1, 0))) }),
+        devices: vec![Device { router: dock, ..Default::default() }, Device { router: disk, behind: Some(0), ..Default::default() }],
     }];
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7, own: true }];
     st.light = Some(0.7);
