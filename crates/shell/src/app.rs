@@ -150,7 +150,7 @@ pub struct Services {
     pub charge: Sender<()>,
     pub thunderbolt: Sender<()>,
     pub stats: Sender<StatsAsk>,
-    pub clips: Sender<()>,
+    pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
     pub loader: Loader,
 }
@@ -305,7 +305,7 @@ impl App {
             charge: os::charge::start(link.post(Msg::Charge)),
             thunderbolt: os::thunderbolt::start(link.post(Msg::Thunderbolt)),
             stats: jobs::stats(&link),
-            clips: jobs::clips(&link),
+            clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial),
             loader: Loader::new(&link),
         };
@@ -834,7 +834,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                    self.to.clips.look();
                 }
             }
             Ev::Settings(what) => {
@@ -1166,6 +1166,7 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Placed(k, to, how) => self.placed(k, to, how),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -2543,9 +2544,6 @@ impl App {
 
     // For the parts of the program that live in other files.
 
-    pub fn link_host(&self) -> isize {
-        self.host
-    }
     /// Whose keyboard it was before a panel took it, or 0.
     pub fn before(&self) -> isize {
         self.before

@@ -2,7 +2,7 @@
 //! a screenshot in the pill.
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
-use crate::jobs::Copied;
+use crate::jobs::{Copied, Placed};
 use crate::overlay::Slot;
 use crate::state::*;
 use crate::surface::Place;
@@ -17,14 +17,13 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
+use smooth_platform::{apps, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// On its way to where the user was writing.
 pub struct Pasting {
-    what: Option<StashKind>,
     to: isize,
     since: Instant,
     /// Since when that window has the keyboard.
@@ -225,31 +224,26 @@ impl App {
 
     // Using it.
 
-    /// Put it on the clipboard, if it is still there.
-    fn put(&mut self, k: &StashKind) -> bool {
-        // Automatic checks leave the user's clipboard alone.
-        if self.run.hands_off {
-            return true;
-        }
-        let clip = match k {
-            StashKind::Text(t) | StashKind::Code { code: t, .. } => Some(clipboard::Clip::Text(t.clone())),
-            StashKind::Files(f) => Some(f.iter().filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files),
-            StashKind::Image(p) => std::fs::read(p).ok().map(clipboard::Clip::Png),
-        };
-        match clip {
-            Some(c) => clipboard::write(self.link_host(), &c),
-            None => {
-                self.say(tr("It is no longer there"), tr("The file was moved or deleted"));
-                false
-            }
-        }
-    }
     pub fn copy_item(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
-        if self.put(&k) {
-            self.keep(k);
-            self.close(true);
-            self.say(tr("Copied"), "");
+        self.close(true);
+        self.to.clips.place(k, None);
+    }
+    /// It is on the clipboard, or could not be put there.
+    pub fn placed(&mut self, k: StashKind, to: Option<Pasting>, how: Placed) {
+        match (how, to) {
+            (Placed::Gone, _) => self.say(tr("It is no longer there"), tr("The file was moved or deleted")),
+            (Placed::Refused, _) => self.say(tr("That did not work"), ""),
+            (Placed::Done, None) => {
+                self.keep(k);
+                self.say(tr("Copied"), "");
+            }
+            (Placed::Done, Some(p)) => {
+                self.keep(k);
+                wins::activate(p.to);
+                self.pasting = Some(p);
+                self.later(Tick::Paste, 0);
+            }
         }
     }
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
@@ -263,20 +257,13 @@ impl App {
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
-        self.keep(k.clone());
-        self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
-        self.later(Tick::Paste, 0);
+        self.pasting = None;
+        self.to.clips.place(k, Some(Pasting { to, since: Instant::now(), there: None }));
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
     /// still down would repeat in the other window, and in a chat that sends the message.
     pub fn go_on_pasting(&mut self) {
         let Some(mut p) = self.pasting.take() else { return };
-        if let Some(k) = p.what.take() {
-            if !self.put(&k) {
-                return;
-            }
-            wins::activate(p.to);
-        }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
         }

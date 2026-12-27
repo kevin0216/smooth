@@ -12,7 +12,7 @@ use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
-use smooth_platform::util::{data_dir, hwnd, thread, to_local};
+use smooth_platform::util::{data_dir, hwnd, thread, to_local, wait};
 use smooth_platform::Post;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -43,6 +43,8 @@ pub enum Msg {
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    /// something from the stash is on the clipboard, or not, and where it is to be pasted
+    Placed(StashKind, Option<crate::clips::Pasting>, Placed),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -145,35 +147,124 @@ pub struct Copied {
     pub small: Option<Pixels>,
 }
 
-/// Reads what was copied, when told that something was. Programs may take their time to hand it over,
-/// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
-    let link = link.clone();
-    thread("clipboard", move || {
-        let mut sequence = 0;
-        while rx.recv().is_ok() {
-            // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
-            // What we copied ourselves is already where it belongs.
-            if os::clipboard::owner() == link.host {
-                continue;
+/// What became of something that was to be put on the clipboard.
+pub enum Placed {
+    Done,
+    /// the file is no longer there
+    Gone,
+    /// another program did not let go of the clipboard
+    Refused,
+}
+enum Ask {
+    /// something was copied somewhere
+    Look,
+    /// the text, for a field of ours
+    Read(Sender<String>),
+    Write(String, Sender<bool>),
+    /// something from the stash, and where it is to be pasted
+    Place(StashKind, Option<crate::clips::Pasting>),
+}
+/// The clipboard. All of it happens on a thread of its own: programs may take their time to hand over what was copied,
+/// and a big picture takes a while to read and to save.
+pub struct Board {
+    tx: Sender<Ask>,
+    link: Link,
+    /// Automatic checks leave the user's clipboard alone.
+    hands_off: bool,
+}
+impl Board {
+    /// how long the interface waits for text
+    const SOON: Duration = Duration::from_millis(250);
+
+    pub fn new(link: &Link, hands_off: bool) -> Board {
+        let (tx, rx) = channel::<Ask>();
+        let own = link.clone();
+        thread("clipboard", move || {
+            let mut sequence = 0;
+            for ask in rx {
+                match ask {
+                    Ask::Look => {
+                        if let Some(c) = look(&own, &mut sequence) {
+                            own.send(Msg::Copied(c));
+                        }
+                    }
+                    Ask::Read(tx) => {
+                        let _ = os::clipboard::read_text(own.host).map(|t| tx.send(t));
+                    }
+                    Ask::Write(t, tx) => {
+                        let _ = tx.send(os::clipboard::write(own.host, &os::clipboard::Clip::Text(t)));
+                    }
+                    Ask::Place(kind, to) => {
+                        let done = place(own.host, &kind);
+                        own.send(Msg::Placed(kind, to, done));
+                    }
+                }
             }
-            // Asked first: the program may be gone once its picture has been read.
-            let from = os::clipboard::owner_program().unwrap_or_default();
-            let plain = |kind| Some(Copied { kind, picture: None, small: None });
-            let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
-                os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
-                os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
-                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
-            });
-            if let Some(c) = c {
-                link.send(Msg::Copied(c));
-            }
+        });
+        Board { tx, link: link.clone(), hands_off }
+    }
+    pub fn look(&self) {
+        let _ = self.tx.send(Ask::Look);
+    }
+    /// the text on it, if there is any and it comes soon
+    pub fn text(&self) -> Option<String> {
+        let (tx, rx) = channel();
+        self.tx.send(Ask::Read(tx)).ok().filter(|_| !self.hands_off)?;
+        wait(&rx, Self::SOON)
+    }
+    /// copy some text
+    pub fn copy(&self, t: &str) -> bool {
+        let (tx, rx) = channel();
+        self.hands_off || self.tx.send(Ask::Write(t.into(), tx)).is_ok() && wait(&rx, Self::SOON) == Some(true)
+    }
+    /// copy something from the stash (the answer is `Msg::Placed`)
+    pub fn place(&self, kind: StashKind, to: Option<crate::clips::Pasting>) {
+        if self.hands_off {
+            self.link.send(Msg::Placed(kind, to, Placed::Done));
+        } else {
+            let _ = self.tx.send(Ask::Place(kind, to));
         }
-    });
-    tx
+    }
+}
+/// Read what was copied, unless it is what was read last.
+fn look(link: &Link, sequence: &mut u32) -> Option<Copied> {
+    // What we copied ourselves is already where it belongs.
+    if os::clipboard::owner() == link.host {
+        return None;
+    }
+    // Asked first: the program may be gone once its picture has been read.
+    let from = os::clipboard::owner_program().unwrap_or_default();
+    let plain = |kind| Some(Copied { kind, picture: None, small: None });
+    match os::clipboard::read_changed(0, sequence)? {
+        os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
+        os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
+        os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
+        os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
+    }
+}
+/// Put it on the clipboard, if it is still there.
+fn place(host: isize, kind: &StashKind) -> Placed {
+    let clip = match kind {
+        StashKind::Text(t) | StashKind::Code { code: t, .. } => os::clipboard::Clip::Text(t.clone()),
+        StashKind::Files(f) => {
+            // Whoever gets a file from another computer finds out by itself whether it is there
+            let there = |f: &&String| !os::run::near(f) || std::path::Path::new(f).exists();
+            let f: Vec<String> = f.iter().filter(there).cloned().collect();
+            if f.is_empty() {
+                return Placed::Gone;
+            }
+            os::clipboard::Clip::Files(f)
+        }
+        StashKind::Image(p) => match std::fs::read(p) {
+            Ok(b) => os::clipboard::Clip::Png(b),
+            Err(_) => return Placed::Gone,
+        },
+    };
+    if os::clipboard::write(host, &clip) {
+        Placed::Done
+    } else {
+        Placed::Refused
+    }
 }
 /// The longer side of a picture that is looked at closely.
 pub const BIG: u32 = 720;

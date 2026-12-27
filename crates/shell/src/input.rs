@@ -16,7 +16,7 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, toward};
 use smooth_core::tools::tool;
 use smooth_core::{rect, Rect};
-use smooth_platform::{audio, clipboard, ime, keys, util, wins};
+use smooth_platform::{audio, ime, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -770,7 +770,6 @@ impl App {
     }
     /// Typing into a field; `true` when it changed the text.
     fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
-        let host = self.link_host();
         let t = self.st.drafts.entry(f).or_default();
         let before = t.text.clone();
         match k {
@@ -785,14 +784,14 @@ impl App {
                 let s = t.selected();
                 // A password is never copied out.
                 if !s.is_empty() && f != Field::WifiPassword {
-                    clipboard::write(host, &clipboard::Clip::Text(s));
+                    self.to.clips.copy(&s);
                     if k == VK_X {
                         t.insert("");
                     }
                 }
             }
             VK_V if ctrl => {
-                if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
+                if let Some(s) = self.to.clips.text() {
                     t.insert(&s);
                 }
             }

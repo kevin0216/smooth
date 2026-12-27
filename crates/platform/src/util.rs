@@ -1,8 +1,8 @@
 //! Small helpers shared by the other modules.
 use crate::Post;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Sender};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -328,10 +328,25 @@ pub fn looker<T: 'static>(name: &str, look: impl Fn() -> T + Send + 'static, pos
     tx
 }
 
+/// wait for word from another thread, but not for longer than that
+pub fn wait<T>(rx: &Receiver<T>, time: Duration) -> Option<T> {
+    let since = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(5)) {
+            Ok(v) => return Some(v),
+            Err(RecvTimeoutError::Timeout) if since.elapsed() < time => unsafe {
+                // It may be waiting for one of our windows itself. This lets them answer, and nothing else
+                let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+            },
+            Err(_) => return None,
+        }
+    }
+}
+
 /// ask again for about a minute (Smooth is there before some services of Windows are)
 pub fn patiently<T>(ask: impl Fn() -> Result<T>) -> Option<T> {
     [0, 1, 2, 4, 8, 16, 32].into_iter().find_map(|s| {
-        std::thread::sleep(std::time::Duration::from_secs(s));
+        std::thread::sleep(Duration::from_secs(s));
         ask().ok()
     })
 }

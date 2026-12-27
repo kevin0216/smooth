@@ -12,7 +12,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, ime, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, ime, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -236,7 +236,7 @@ impl App {
             }
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {
-                    if self.copy(&c.digits) {
+                    if self.to.clips.copy(&c.digits) {
                         self.st.code = Some(Code { copied: true, until: Instant::now() + Duration::from_millis(1800), ..c });
                         self.dirty |= topic::PILL;
                     }
@@ -440,7 +440,7 @@ impl App {
                 util::thread("open", move || util::reveal(&p));
             }
             Act::Copy(t) => {
-                if self.copy(&t) {
+                if self.to.clips.copy(&t) {
                     self.close(true);
                     self.say(tr("Copied"), &t);
                 }
@@ -578,13 +578,6 @@ impl App {
             tray::click(&t, c, x, y, RECT { left, top, right, bottom });
         }
     }
-    pub fn copy(&self, t: &str) -> bool {
-        // Automatic checks leave the user's clipboard alone.
-        if self.run.hands_off {
-            return true;
-        }
-        clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
-    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -705,7 +698,7 @@ impl App {
         let Some((c, x, y, taken)) = p else { return };
         let hex = c.hex();
         if taken {
-            self.copy(&hex);
+            self.to.clips.copy(&hex);
             self.keep(StashKind::Text(hex.clone()));
             self.say(tr("Copied"), &hex);
         } else {

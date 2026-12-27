@@ -5,9 +5,9 @@
 use crate::util::data_dir;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -110,17 +110,7 @@ pub fn finish(time: Duration) -> bool {
     ask(move || {
         let _ = tx.send(());
     });
-    let since = Instant::now();
-    loop {
-        match rx.recv_timeout(Duration::from_millis(5)) {
-            Ok(()) => return true,
-            Err(RecvTimeoutError::Timeout) if since.elapsed() < time => unsafe {
-                // Explorer may be waiting for one of our windows itself. This lets them answer, and nothing else.
-                let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-            },
-            Err(_) => return false,
-        }
-    }
+    crate::util::wait(&rx, time).is_some()
 }
 
 /// It is being given back, so nobody may hide it again.
@@ -300,6 +290,7 @@ impl Drop for Strip {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     #[ignore = "shows the real desktop twice, run with Smooth replacing the taskbar"]
