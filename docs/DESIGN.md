@@ -128,8 +128,8 @@ goes where its press went: if Windows saw Ctrl go down and not come up, it would
 
 Windows opens its own Start when Win is released and no other key came in between, so a key without a meaning is slipped in. While some games
 run, even minimised, Windows takes no keys from other programs. That is tried out at every press of Win. If it fails, Windows never hears
-that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only Win on its own and Alt+Tab
-are taken, everything else stays with Windows.
+that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). What would only show up on the bar, such as
+the volume, stays with Windows in a game, where there is no bar.
 
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. The keys for the
 brightness never reach a program either. So the pill speaks instead of that window, which is hidden (`platform/bubble.rs`).
@@ -277,7 +277,8 @@ reaches it), whether the pointer called it back, whether something of it is open
 
 - The islands are one row in the middle of the screen. A pill that comes out alone takes the middle itself, and slides to its place in the row
   if the rest of the bar follows.
-- With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
+- With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly. In a game it comes back only for
+  what a key opens there, a panel or a menu, and the game gets the keyboard again after that.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out
   from there. It leaves once the pointer is 80 units away.
 - What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
@@ -408,7 +409,8 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `menu-system`, `pill-idle`, `pill-dot`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

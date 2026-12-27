@@ -30,6 +30,11 @@ those who use Smooth: what they will notice, in plain words.
   keeps no index, and shows what it finds as it goes.
 - Search runs commands and opens paths, like the Run box of Windows. Try `explorer.exe`, `notepad.exe`, `C:\Users`, `%temp%` or `shell:startup`.
   A folder opens in Explorer, and a file is shown in its folder.
+- Win+X, or a right-click on Start, opens a menu with the tools of Windows, such as Task Manager, Terminal, Device Manager or Disk Management.
+  Sleep, Restart and what else the right-click showed before are in it under "Power".
+- Apps on the bar show their badges, such as the number of unread messages. A program that was running before Smooth may show its badge only
+  after you start it again. To have none, turn off "Show badges on apps" under Settings → Bar.
+- The greeting in the pill can be switched off with "Greeting in the pill" under Settings → Bar. A pill with nothing to say is just a dot then.
 
 ### Better
 
@@ -50,6 +55,9 @@ those who use Smooth: what they will notice, in plain words.
 - Search finds files on memory cards and USB drives too, if Windows keeps an index of them.
 - `80 + 15%` is 92, as on a pocket calculator, and a sum has a result before its last bracket is closed.
 - The results of a search are a list that scrolls, so more of them fit. Page Up and Page Down go through it faster.
+- In full-screen games you can use all shortcuts of Smooth now, such as Win+A, Win+N, Win+V and Win+X, and not only Win and Alt+Tab. They follow
+  what you chose under Settings → Shortcuts. The volume keys and Win+Space stay with Windows there.
+- Quick settings notice at once when the power plan changes, and show its name if Windows has no power modes for it. A long list of plans scrolls.
 - Start shows the picture of your Windows account beside your name. It shows a letter only if you have no picture.
 
 ### Fixed
@@ -57,6 +65,8 @@ those who use Smooth: what they will notice, in plain words.
 - The islands can be dragged again while the settings are open.
 - The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
 - The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
+- Wi-Fi networks can be joined with a key of 64 digits instead of a password.
+- Smooth no longer makes Windows write to the disk all the time while it looks for new notifications.
 
 ## 0.6.0
 
