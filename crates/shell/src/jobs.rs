@@ -448,13 +448,24 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
+/// Do this on a thread of its own, unless the one before is still at it: a folder in the network may take long to answer.
+fn once(busy: &'static AtomicBool, name: &str, job: impl FnOnce() + Send + 'static) {
+    if !busy.swap(true, SeqCst) {
+        thread(name, move || {
+            safely(job);
+            busy.store(false, SeqCst);
+        });
+    }
+}
 pub fn recent(link: &Link) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
     let link = link.clone();
-    thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+    once(&BUSY, "recent", move || link.send(Msg::Recent(os::apps::recent(6))));
 }
 pub fn programs(link: &Link) {
+    static BUSY: AtomicBool = AtomicBool::new(false);
     let link = link.clone();
-    thread("programs", move || link.send(Msg::Programs(os::run::programs())));
+    once(&BUSY, "programs", move || link.send(Msg::Programs(os::run::programs())));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
