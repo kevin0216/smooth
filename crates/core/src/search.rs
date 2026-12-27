@@ -20,12 +20,26 @@ pub fn fold(c: char) -> char {
         'ú' | 'ù' | 'û' | 'ü' | 'ů' | 'ű' => 'u',
         'ź' | 'ż' | 'ž' => 'z',
         'ý' | 'ÿ' => 'y',
+        // Letters of full width, and katakana as hiragana
+        c @ '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+        c @ '\u{30a1}'..='\u{30f6}' => char::from_u32(c as u32 - 0x60).unwrap_or(c),
         c => c,
     }
 }
 
 /// Higher is better; `None` when `query` does not match. Every query word must match somewhere.
 pub fn score(query: &str, name: &str) -> Option<i32> {
+    every_word(query, name, word_score).map(|s| s - name.chars().count() as i32 / 4)
+}
+/// how many letters of `query` are wrong or missing if it stands for `name`. A word may have one typing error, a long
+/// one two
+pub fn typos(query: &str, name: &str) -> Option<i32> {
+    every_word(query, name, |q, low, start| {
+        let there = low.windows(q.len()).any(|w| w == q);
+        there.then_some(0).or_else(|| mistyped(q, low, start).into_iter().chain(skipped(q, low, start)).min())
+    })
+}
+fn every_word(query: &str, name: &str, how: impl Fn(&[char], &[char], &dyn Fn(usize) -> bool) -> Option<i32>) -> Option<i32> {
     let name: Vec<char> = name.chars().collect();
     let low: Vec<char> = name.iter().map(|&c| fold(c)).collect();
     let start = |i: usize| i == 0 || !low[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase()) || (low[i].is_ascii_digit() && !low[i - 1].is_ascii_digit());
@@ -34,9 +48,9 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     for word in query.split_whitespace() {
         any = true;
         let q: Vec<char> = word.chars().map(fold).collect();
-        total += word_score(&q, &low, &start)?;
+        total += how(&q, &low, &start)?;
     }
-    any.then_some(total - (low.len() as i32) / 4)
+    any.then_some(total)
 }
 
 fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
@@ -67,7 +81,11 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
     if n >= 2 && initials.starts_with(q) {
         return Some(500 + n as i32 * 4);
     }
-    // Letters in order, starting at a word, without big holes.
+    skipped(q, low, start).map(|gaps| 200 - gaps * 15)
+}
+/// Letters in order, starting at a word, without big holes: how many are left out
+fn skipped(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
+    let n = q.len();
     if n < 3 {
         return None;
     }
@@ -80,9 +98,71 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
                 gaps += next as i32;
                 at += next + 1;
             }
-            (gaps <= n as i32).then_some(200 - gaps * 15)
+            (gaps <= n as i32).then_some(gaps)
         })
-        .max()
+        .min()
+}
+/// how many typing errors there are in `q` if a word of the name is meant, or the beginning of one
+fn mistyped(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
+    let n = q.len();
+    let most = match n {
+        0..=3 => return None,
+        4..=7 => 1,
+        _ => 2,
+    };
+    let at = |i: usize| {
+        let word = &low[i..low.len().min(i + n + most as usize)];
+        // The first letter is right, or has changed places with the second
+        if word[0] != q[0] && !word.starts_with(&[q[1], q[0]]) {
+            return None;
+        }
+        // The beginning of a word needs more letters than a whole one, and another letter among four makes another word
+        let ends = |j: usize| n > 5 && word[j - 1] == q[n - 1] || low.get(i + j).is_none_or(|c| !c.is_alphanumeric());
+        let fits = |j: usize| ends(j) && (n > 4 || j == n && q.iter().all(|c| word.contains(c)));
+        errors(q, word).into_iter().enumerate().skip(1).filter(|&(j, e)| e <= most && fits(j)).map(|x| x.1).min()
+    };
+    (0..low.len()).filter(|&i| start(i)).filter_map(at).min()
+}
+/// the letters that are wrong, missing, needless or have changed places between `q` and every beginning of `word`
+fn errors(q: &[char], word: &[char]) -> Vec<i32> {
+    let (mut before, mut last) = (vec![], (0..=word.len() as i32).collect::<Vec<_>>());
+    for (i, &a) in q.iter().enumerate() {
+        let mut row = vec![i as i32 + 1];
+        for (j, &b) in word.iter().enumerate() {
+            let mut e = (last[j] + (a != b) as i32).min(last[j + 1] + 1).min(row[j] + 1);
+            if i > 0 && j > 0 && a == word[j - 1] && b == q[i - 1] {
+                e = e.min(before[j - 1] + 1);
+            }
+            row.push(e);
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    last
+}
+/// what names look like that a word may stand for with one typing error, for Windows to search (`?` is any letter, `*`
+/// any number of them)
+pub fn patterns(word: &str) -> Vec<String> {
+    let w: Vec<char> = word.chars().collect();
+    let text = |c: &[char]| c.iter().collect::<String>();
+    let mut v = vec![];
+    if w.len() > 3 {
+        for i in 1..w.len() {
+            let (a, b) = (text(&w[..i]), text(&w[i + 1..]));
+            v.push(format!("*{}{}{}{b}*", text(&w[..i - 1]), w[i], w[i - 1]));
+            if w.len() > 6 {
+                // So much is left that anything may be in its place
+                v.push(format!("*{a}*{b}*"));
+                continue;
+            }
+            if w.len() > 4 {
+                v.push(format!("*{a}?{}{b}*", w[i]));
+                // Without the last letter there is nothing that could be in its place
+                v.extend((i + 1 < w.len()).then(|| format!("*{a}?{b}*")));
+                v.push(format!("*{a}{b}*"));
+            }
+        }
+    }
+    v
 }
 
 /// `yt lofi` and friends. Returns the label and the address.
@@ -142,6 +222,63 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+    }
+    #[test]
+    fn typing_errors_are_forgiven() {
+        let nearest = |q: &str| {
+            let apps = ["Notepad", "Notepad++", "Google Chrome", "Calculator", "Character Map", "File Explorer", "Sticky Notes", "Visual Studio Code", "Word", "メモ帳"];
+            apps.iter().filter_map(|n| typos(q, n).map(|e| (e, *n))).min_by_key(|x| x.0).map(|x| x.1)
+        };
+        for (typed, meant) in [
+            ("notpead", "Notepad"),
+            ("ontepad", "Notepad"),
+            ("nptepad", "Notepad"),
+            ("notepadd", "Notepad"),
+            ("chorme", "Google Chrome"),
+            ("calcualter", "Calculator"),
+            ("exploerr", "File Explorer"),
+            ("stickynots", "Sticky Notes"),
+            ("vusual studoi", "Visual Studio Code"),
+            ("wrod", "Word"),
+        ] {
+            assert_eq!(nearest(typed), Some(meant), "{typed}");
+        }
+        // Too short, too far off, or another word
+        for q in ["wdr", "ward", "nitep", "noteworthy", "motepad", "word processor", "explain", "", "  "] {
+            assert_eq!(nearest(q), None, "{q}");
+        }
+        let count = |q: &str, name: &str| typos(q, name).unwrap();
+        assert_eq!((count("notepad", "Notepad"), count("notpead", "Notepad"), count("calcualter", "Calculator")), (0, 1, 2));
+        assert_eq!((count("rdme", "README.md"), count("reprot 2027", "Report 2027.pdf")), (2, 1));
+    }
+    #[test]
+    fn a_typing_error_fits_one_of_the_patterns() {
+        fn fits(p: &[char], n: &[char]) -> bool {
+            match p {
+                [] => n.is_empty(),
+                ['*', p @ ..] => (0..=n.len()).any(|i| fits(p, &n[i..])),
+                ['?', p @ ..] => !n.is_empty() && fits(p, &n[1..]),
+                [c, p @ ..] => n.first() == Some(c) && fits(p, &n[1..]),
+            }
+        }
+        let found = |typed: &str, name: &str| {
+            let name: Vec<char> = name.chars().collect();
+            patterns(typed).iter().any(|p| fits(&p.chars().collect::<Vec<_>>(), &name))
+        };
+        for typed in ["reprot", "erport", "repport", "repot", "repprt", "reportt", "teh report"] {
+            assert!(typed.split(' ').all(|w| w.len() < 4 || found(w, "the report.docx")), "{typed}");
+        }
+        for (typed, name) in [("chagelog", "changelog.md"), ("invioce", "my invoice 7.pdf"), ("tset", "test.txt"), ("invoicf", "invoice"), ("lisst", "list")] {
+            assert!(found(typed, name), "{typed}");
+        }
+        assert!(!found("report", "repeat.txt") && patterns("abc").is_empty());
+        assert!((4..30).all(|n| patterns(&"abcdefghijklmnopqrstuvwxyzabcd"[..n]).len() < 2 * n + 10));
+    }
+    #[test]
+    fn kana_and_wide_letters_are_all_the_same() {
+        assert_eq!(score("えくすぷろーらー", "エクスプローラー"), score("エクスプローラー", "エクスプローラー"));
+        assert_eq!(score("ｎｏｔｅ", "Notepad"), score("note", "Notepad"));
+        assert_eq!(typos("エクスプロラーー", "エクスプローラー"), Some(1));
     }
     #[test]
     fn chinese_characters_in_names() {

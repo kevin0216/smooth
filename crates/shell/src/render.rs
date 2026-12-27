@@ -88,6 +88,7 @@ pub fn run(args: &[String]) -> Result<()> {
 }
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
+    let (name, value) = name.split_once(':').unwrap_or((name, ""));
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
@@ -133,9 +134,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Settings(Page::Search)
         }
         "search" => {
-            st.drafts.insert(Field::Search, TextBox::new("no"));
+            let (words, selected) = if value.is_empty() { ("no", st.selected) } else { (value, 0) };
+            st.selected = selected;
+            st.drafts.insert(Field::Search, TextBox::new(words));
             st.field = Some(Field::Search);
-            st.results = crate::search::results(st, "no");
+            st.results = crate::search::results(st, words);
             What::Start
         }
         "code" => What::Code,
@@ -364,7 +367,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     for (n, full) in names.iter().enumerate() {
         let (name, value) = full.split_once(':').unwrap_or((full, ""));
         let mut st = demo();
-        let Some(list) = pick(&mut st, name) else {
+        let Some(list) = pick(&mut st, full) else {
             eprintln!("unknown view: {name}");
             continue;
         };
@@ -375,11 +378,6 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             ("switcher", Some(v)) => {
                 st.selected = v as usize;
                 st.switch.truncate(6);
-            }
-            ("search", _) if !value.is_empty() => {
-                st.drafts.insert(Field::Search, TextBox::new(value));
-                st.results = crate::search::results(&st, value);
-                st.selected = 0;
             }
             _ => {}
         }

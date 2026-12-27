@@ -87,36 +87,26 @@ pub fn pins_changed(st: &mut State) {
         h.more = more.unwrap_or(std::mem::take(&mut h.more));
     }
 }
-pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
+pub fn file_hit(query: &str, f: &smooth_platform::files::Hit) -> Hit {
+    // With a typing error in a short word it is as likely that the web is meant
+    let score = match search::typos(query, &f.name) {
+        None | Some(0) => 60,
+        Some(n) => (if query.chars().count() as i32 >= 6 * n { 50 } else { 38 }) - n,
+    };
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
+    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), score);
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
 
-/// Everything that can be answered at once. Files arrive later, from `file_hit`.
-pub fn results(st: &State, query: &str) -> Vec<Hit> {
-    let q = query.trim();
-    if q.is_empty() {
-        return vec![];
-    }
+/// Apps, commands and pages of settings by their names. `rank` is told how much less than another one a name is worth
+fn named(st: &State, rank: impl Fn(&str, i32) -> Option<i32>) -> Vec<Hit> {
     let mut v = vec![];
-    if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
-        let s = calc::show(x);
-        v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
-    }
-    let words: Vec<&str> = q.split_whitespace().collect();
-    if let Some(s) = quickadd::timer(q) {
-        v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
-    }
-    if let Some((name, url)) = search::shortcut(q) {
-        v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
-    }
     for a in &st.apps {
-        if let Some(s) = search::score(q, &a.name) {
-            // Something already open or pinned is more likely to be meant.
-            let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-            v.push(app_hit(st, &a.id, s + known));
+        // Something already open or pinned is more likely to be meant.
+        let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
+        if let Some(s) = rank(&a.name, -known) {
+            v.push(app_hit(st, &a.id, s));
         }
     }
     let commands: [(&'static str, char, Act); 13] = [
@@ -138,15 +128,47 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if name == "Weather" && st.weather.is_none() {
             continue;
         }
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+        if let Some(s) = rank(tr(name), 30).max(rank(name, 30)) {
+            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s));
         }
     }
     for (name, url, glyph) in PAGES {
-        if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+        if let Some(s) = rank(tr(name), 45).max(rank(name, 45)) {
+            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s));
         }
     }
+    v
+}
+/// is there anything that is called what was typed, and not only something like it?
+pub fn found(v: &[Hit]) -> bool {
+    v.iter().any(|h| h.score > 200)
+}
+
+/// Everything that can be answered at once. Files arrive later, from `file_hit`.
+pub fn results(st: &State, query: &str) -> Vec<Hit> {
+    let q = query.trim();
+    if q.is_empty() {
+        return vec![];
+    }
+    let mut v = vec![];
+    if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
+        let s = calc::show(x);
+        v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
+    }
+    let words: Vec<&str> = q.split_whitespace().collect();
+    if let Some(s) = quickadd::timer(q) {
+        v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
+    }
+    if let Some((name, url)) = search::shortcut(q) {
+        v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
+    }
+    let typed = |name: &str, less: i32| search::score(q, name).map(|s| s - less);
+    let mut known = named(st, typed);
+    if !found(&v) && !found(&known) {
+        // Perhaps a letter is wrong. This is worth more than the web, but less than files that are called so
+        known = named(st, |name, less| typed(name, less).or_else(|| search::typos(q, name).map(|n| (58 - 4 * n - less / 15).max(41))));
+    }
+    v.extend(known);
     for w in &st.wins {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
@@ -201,6 +223,25 @@ mod tests {
         assert!(results(&st, "  ").is_empty());
     }
     #[test]
+    fn a_wrong_letter_does_not_hide_an_app() {
+        let st = state();
+        let titles = |q: &str| results(&st, q).into_iter().map(|h| h.title).collect::<Vec<_>>();
+        for (typed, meant) in [("notpead", "Notepad"), ("calculater", "Calculator"), ("setam", "Steam"), ("blutooth", "Bluetooth and devices"), ("scrennshot", "Screenshot")] {
+            assert_eq!(titles(typed)[0], meant, "{typed}");
+        }
+        // What is called so is enough
+        assert!(!titles("notion").iter().any(|t| t == "Notepad"));
+        assert_eq!(titles("eiffel tower"), ["eiffel tower"]);
+    }
+    #[test]
+    fn files_with_other_letters_come_later() {
+        let score = |q: &str, name: &str| file_hit(q, &smooth_platform::files::Hit { name: name.into(), path: format!(r"C:\{name}"), folder: false }).score;
+        let web = results(&state(), "zzzz")[0].score;
+        assert!(score("report", "Report.pdf") > score("reprot", "Report.pdf") && score("reprot", "Report.pdf") > web);
+        // One letter of five, or more that are left out
+        assert!([score("crate", "create.txt"), score("rdme", "README.md")].iter().all(|s| *s < web));
+    }
+    #[test]
     fn pinning_from_the_results_can_be_taken_back() {
         let mut st = state();
         st.results = results(&st, "notep");
@@ -253,7 +294,7 @@ mod tests {
     fn refresh_drops_uninstalled_apps_and_keeps_files() {
         let mut st = state();
         let mut prev = results(&st, "notep");
-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
+        prev.push(file_hit("notep", &smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
         st.apps.retain(|a| a.id != "notepad");
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));

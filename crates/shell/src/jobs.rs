@@ -314,7 +314,8 @@ pub fn wallpapers(link: &Link) {
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+/// `found` tells whether something else has this name already
+pub fn files(link: &Link, query: String, found: bool) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
@@ -329,7 +330,14 @@ pub fn files(link: &Link, query: String) {
             let more = os::files::elsewhere(&query, MAX - hits.len());
             if !more.is_empty() && current() {
                 hits.extend(more);
-                link.send(Msg::Files(query, hits));
+                link.send(Msg::Files(query.clone(), hits.clone()));
+            }
+        }
+        if hits.is_empty() && !found && current() {
+            // Perhaps something was mistyped
+            let like = os::files::similar(&query, MAX);
+            if !like.is_empty() && current() {
+                link.send(Msg::Files(query, like));
             }
         }
     });

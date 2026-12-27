@@ -121,6 +121,10 @@ fn main() {
                     let t = Instant::now();
                     println!("  elsewhere: {} in {:?}", files::elsewhere(q, 8).len(), t.elapsed());
                 }
+                for q in ["smoth", "pictrues"] {
+                    let t = Instant::now();
+                    println!("{q}: something like it {} times in {:?}", files::similar(q, 8).len(), t.elapsed());
+                }
             }
             // Press the keys for the brightness meanwhile
             "bubble" => {

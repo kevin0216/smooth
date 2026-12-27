@@ -666,7 +666,7 @@ impl App {
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
-                    jobs::files(&self.link, q);
+                    jobs::files(&self.link, q, crate::search::found(&self.st.results));
                 }
             }
             Tick::Towns => {
@@ -1163,7 +1163,7 @@ impl App {
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
+                    st.results.extend(v.iter().map(|f| crate::search::file_hit(&q, f)));
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
                 }

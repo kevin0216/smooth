@@ -1,4 +1,5 @@
 //! Finding files through the index Windows already keeps. Nothing is indexed here.
+use smooth_core::search::{patterns, typos};
 use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
@@ -29,6 +30,28 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
     out
 }
 
+/// Files and folders under the user's profile that may be meant if something was mistyped or left out.
+pub fn similar(query: &str, max: usize) -> Vec<Hit> {
+    let words = words(query);
+    let one = |w: &String| {
+        let mut like: Vec<String> = patterns(w).iter().map(|p| format!("System.FileName:~\"{p}\"")).collect();
+        // An abbreviation begins like the name, otherwise there are too many
+        if words.len() == 1 && w.chars().count() > 2 {
+            like.push(format!("System.FileName:~\"{}\"", w.chars().map(|c| format!("{c}*")).collect::<String>()));
+        }
+        like.push(format!("System.FileName:~=\"{w}\""));
+        format!("({})", like.join(" OR "))
+    };
+    // More of them are a question for the web
+    let (Some(home), 1..=3) = (home(), words.len()) else { return vec![] };
+    let filter = words.iter().map(one).collect::<Vec<_>>().join(" AND ");
+    let (mut v, query) = (find(&home, &filter, 5 * max).unwrap_or_default(), words.join(" "));
+    v.retain(|h| typos(&query, &h.name).is_some());
+    v.sort_by_key(|h| typos(&query, &h.name));
+    v.truncate(max);
+    v
+}
+
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 const OF_NO_USE: [&str; 2] = [r"\AppData\", r"\Start Menu\"];
 
@@ -37,8 +60,11 @@ fn home() -> Option<String> {
 }
 /// The question to the index: every word somewhere in the name.
 fn names(query: &str) -> Option<String> {
-    let words: Vec<String> = query.split_whitespace().map(|w| w.replace(['"', '*', '(', ')', ':'], "")).filter(|w| !w.is_empty()).collect();
+    let words = words(query);
     (!words.is_empty()).then(|| words.iter().map(|w| format!("System.FileName:~=\"{w}\"")).collect::<Vec<_>>().join(" AND "))
+}
+fn words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(|w| w.replace(['"', '*', '?', '(', ')', ':'], "")).filter(|w| !w.is_empty()).collect()
 }
 fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     let o = QueryOptions::new()?;
