@@ -105,11 +105,14 @@ impl App {
                 let mut icons = self.st.icons.borrow_mut();
                 icons.remove(&format!("preview:{p}"));
                 icons.remove(&format!("{BIG}{p}"));
-                let _ = std::fs::remove_file(path);
-                // Its folder goes with it; one that is not empty stays by itself.
-                if let Some(dir) = path.parent().filter(|d| *d != ours) {
-                    let _ = std::fs::remove_dir(dir);
-                }
+                let (path, ours) = (path.to_path_buf(), ours.clone());
+                self.to.disk.give(move || {
+                    let _ = std::fs::remove_file(&path);
+                    // Its folder goes with it; one that is not empty stays by itself.
+                    if let Some(dir) = path.parent().filter(|d| *d != ours) {
+                        let _ = std::fs::remove_dir(dir);
+                    }
+                });
             }
         }
         if self.st.shot.is_some_and(|s| self.st.stash.get(s.id).is_none()) {

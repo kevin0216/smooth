@@ -40,8 +40,12 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     })
 }
 
+/// what `save` would write
+pub fn text<T: Serialize>(value: &T) -> std::io::Result<String> {
+    Ok(serde_json::to_string_pretty(value)?)
+}
 pub fn save<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    write_atomic(path, serde_json::to_string_pretty(value)?.as_bytes())
+    write_atomic(path, text(value)?.as_bytes())
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

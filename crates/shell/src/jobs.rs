@@ -85,6 +85,8 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    /// these could not be written
+    Unsaved(crate::app::Unsaved),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -138,6 +140,28 @@ impl Loader {
     }
     pub fn load(&self, key: String, window: Option<isize>) {
         let _ = self.0.send((key, window));
+    }
+}
+
+/// What has to do with our own files is done one after the other by a thread of its own. The disk may be busy or asleep, and
+/// nobody should have to wait for it.
+pub struct Disk(Sender<Box<dyn FnOnce() + Send>>);
+impl Disk {
+    pub fn new() -> Disk {
+        let (tx, rx) = channel::<Box<dyn FnOnce() + Send>>();
+        thread("disk", move || rx.into_iter().for_each(|job| job()));
+        Disk(tx)
+    }
+    pub fn give(&self, job: impl FnOnce() + Send + 'static) {
+        let _ = self.0.send(Box::new(job));
+    }
+    /// Wait until all of it is done, but not for longer than that.
+    pub fn finish(&self, time: Duration) {
+        let (tx, rx) = channel();
+        self.give(move || {
+            let _ = tx.send(());
+        });
+        wait(&rx, time);
     }
 }
 
@@ -717,4 +741,27 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_disk_gets_everything_in_order_and_is_waited_for_only_so_long() {
+        let (disk, seen) = (Disk::new(), Arc::new(Mutex::new(vec![])));
+        for n in 0..5 {
+            let seen = seen.clone();
+            disk.give(move || {
+                std::thread::sleep(Duration::from_millis(5));
+                seen.lock().unwrap().push(n);
+            });
+        }
+        disk.finish(Duration::from_secs(5));
+        assert_eq!(*seen.lock().unwrap(), [0, 1, 2, 3, 4]);
+        disk.give(|| std::thread::sleep(Duration::from_secs(2)));
+        let since = Instant::now();
+        disk.finish(Duration::from_millis(50));
+        assert!(since.elapsed() < Duration::from_secs(1));
+    }
 }

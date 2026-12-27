@@ -159,6 +159,7 @@ pub struct Services {
     pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
     pub loader: Loader,
+    pub disk: jobs::Disk,
 }
 impl Services {
     pub fn notes(&self, c: notify::Cmd) {
@@ -320,6 +321,7 @@ impl App {
             clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial),
             loader: Loader::new(&link),
+            disk: jobs::Disk::new(),
         };
         let mut a = App {
             gfx,
@@ -941,7 +943,7 @@ impl App {
             }
             Ev::Ending => {
                 self.screen_time();
-                self.save();
+                self.save_now();
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
@@ -1216,6 +1218,14 @@ impl App {
             Msg::Placed(k, to, how) => self.placed(k, to, how),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
+            Msg::Unsaved(what) => {
+                // The disk may be full or busy; what is not written yet is not forgotten.
+                let u = &mut self.unsaved;
+                for (all, new) in [(&mut u.config, what.config), (&mut u.todos, what.todos), (&mut u.own, what.own), (&mut u.stash, what.stash), (&mut u.screen, what.screen)] {
+                    *all |= new;
+                }
+                self.after(Tick::Save, 30_000);
+            }
             Msg::Icon(k, p) => {
                 // Whatever is still in use will be asked for again. The bar should not be without for a moment
                 if st.icons.borrow().len() > 500 {
@@ -2554,30 +2564,30 @@ impl App {
         self.dirty = topic::ALL;
     }
 
-    pub fn save(&mut self) {
+    fn save(&mut self) {
         let u = std::mem::take(&mut self.unsaved);
         let st = &self.st;
-        let mut ok = true;
-        if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+        let none = Unsaved::default;
+        let texts = [
+            u.config.then(|| (Unsaved { config: true, ..none() }, "config.toml", st.cfg.text())),
+            u.todos.then(|| (Unsaved { todos: true, ..none() }, "todos.json", store::text(&st.todos))),
+            u.own.then(|| (Unsaved { own: true, ..none() }, "events.json", store::text(&st.own))),
+            u.stash.then(|| (Unsaved { stash: true, ..none() }, "stash.json", store::text(&st.stash))),
+            u.screen.then(|| (Unsaved { screen: true, ..none() }, "screen.json", store::text(&st.screen))),
+        ];
+        for (what, name, text) in texts.into_iter().flatten() {
+            let link = self.link.clone();
+            self.to.disk.give(move || {
+                if text.and_then(|t| store::write_atomic(&file(name), t.as_bytes())).is_err() {
+                    link.send(Msg::Unsaved(what));
+                }
+            });
         }
-        if u.todos {
-            ok &= store::save(&file("todos.json"), &st.todos).is_ok();
-        }
-        if u.own {
-            ok &= store::save(&file("events.json"), &st.own).is_ok();
-        }
-        if u.stash {
-            ok &= store::save(&file("stash.json"), &st.stash).is_ok();
-        }
-        if u.screen {
-            ok &= store::save(&file("screen.json"), &st.screen).is_ok();
-        }
-        if !ok {
-            // The disk may be full or busy; what is not written yet is not forgotten.
-            self.unsaved = u;
-            self.later(Tick::Save, 30_000);
-        }
+    }
+    /// Save, and wait until it is done: something is about to end.
+    pub fn save_now(&mut self) {
+        self.save();
+        self.to.disk.finish(Duration::from_secs(2));
     }
 
     pub fn quit(&mut self) {
@@ -2589,6 +2599,7 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
+        self.to.disk.finish(Duration::from_secs(2));
         if self.peeking.is_some() {
             wins::peek(None);
         }
