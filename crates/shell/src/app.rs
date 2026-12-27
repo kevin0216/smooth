@@ -1217,6 +1217,7 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Placed(k, to, how) => self.placed(k, to, how),
             Msg::Dragged => self.drag_on(),
+            Msg::Dropped => self.screens.iter_mut().for_each(|s| s.let_go(self.motion, true)),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Unsaved(what) => {
                 // The disk may be full or busy; what is not written yet is not forgotten.

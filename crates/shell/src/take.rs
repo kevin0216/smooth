@@ -25,19 +25,23 @@ pub enum Load {
 
 /// One of ours is under way, so our own windows do not want it.
 pub static OURS: AtomicBool = AtomicBool::new(false);
+/// The button is still down.
+static HELD: AtomicBool = AtomicBool::new(false);
 
 #[implement(IDropSource)]
 struct Source;
 impl IDropSource_Impl for Source_Impl {
     fn QueryContinueDrag(&self, esc: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
         // With the buttons swapped, these are swapped too.
-        if esc.as_bool() || keys.contains(MK_RBUTTON) || keys.contains(MK_MBUTTON) {
+        let r = if esc.as_bool() || keys.contains(MK_RBUTTON) || keys.contains(MK_MBUTTON) {
             DRAGDROP_S_CANCEL
         } else if !keys.contains(MK_LBUTTON) {
             DRAGDROP_S_DROP
         } else {
             S_OK
-        }
+        };
+        HELD.store(r == S_OK, Relaxed);
+        r
     }
     fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
         DRAGDROP_S_USEDEFAULTCURSORS
@@ -49,6 +53,7 @@ pub fn start(link: &Link, load: Load) -> bool {
     let link = link.clone();
     let ui = unsafe { GetCurrentThreadId() };
     OURS.store(true, Relaxed);
+    HELD.store(true, Relaxed);
     let eyes = link.clone();
     let run = move || unsafe {
         let ole = OleInitialize(None);
@@ -60,6 +65,7 @@ pub fn start(link: &Link, load: Load) -> bool {
         if shared {
             let _ = AttachThreadInput(me, ui, false);
         }
+        HELD.store(false, Relaxed);
         OURS.store(false, Relaxed);
         link.send(Msg::Taken(done.unwrap_or(false)));
         if ole.is_ok() {
@@ -79,7 +85,7 @@ pub fn start(link: &Link, load: Load) -> bool {
 /// The loop of Windows speaks up only over programs that take such things.
 fn watch(link: &Link) {
     let mut was = None;
-    while OURS.load(Relaxed) {
+    while HELD.load(Relaxed) {
         if unsafe { DwmFlush() }.is_err() {
             std::thread::sleep(Duration::from_millis(8));
         }
@@ -88,6 +94,11 @@ fn watch(link: &Link) {
             was = at;
             link.send(Msg::Dragged);
         }
+    }
+    // Some programs ask something before they take it, and the picture would be in the way.
+    std::thread::sleep(Duration::from_millis(250));
+    if OURS.load(Relaxed) && !HELD.load(Relaxed) {
+        link.send(Msg::Dropped);
     }
 }
 

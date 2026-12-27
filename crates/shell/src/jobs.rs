@@ -48,6 +48,8 @@ pub enum Msg {
     Placed(StashKind, Option<crate::clips::Pasting>, Placed),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
+    /// The button is up, but whoever is below takes some time.
+    Dropped,
     /// It has been let go; `true` when somebody took it.
     Taken(bool),
     Icon(String, Option<Pixels>),
