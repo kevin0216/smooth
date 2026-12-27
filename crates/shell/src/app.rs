@@ -85,6 +85,8 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
+    /// the window manager has started again
+    Renew,
     Display,
     Trim,
     /// The second click of a double click on a tray icon did not come.
@@ -759,6 +761,7 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Renew => self.renew(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -863,6 +866,7 @@ impl App {
                     let _ = self.to.thunderbolt.send(());
                 }
             }
+            Ev::Compositor => self.later(Tick::Renew, 500),
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -1435,6 +1439,13 @@ impl App {
             }
             self.dirty |= topic::VIEW;
             return;
+        }
+        self.start_over();
+    }
+    /// Everything anew, down to the connection to the window manager
+    fn renew(&mut self) {
+        if let Ok(g) = Gfx::new() {
+            self.gfx = g;
         }
         self.start_over();
     }

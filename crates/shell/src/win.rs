@@ -63,6 +63,8 @@ pub enum Ev {
     PowerScheme,
     /// something was plugged in or out
     Devices,
+    /// The window manager has started again and knows nothing of what was there
+    Compositor,
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
     Strip,
@@ -252,6 +254,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
+            WM_DWMCOMPOSITIONCHANGED => push(Ev::Compositor),
             WM_DEVICECHANGE if w.0 as u32 == DBT_DEVNODES_CHANGED => push(Ev::Devices),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
