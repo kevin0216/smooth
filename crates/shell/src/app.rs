@@ -1324,7 +1324,15 @@ impl App {
         // Both take a while to answer, and the panel that shows them should open complete.
         let _ = self.to.light.send(power::Cmd::Refresh);
         let _ = self.to.power.send(power::Pick::Refresh);
+        self.look_at_user();
         Ok(())
+    }
+    /// Their picture may have changed. It is loaded before anybody asks for it
+    fn look_at_user(&mut self) {
+        self.st.user_picture = util::user_picture();
+        if let Some(p) = &self.st.user_picture {
+            self.st.icon(p);
+        }
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
@@ -1814,6 +1822,7 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.st.folders = os::apps::start_folders();
+                self.look_at_user();
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);

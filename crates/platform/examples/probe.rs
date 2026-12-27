@@ -21,7 +21,7 @@ fn main() {
                 for m in util::monitors() {
                     println!("{m:?}");
                 }
-                println!("local-utc {} idle {} name set: {}", util::local_now() - util::now(), util::idle_seconds(), !util::user_name().is_empty());
+                println!("local-utc {} idle {} name set: {} picture: {}", util::local_now() - util::now(), util::idle_seconds(), !util::user_name().is_empty(), util::user_picture().is_some());
             }
             "wins" => {
                 let l = wins::Lister::default();

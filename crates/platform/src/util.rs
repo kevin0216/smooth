@@ -347,6 +347,25 @@ pub fn user_name() -> String {
     }
     std::env::var("USERNAME").unwrap_or_default()
 }
+/// the account picture as a file, if there is one (Windows keeps it in many sizes)
+pub fn user_picture() -> Option<String> {
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::*;
+    let key = unsafe {
+        // Room for the longest name an account can have
+        let (mut token, mut user, mut n, mut sid) = (HANDLE::default(), [0u64; 12], 0, PWSTR::null());
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        let read = GetTokenInformation(token, TokenUser, Some(user.as_mut_ptr() as _), size_of_val(&user) as u32, &mut n);
+        let _ = CloseHandle(token);
+        read.ok()?;
+        ConvertSidToStringSidW((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut sid).ok()?;
+        let key = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\{}", sid.display());
+        LocalFree(Some(HLOCAL(sid.0 as _)));
+        key
+    };
+    // Which sizes there are depends on the version of Windows
+    [192, 208, 240, 448, 96].iter().filter_map(|px| reg_text(HKEY_LOCAL_MACHINE, &key, &format!("Image{px}"))).find(|p| std::path::Path::new(p).is_file())
+}
 
 pub mod session {
     //! Lock, sleep, sign out, restart, shut down.
