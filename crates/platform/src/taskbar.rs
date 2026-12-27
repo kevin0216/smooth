@@ -186,6 +186,7 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
+    crate::bubble::restore();
     AWAITED.store(false, SeqCst);
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();

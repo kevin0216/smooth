@@ -23,7 +23,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, ime, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, bubble, ime, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -230,7 +230,7 @@ pub struct App {
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
-    pub bubble: (isize, Bubble),
+    pub bubble: Bubble,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -866,7 +866,7 @@ impl App {
         // One of its keys was pressed, which is worth knowing where it changes nothing any more (not documented)
         const BRIGHTNESS: u32 = 55;
         if code == BRIGHTNESS {
-            let what = self.bubble.1.changed(About::Brightness, Instant::now());
+            let what = self.bubble.changed(About::Brightness, Instant::now());
             return self.instead_of_bubble(what);
         }
         if code == FLASH && self.pass_to(h) {
@@ -1000,7 +1000,7 @@ impl App {
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     if turned {
-                        let what = self.bubble.1.changed(About::Volume, Instant::now());
+                        let what = self.bubble.changed(About::Volume, Instant::now());
                         self.instead_of_bubble(what);
                     }
                 }
@@ -1017,7 +1017,7 @@ impl App {
                     self.st.net = n;
                     self.dirty |= topic::NET;
                     if switched {
-                        let what = self.bubble.1.changed(About::Airplane, Instant::now());
+                        let what = self.bubble.changed(About::Airplane, Instant::now());
                         self.instead_of_bubble(what);
                     }
                 }
@@ -1064,9 +1064,8 @@ impl App {
                 self.look_at_input();
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
-            Msg::Windows(wins::Change::Bubble(h)) => {
-                self.bubble.0 = h;
-                let what = self.bubble.1.window(Instant::now());
+            Msg::Windows(wins::Change::Bubble(what)) => {
+                let what = self.bubble.window(what, Instant::now());
                 self.instead_of_bubble(what);
             }
             Msg::Windows(wins::Change::Taskbar) => {
@@ -1375,14 +1374,9 @@ impl App {
 
     /// Something other than the keys has changed the volume, and Windows is about to say so.
     fn instead_of_bubble(&mut self, what: Option<About>) {
-        let Some(what) = what else { return };
-        let wanted = match what {
-            // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
-            About::Volume => keys::VOLUME.load(Relaxed),
-            About::Brightness | About::Airplane => self.st.cfg.general.bubbles,
-        };
-        if wanted && !self.game {
-            wins::hide_bubble(self.bubble.0);
+        // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
+        if let Some(what) = what.filter(|w| bubble::ours(*w)) {
+            bubble::hide();
             self.pill_says(what);
         }
     }
@@ -1395,6 +1389,7 @@ impl App {
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
+        bubble::SPEAKS.store(!self.game && g.bubbles, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
@@ -1679,7 +1674,7 @@ impl App {
         self.dirty |= topic::SOUND | topic::PILL;
         // Windows tells the first one by itself
         if was.is_some() {
-            let what = self.bubble.1.changed(About::Brightness, Instant::now());
+            let what = self.bubble.changed(About::Brightness, Instant::now());
             self.instead_of_bubble(what);
         }
     }
@@ -2257,7 +2252,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.input_key, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.bubbles, g.clips_key && c.feeds.clipboard, g.input_key, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2344,6 +2339,7 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
+        bubble::restore();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
         }
