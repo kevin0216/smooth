@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Power::*;
+use windows::Win32::System::SystemServices::{GUID_POWERSCHEME_PERSONALITY, NO_SUBGROUP_GUID};
 use windows::Win32::System::IO::DeviceIoControl;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,8 +59,14 @@ fn active_scheme() -> GUID {
         }
     }
 }
+/// Balanced, or a plan made from it, as many computers bring one along
+fn has_modes(plan: GUID) -> bool {
+    let mut kind = 0;
+    let read = unsafe { PowerReadACValueIndex(None, Some(&plan), Some(&NO_SUBGROUP_GUID), Some(&GUID_POWERSCHEME_PERSONALITY), &mut kind) };
+    plan == BALANCED_SCHEME || read.is_ok() && kind == 2
+}
 fn mode_for_scheme(active: GUID, overlay: GUID) -> Option<Mode> {
-    if active != BALANCED_SCHEME {
+    if !has_modes(active) {
         return None;
     }
     Some(match overlay {
@@ -77,7 +84,7 @@ fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
 /// The slider in Windows' power settings. `None` when the current plan has no modes.
 pub fn mode() -> Option<Mode> {
     let active = active_scheme();
-    if active != BALANCED_SCHEME {
+    if !has_modes(active) {
         return None;
     }
     unsafe {
@@ -449,6 +456,14 @@ mod tests {
     #[test]
     fn structures_have_the_size_windows_expects() {
         assert_eq!((size_of::<ColorInfo>(), size_of::<SetWhite>()), (36, 28));
+    }
+    #[test]
+    #[ignore = "reads the plans of this computer"]
+    fn plans_and_their_modes() {
+        println!("now: {:?}", mode());
+        for p in plans() {
+            println!("{}: modes: {}, active: {}", p.name, has_modes(GUID::from_u128(p.id)), p.active);
+        }
     }
     #[test]
     fn overlay_mode_applies_only_to_balanced_scheme() {

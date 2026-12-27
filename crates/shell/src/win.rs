@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
-use windows::Win32::System::SystemServices::{GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWERSCHEME_PERSONALITY, GUID_POWER_SAVING_STATUS};
+use windows::Win32::System::SystemServices::{GUID_ACTIVE_POWERSCHEME, GUID_CONSOLE_DISPLAY_STATE, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_POWER_SAVING_STATUS};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -256,7 +256,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let s = &*(l.0 as *const POWERBROADCAST_SETTING);
                     match s.PowerSetting {
                         GUID_CONSOLE_DISPLAY_STATE => push(Ev::Visible(s.Data[0] != 0)),
-                        GUID_POWERSCHEME_PERSONALITY => push(Ev::PowerScheme),
+                        GUID_ACTIVE_POWERSCHEME => push(Ev::PowerScheme),
                         GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS => push(Ev::Light(s.Data[0])),
                         GUID_POWER_SAVING_STATUS => push(Ev::Power),
                         ENERGY_SAVER => {
@@ -326,7 +326,7 @@ pub fn host() -> Result<isize> {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
         let _ = RegisterShellHookWindow(h);
-        for what in [&GUID_CONSOLE_DISPLAY_STATE, &GUID_POWERSCHEME_PERSONALITY, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &GUID_POWER_SAVING_STATUS, &ENERGY_SAVER] {
+        for what in [&GUID_CONSOLE_DISPLAY_STATE, &GUID_ACTIVE_POWERSCHEME, &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, &GUID_POWER_SAVING_STATUS, &ENERGY_SAVER] {
             let _ = RegisterPowerSettingNotification(h.into(), what, DEVICE_NOTIFY_WINDOW_HANDLE);
         }
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
