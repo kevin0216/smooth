@@ -339,15 +339,20 @@ fn follow(m: &Manager, own: &Sender<Cmd>, rx: &Receiver<Cmd>, post: &Post<Option
 pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
-    crate::util::thread("media", move || {
+    crate::util::thread("media", move || loop {
         // The service behind it may still be starting, and may have to start again later
-        while let Some(m) = crate::util::patiently(|| answer(|f| Manager::RequestAsync()?.when(f)).and_then(|m| m.GetSessions().map(|_| m))) {
-            if !follow(&m, &own, &rx, &post, &post_players) {
+        let Some(m) = crate::util::patiently(|| answer(|f| Manager::RequestAsync()?.when(f)).and_then(|m| m.GetSessions().map(|_| m))) else {
+            // The next attempt is when somebody wants to know
+            if rx.recv().is_err() {
                 return;
             }
-            post(None);
-            post_players(vec![]);
+            continue;
+        };
+        if !follow(&m, &own, &rx, &post, &post_players) {
+            return;
         }
+        post(None);
+        post_players(vec![]);
     });
     tx
 }
