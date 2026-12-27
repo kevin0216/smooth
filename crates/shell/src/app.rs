@@ -1430,11 +1430,10 @@ impl App {
     }
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
-        let on = !self.run.trial && !self.game;
-        let win_only = !self.run.trial && self.game && g.win_key;
-        keys::WIN_ONLY.store(win_only, Relaxed);
+        let on = !self.run.trial;
+        keys::WIN_ONLY.store(false, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
-        let alt_tab = !self.run.trial && g.alt_tab;
+        let alt_tab = on && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
         bubble::SPEAKS.store(!self.game && g.bubbles, Relaxed);
@@ -1444,7 +1443,7 @@ impl App {
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let methods = g.input_key && self.st.input.methods.len() > 1;
         keys::METHODS.store(on && methods, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || methods) {
+        if alt_tab || on && (g.win_key || g.media_keys || clips || methods) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
