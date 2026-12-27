@@ -1571,11 +1571,10 @@ impl App {
     }
     /// Everything anew, down to the connection to the window manager
     fn renew(&mut self) {
-        if let Ok(g) = Gfx::new() {
-            self.gfx = g;
-            // It knows neither the font nor the language of the texts yet
-            self.look();
-        }
+        let Ok(g) = Gfx::new() else { return self.unable() };
+        self.gfx = g;
+        // It knows neither the font nor the language of the texts yet
+        self.look();
         self.start_over();
     }
     pub fn start_over(&mut self) {
@@ -1591,18 +1590,22 @@ impl App {
             }
             self.failed = 0;
         } else {
-            self.after(Tick::Display, 2000);
-            self.failed += 1;
-            if self.failed == GIVE_BACK && !self.run.trial {
-                // Nothing to show, so nobody should have to do without the real one.
-                self.cancel(Tick::Tray);
-                keys::stop();
-                tray::stop();
-                taskbar::give_back(Duration::ZERO);
-            }
+            self.unable();
         }
         self.wallpaper();
         self.look_around();
+    }
+    /// There is no showing anything. The window manager may not be ready yet, so its connection is made anew as well next time
+    fn unable(&mut self) {
+        self.after(Tick::Renew, 2000);
+        self.failed += 1;
+        if self.failed == GIVE_BACK && !self.run.trial {
+            // Nothing to show, so nobody should have to do without the real one.
+            self.cancel(Tick::Tray);
+            keys::stop();
+            tray::stop();
+            taskbar::give_back(Duration::ZERO);
+        }
     }
 
     /// Something other than the keys has changed the volume, and Windows is about to say so.
