@@ -43,6 +43,12 @@ pub mod g {
     pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
+    pub const EXPLORER: char = '\u{EC50}';
+    pub const MUSIC: char = '\u{EC4F}';
+    pub const PHOTO: char = '\u{E91B}';
+    pub const VIDEO: char = '\u{E714}';
+    pub const MY_NETWORK: char = '\u{EC27}';
+    pub const PERSONAL_FOLDER: char = '\u{EC25}';
     pub const FILE: char = '\u{E8A5}';
     pub const GLOBE: char = '\u{E774}';
     pub const CALC: char = '\u{E8EF}';

@@ -431,6 +431,8 @@ pub struct State {
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    /// beside the power button of Windows' own Start
+    pub folders: Vec<smooth_core::folders::Folder>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -518,6 +520,7 @@ impl State {
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],
+            folders: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),

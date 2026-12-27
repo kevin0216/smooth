@@ -5,6 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
+use smooth_core::folders::Folder;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
 use smooth_core::usage::seats;
@@ -311,6 +312,12 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            l.section(tr("Beside the power button"));
+            let shown = super::start::folders(st);
+            for f in Folder::ALL {
+                let next: Vec<_> = Folder::ALL.into_iter().filter(|x| shown.contains(x) != (*x == f)).collect();
+                l.switch(super::start::folder(f).1, "", shown.contains(&f), Act::Set(Rc::new(move |c| c.search.folders = Some(next.clone()))));
+            }
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }

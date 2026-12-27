@@ -10,6 +10,7 @@ use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::folders::Folder;
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::ime;
@@ -100,6 +101,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "start-folders" => {
+            st.cfg.search.folders = Some(Folder::ALL.to_vec());
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -701,6 +706,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.folders = vec![Folder::Explorer, Folder::Personal];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st

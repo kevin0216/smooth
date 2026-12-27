@@ -47,7 +47,8 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 
 **Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
-its file is, or uninstalls it.
+its file is, or uninstalls it. The folders you chose for the Start of Windows are beside the power button here too, and
+*Settings → Start and search* has a switch for each.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 

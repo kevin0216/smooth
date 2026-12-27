@@ -1,6 +1,7 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::folders::{shown, Folder};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
@@ -18,6 +19,23 @@ pub fn pinned(st: &State) -> Vec<String> {
     match &st.cfg.bar.start_pins {
         Some(p) => p.clone(),
         None => st.pins().to_vec(),
+    }
+}
+/// what stands beside the power button, from there outwards
+pub fn folders(st: &State) -> Vec<Folder> {
+    shown(st.cfg.search.folders.as_deref(), &st.folders)
+}
+pub fn folder(f: Folder) -> (char, &'static str) {
+    match f {
+        Folder::Settings => (g::SETTINGS, tr("Windows settings")),
+        Folder::Explorer => (g::EXPLORER, tr("File Explorer")),
+        Folder::Documents => (g::FILE, tr("Documents")),
+        Folder::Downloads => (g::DOWNLOAD, tr("Downloads")),
+        Folder::Music => (g::MUSIC, tr("Music")),
+        Folder::Pictures => (g::PHOTO, tr("Pictures")),
+        Folder::Videos => (g::VIDEO, tr("Videos")),
+        Folder::Network => (g::MY_NETWORK, tr("Network")),
+        Folder::Personal => (g::PERSONAL_FOLDER, tr("Personal folder")),
     }
 }
 /// The apps listed below the pins.
@@ -64,7 +82,18 @@ pub fn draw(ui: &mut Ui) {
         + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
     ui.out.body = Some((a, list));
 
-    let me = foot.cut_left(260.0);
+    let mut buttons = vec![
+        // Behind a menu, so that no single click turns the computer off.
+        (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
+        (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+    ];
+    for f in folders(st) {
+        let (gl, l) = folder(f);
+        buttons.push((gl, l, Act::Url(f.address().into())));
+    }
+
+    // The name gets what the buttons leave
+    let me = foot.cut_left((foot.w - 40.0 * buttons.len() as f32).min(260.0));
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
@@ -72,12 +101,7 @@ pub fn draw(ui: &mut Ui) {
     ui.center(&initial, pic, 13.5, 600, c.on_accent);
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
-    for (gl, l, act) in [
-        // Behind a menu, so that no single click turns the computer off.
-        (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-        (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
-        (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
-    ] {
+    for (gl, l, act) in buttons {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
