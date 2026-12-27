@@ -90,11 +90,11 @@ fn listen(all: &[Radio], own: &Sender<Cmd>) {
         }));
     }
 }
-fn power(kind: RadioKind, on: bool) {
+/// switch one of them, and say whether it let itself be switched
+fn power(kind: RadioKind, on: bool) -> bool {
     let _ = answer(|f| Radio::RequestAccessAsync()?.when(f));
-    if let Some(r) = radio(&radios(), kind) {
-        let _ = answer(|f| r.SetStateAsync(if on { RadioState::On } else { RadioState::Off })?.when(f));
-    }
+    let to = if on { RadioState::On } else { RadioState::Off };
+    radio(&radios(), kind).is_some_and(|r| answer(|f| r.SetStateAsync(to)?.when(f)).is_ok_and(|s| s == RadioAccessStatus::Allowed))
 }
 
 /// where Windows keeps airplane mode
@@ -453,16 +453,16 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         done.wlan.read(&mut net);
                     }
                 }
-                Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
-                Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
-                Cmd::MobilePower(on) => power(RadioKind::MobileBroadband, on),
+                Cmd::WifiPower(on) if power(RadioKind::WiFi, on) => {}
+                Cmd::BluetoothPower(on) if power(RadioKind::Bluetooth, on) => {}
+                Cmd::MobilePower(on) if power(RadioKind::MobileBroadband, on) => {}
                 Cmd::Airplane(on) if fly(on).is_ok() => {
                     // The radios go one by one, and until the last has gone Windows may say otherwise
                     asked = Some((on, Instant::now() + SWITCHING));
                     later(&own, SWITCHING.as_millis() as u64 + 50, Cmd::Refresh);
                 }
                 // The interface has shown it as done already
-                Cmd::Airplane(_) => last = None,
+                Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::MobilePower(_) | Cmd::Airplane(_) => last = None,
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
                     match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref())) {
