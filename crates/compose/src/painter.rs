@@ -268,6 +268,47 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
         }
     }
+    /// length in whole pixels of the screen, at least one
+    pub fn whole(&self, v: f32) -> f32 {
+        (v * self.scale).round().max(1.0) / self.scale
+    }
+    /// box with its edges on whole pixels, for small things that should look sharp
+    pub fn snap(&self, a: Rect) -> Rect {
+        let at = |v: f32, from: f32| ((v * self.scale + from).round() - from) / self.scale;
+        let (x, y) = (at(a.x, self.base.M31), at(a.y, self.base.M32));
+        rect(x, y, at(a.right(), self.base.M31) - x, at(a.bottom(), self.base.M32) - y)
+    }
+    fn sides(&self, points: &[(f32, f32)]) -> Option<ID2D1PathGeometry1> {
+        let (first, rest) = points.split_first()?;
+        self.path(|s| unsafe {
+            s.BeginFigure(v2(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+            for p in rest {
+                s.AddLine(v2(p.0, p.1));
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        })
+    }
+    /// shape with straight sides
+    pub fn shape(&self, points: &[(f32, f32)], col: Color) {
+        if let (Some(g), Some(b)) = (self.sides(points), self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
+    /// box that keeps a distance to such a shape on top of it
+    pub fn fill_around(&self, a: Rect, radius: f32, points: &[(f32, f32)], distance: f32, col: Color) {
+        const FINE: f32 = 0.05;
+        let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+        let rest = || unsafe {
+            let shape = self.sides(points)?;
+            let near = self.path(|s| _ = shape.Widen(distance * 2.0, &self.gfx.shared.round, None, FINE, s))?;
+            let hole = self.path(|s| _ = shape.CombineWithGeometry(&near, D2D1_COMBINE_MODE_UNION, None, FINE, s))?;
+            let whole = self.gfx.factory.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }).ok()?;
+            self.path(|s| _ = whole.CombineWithGeometry(&hole, D2D1_COMBINE_MODE_EXCLUDE, None, FINE, s))
+        };
+        if let (Some(g), Some(b)) = (rest(), self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {
         unsafe {
             let g = self.gfx.factory.CreatePathGeometry().ok()?;
