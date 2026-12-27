@@ -341,6 +341,10 @@ pub fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
+/// `12/24 (Thu)`
+pub fn short_date(d: crate::date::Date) -> String {
+    format!("{:02}/{:02} ({})", d.m, d.d, weekday_short(d.weekday()).trim_end_matches('.'))
+}
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
     let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
@@ -376,6 +380,7 @@ mod tests {
         set_language("en");
         assert_eq!((f(1), f(2)), ("1 window".into(), "2 windows".into()));
         assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "Thursday, December 24");
+        assert_eq!([(12, 24), (1, 5)].map(|(m, d)| short_date(crate::date::Date::new(2026, m, d))), ["12/24 (Thu)", "01/05 (Mon)"]);
         assert_eq!(tr("Settings"), "Settings");
         assert_eq!((weekday_short(0), weekday_short(7), month(12)), ("Mon", "Mon", "December"));
         assert_eq!(language_code(), "en");
@@ -386,6 +391,7 @@ mod tests {
         assert_eq!((0..7).map(|d| capital(weekday(d))).collect::<String>(), "PoniedziałekWtorekŚrodaCzwartekPiątekSobotaNiedziela");
         assert_eq!([f(1), f(3), f(5), f(12), f(22)], ["1 okno", "3 okna", "5 okien", "12 okien", "22 okna"].map(String::from));
         assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "czwartek, 24 grudnia");
+        assert_eq!(short_date(crate::date::Date::new(2026, 12, 24)), "12/24 (czw)");
         assert_eq!(tr("Settings"), "Ustawienia");
         assert_eq!(language_code(), "pl");
         assert!(decimal_comma());

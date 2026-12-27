@@ -119,6 +119,8 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 mod tests {
     use super::*;
     use smooth_compose::Gfx;
+    use smooth_core::config::Clock;
+    use smooth_core::date::Date;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
@@ -166,6 +168,20 @@ mod tests {
         assert!(below < full, "no space beside the icon");
         st.cfg.bar.battery_percent = false;
         assert!(none < width(&st) && width(&st) <= below, "the icon stays, its number goes");
+    }
+
+    #[test]
+    fn the_clock_takes_the_same_space_all_day() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        for clock in [Clock::H24, Clock::H12] {
+            st.cfg.general.clock = clock;
+            let all = [0, 9 * 60 + 5, 12 * 60, 20 * 60, 23 * 60 + 59].map(|m| {
+                st.now = Date::new(2026, 12, 27).at(m);
+                bar::size(&st, &sh, ctx, Island::Status).0
+            });
+            assert_eq!(all, [all[0]; 5]);
+        }
     }
 
     #[test]

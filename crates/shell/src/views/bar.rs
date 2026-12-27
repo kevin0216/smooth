@@ -9,7 +9,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
-use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::i18n::{plural, short_date, span, tr};
 use smooth_core::mobile::Mobile;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Battery;
@@ -424,9 +424,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                let (time, date) = (st.clock(minutes(st.now)), short_date(day));
+                // No time is longer than midnight or noon, so the island does not twitch
+                let longest = [0, 12 * 60].map(|m| f.sh.measure(&st.clock(m), 13.0, 600, None).0);
+                let w = longest.into_iter().fold(f.sh.measure(&date, 11.0, 400, None).0, f32::max).ceil() + 1.0;
+                f.add(w, |ui, r| {
+                    ui.center(&time, r.offset(0.0, -6.5), 13.0, 600, c.text);
+                    ui.center(&date, r.offset(0.0, 6.5), 11.0, 400, c.dim);
+                });
             });
             f.gap(6.0);
             return;
