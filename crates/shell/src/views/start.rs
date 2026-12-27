@@ -1,10 +1,13 @@
 //! Start and search are one panel: typing turns the first into the second.
+use crate::search::{glyph, note, purpose, walked};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::AppsAs;
+use smooth_core::dictionary::Meaning;
 use smooth_core::folders::{shown, Folder};
 use smooth_core::groups::{Entry, Group};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{plural, tr};
+use smooth_core::tools::{tool, Tool};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -19,8 +22,11 @@ const EDGE: f32 = 5.0;
 /// the headings by themselves, to choose one: how many in a row, and how high
 const LETTERS: usize = 10;
 const LETTER: f32 = 44.0;
+/// results that are in view, and how high one is
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
+/// a tool at the end of the search field
+const TOOL: f32 = 35.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -91,9 +97,11 @@ fn searching(st: &State) -> bool {
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if searching(st) {
-        let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
+        // What a tool finds comes bit by bit
+        let rows = if tool(st.draft(Field::Search)).is_some() { ROWS } else { st.results.len().min(ROWS) };
+        let list = (rows as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
+        let list = st.results.iter().map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
@@ -108,7 +116,9 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    let now = tool(st.draft(Field::Search)).map(|t| t.0);
+    ui.field_with(TOOL * Tool::ALL.len() as f32, top, Field::Search, tr("Search apps, files and the web"), Some(now.map_or(g::SEARCH, glyph)), 15.0);
+    tools(ui, top.inset(8.0, 0.0), now);
     a.cut_top(12.0);
     if searching(st) {
         return results(ui, a);
@@ -148,6 +158,17 @@ pub fn draw(ui: &mut Ui) {
     for (gl, l, act) in buttons {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
+    }
+}
+/// what can be done with the words instead of looking through everything (another click takes it back)
+fn tools(ui: &mut Ui, mut r: Rect, now: Option<Tool>) {
+    let text = ui.st.draft(Field::Search);
+    let words = tool(text).map_or(text.trim(), |t| t.1);
+    for (t, b) in Tool::ALL.into_iter().zip(r.cut_right(TOOL * Tool::ALL.len() as f32).columns(Tool::ALL.len(), 0.0)) {
+        let (on, b, label) = (now == Some(t), b.center(32.0, 32.0), format!("{} ({})", purpose(t), t.key()));
+        ui.p.icon(glyph(t), b, 15.0, if on { ui.c.accent } else { ui.c.dim });
+        let s = ui.spot(b, &label, 16.0, Act::Search(if on { words.into() } else { t.with(words) }));
+        (s.role, s.tip) = (Role::Toggle(on), Some(label));
     }
 }
 fn recent(st: &State) -> usize {
@@ -258,6 +279,9 @@ fn grid(ui: &mut Ui, a: &mut Rect, entries: &[Entry]) {
 }
 
 pub fn body(ui: &mut Ui) {
+    if searching(ui.st) {
+        return rows_found(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
@@ -326,10 +350,27 @@ pub fn body(ui: &mut Ui) {
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let now = tool(st.draft(Field::Search));
     let mut foot = a.cut_bottom(20.0);
-    // The path of a file leads to its folder
-    let open = if st.results.get(st.selected).is_some_and(|h| matches!(h.act, Act::Reveal(_))) { tr("Show in folder") } else { tr("Open") };
-    for (key, what) in [("Enter", open), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+    let aside = match now {
+        Some((Tool::Dictionary, _)) if st.results.iter().any(|h| h.meaning.is_some()) => "Wiktionary, CC BY-SA 4.0".into(),
+        Some((Tool::Files, words)) if words.is_empty() || st.results.is_empty() => String::new(),
+        Some((Tool::Files, words)) if walked(st, words) => plural(st.results.len() as u64, "item", "items"),
+        Some((Tool::Files, _)) => tr("Still looking…").into(),
+        _ => String::new(),
+    };
+    let w = ui.p.measure(&aside, 11.5, 400) + 4.0;
+    ui.right(&aside, foot.cut_right(w), 11.5, 400, c.faint);
+    let open = match st.results.get(st.selected).map(|h| &h.act) {
+        // The path of a file leads to its folder
+        Some(Act::Reveal(_)) => tr("Show in folder"),
+        Some(Act::Copy(_)) => tr("Copy"),
+        _ => tr("Open"),
+    };
+    let mut keys = vec![("Enter", open), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))];
+    // Not all of them are of use to a tool
+    keys.retain(|k| now.is_none() || k.0 == "Esc" || !st.results.is_empty() && k.0 != "Ctrl + Enter");
+    for (key, what) in keys {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
         let k = foot.cut_left(w);
         ui.p.fill(k, 6.0, c.track);
@@ -339,41 +380,25 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
     a.cut_bottom(12.0);
-    let mut side = a.cut_right(a.w * 0.4);
-    a.cut_right(14.0);
+    let note = note(st);
     if st.results.is_empty() {
-        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
-        return;
+        let (gl, title, more) = note.unwrap_or((g::SEARCH, tr("Nothing found").into(), st.draft(Field::Search).into()));
+        return ui.empty(a, gl, &title, &more);
     }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
-        let r = a.cut_top(ROW);
-        let q = r.inset(0.0, 1.5);
-        if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
-        }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
-        s.role = Role::Radio(i == st.selected);
-        s.alt = match (&h.act, &h.icon) {
-            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
-            _ => Act::None,
-        };
-        let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
-        r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
-        r.cut_right(8.0);
-        if h.sub.is_empty() {
-            ui.text(&h.title, r, 13.5, 600, c.text);
-        } else {
-            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, 600, c.text);
-            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
-        }
+    let mut side = a.cut_right(a.w * 0.4);
+    a.cut_right(12.0);
+    let list = st.results.len() as f32 * ROW;
+    ui.out.body = Some((a, list));
+    if let Some((gl, title, more)) = note {
+        a.cut_top(list);
+        ui.empty(a, gl, &title, &more);
     }
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
+    if let Some(m) = &h.meaning {
+        return entry(ui, side, m, h);
+    }
     let file = matches!(h.icon, IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
     match &h.icon {
@@ -398,4 +423,74 @@ fn results(ui: &mut Ui, mut a: Rect) {
         r.cut_left(10.0);
         ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
     }
+}
+fn rows_found(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    let mut number = 0;
+    for (i, h) in st.results.iter().enumerate() {
+        // Meanings are counted anew for every part of speech
+        number = if i > 0 && st.results[i - 1].sub == h.sub { number + 1 } else { 1 };
+        let q = a.cut_top(ROW).inset(2.0, 1.5);
+        if i == st.selected {
+            ui.out.ring = Some((q, 13.0));
+        }
+        let s = ui.spot(q, &h.label(), 13.0, Act::Result(i));
+        s.role = Role::Radio(i == st.selected);
+        s.alt = match (&h.act, &h.icon) {
+            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
+            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
+            _ => Act::None,
+        };
+        if !ui.p.sees(q) {
+            continue;
+        }
+        let mut r = q.inset(8.0, 0.0);
+        let pic = r.cut_left(30.0);
+        r.cut_left(12.0);
+        let weight = match h.meaning {
+            Some(_) => {
+                ui.center(&number.to_string(), pic, 13.5, 600, c.dim);
+                400
+            }
+            None => {
+                ui.picture(&h.icon, pic.center(28.0, 28.0));
+                600
+            }
+        };
+        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
+        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+        r.cut_right(8.0);
+        if h.sub.is_empty() {
+            ui.text(&h.title, r, 13.5, weight, c.text);
+        } else {
+            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, weight, c.text);
+            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
+        }
+    }
+}
+/// a word from the dictionary with the whole of one meaning
+fn entry(ui: &mut Ui, mut a: Rect, m: &Meaning, h: &Hit) {
+    let c = ui.c;
+    let mut foot = a.cut_bottom(36.0);
+    for (gl, l, act) in &h.more {
+        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), *gl, l, act.clone()).tip = Some(l.to_string());
+        foot.cut_right(6.0);
+    }
+    // A form leads to its word
+    let (gl, l) = if m.form_of.is_empty() { (None, tr("Open in the browser")) } else { (Some(g::BOOK), m.form_of.as_str()) };
+    ui.button(foot, gl, l, Kind::Primary, Act::Result(ui.st.selected));
+    a.cut_bottom(12.0);
+    ui.text(&m.word, a.cut_top(26.0), 19.0, 600, c.text);
+    ui.text(&format!("{} · {}", m.kind, m.language), a.cut_top(20.0), 12.0, 400, c.dim);
+    a.cut_top(10.0);
+    ui.p.clip(a);
+    let used = ui.para(&m.text, a, 14.0, c.text);
+    a.cut_top(used + 10.0);
+    if !m.example.is_empty() && a.h > 16.0 {
+        let q = rect(a.x + 11.0, a.y, a.w - 11.0, a.h);
+        let used = ui.para(&m.example, q, 12.5, c.dim);
+        ui.p.fill(rect(a.x, a.y + 1.0, 3.0, used), 1.5, c.track);
+    }
+    ui.p.unclip();
 }

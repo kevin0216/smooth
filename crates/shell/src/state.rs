@@ -5,6 +5,7 @@ use smooth_core::bubble::About;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
+use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
@@ -216,6 +217,8 @@ pub enum Act {
     Field(Field),
     Submit(Field),
     Slide(Slide),
+    /// search for this instead
+    Search(String),
     Result(usize),
     Session(Session),
     Wifi(bool),
@@ -275,6 +278,44 @@ pub struct Hit {
     /// Further things to do: glyph, name, action.
     pub more: Vec<(char, &'static str, Act)>,
     pub score: i32,
+    /// what a word means, which may be more than fits into a row
+    pub meaning: Option<Meaning>,
+}
+impl Hit {
+    /// what it is
+    pub fn about(&self) -> &str {
+        if self.kind.is_empty() {
+            &self.sub
+        } else {
+            self.kind
+        }
+    }
+    /// for those who listen. A meaning often ends with a dot already
+    pub fn label(&self) -> String {
+        format!("{}. {}", self.title.trim_end_matches('.'), self.about())
+    }
+}
+
+/// A word that was looked up in the dictionary
+#[derive(Default)]
+pub struct Lookup {
+    pub word: String,
+    pub reply: Reply,
+}
+#[derive(Clone, Debug, Default)]
+pub enum Reply {
+    #[default]
+    Waiting,
+    /// nothing when there is no such word
+    Is(Vec<Meaning>),
+    Failed,
+}
+/// Files that were looked for on all drives
+#[derive(Default)]
+pub struct Walk {
+    pub words: String,
+    pub files: Vec<os::files::Hit>,
+    pub done: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -470,6 +511,8 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub lookup: Lookup,
+    pub walk: Walk,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -563,6 +606,8 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            lookup: Default::default(),
+            walk: Default::default(),
             clips: vec![],
             sort: Sort::All,
             selected: 0,

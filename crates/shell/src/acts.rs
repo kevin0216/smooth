@@ -253,6 +253,14 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::Search(text) => {
+                self.cancel_ime();
+                self.show_focus(None);
+                self.set_field(Some(Field::Search));
+                self.st.drafts.insert(Field::Search, TextBox::new(&text));
+                self.dirty |= topic::EDIT;
+                self.edited(Field::Search);
+            }
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);

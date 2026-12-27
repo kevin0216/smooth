@@ -18,6 +18,7 @@ use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
+use smooth_core::tools::{tool, Names, Tool};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
@@ -663,8 +664,16 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Files if self.panel() != Some(&What::Start) => {}
             Tick::Files => {
-                let q = self.st.draft(Field::Search).trim().to_string();
+                let text = self.st.draft(Field::Search).to_string();
+                match tool(&text) {
+                    Some((Tool::Calculator, _)) | Some((_, "")) => return,
+                    Some((Tool::Dictionary, word)) => return self.look_up(word),
+                    Some((Tool::Files, words)) => return self.walk(words),
+                    None => {}
+                }
+                let q = text.trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 && smooth_core::run::path(&q).is_none() {
                     jobs::files(&self.link, q, crate::search::found(&self.st.results));
                 }
@@ -1173,6 +1182,27 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
+            Msg::Walked(words, files, all) => {
+                let walk = &mut st.walk;
+                if walk.words == words {
+                    for f in files {
+                        // What Windows knows of is come upon again
+                        if walk.files.len() < jobs::FILES && !walk.files.iter().any(|x| x.path.eq_ignore_ascii_case(&f.path)) {
+                            walk.files.push(f);
+                        }
+                    }
+                    walk.done |= all;
+                    self.refresh_search();
+                    self.dirty |= topic::SEARCH;
+                }
+            }
+            Msg::Meanings(word, reply) => {
+                if st.lookup.word == word {
+                    st.lookup.reply = reply;
+                    self.refresh_search();
+                    self.dirty |= topic::SEARCH;
+                }
+            }
             Msg::Weather(w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
@@ -1476,6 +1506,23 @@ impl App {
         }
         self.st.results = crate::search::refresh(&self.st, &q, &self.st.results);
         self.st.selected = self.st.selected.min(self.st.results.len().saturating_sub(1));
+    }
+    /// Ask the dictionary, unless its answer is there already
+    fn look_up(&mut self, word: &str) {
+        let last = &self.st.lookup;
+        if last.word != word || matches!(last.reply, Reply::Failed) {
+            self.st.lookup = Lookup { word: word.into(), reply: Reply::Waiting };
+            jobs::look_up(&self.link, word.into());
+        }
+    }
+    /// Go through all drives; what was found before and is still right stays where it is
+    fn walk(&mut self, words: &str) {
+        if !crate::search::walked(&self.st, words) {
+            let (last, names) = (&mut self.st.walk, Names::new(words));
+            last.files.retain(|f| names.fits(&f.name));
+            (last.words, last.done) = (words.into(), false);
+            jobs::walk(&self.link, words.into());
+        }
     }
 
     /// Exchange pins that cannot be started for the apps they stand for.
@@ -1827,6 +1874,7 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        jobs::stop_looking();
         (self.st.drawer, self.st.unfolded) = (None, None);
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
@@ -1834,6 +1882,7 @@ impl App {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);
+                (self.st.lookup, self.st.walk) = Default::default();
                 self.set_field(Some(Field::Search));
                 self.st.folders = os::apps::start_folders();
                 self.look_at_user();
@@ -1895,6 +1944,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        jobs::stop_looking();
         if p.what == What::Switcher {
             self.clear_switch();
         }

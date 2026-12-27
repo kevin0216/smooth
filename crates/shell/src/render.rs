@@ -10,6 +10,7 @@ use smooth_core::bubble::About;
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, AppsAs, Config, Island, Order};
 use smooth_core::date::Date;
+use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::folders::Folder;
@@ -21,6 +22,7 @@ use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::tools::{tool, Tool};
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
@@ -139,6 +141,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.selected = selected;
             st.drafts.insert(Field::Search, TextBox::new(words));
             st.field = Some(Field::Search);
+            match tool(words) {
+                Some((Tool::Dictionary, word)) => st.lookup = looked_up(word),
+                Some((Tool::Files, words)) => st.walk = walked(words),
+                _ => {}
+            }
             st.results = crate::search::results(st, words);
             What::Start
         }
@@ -315,6 +322,38 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// a dictionary with a single word
+fn looked_up(word: &str) -> Lookup {
+    let all = [
+        ("Noun", "A place at the coast where ships lie sheltered from wind and waves, often behind a wall that was built into the sea.", "The harbour freezes over in January."),
+        ("Noun", "Any place where somebody is safe.", ""),
+        ("Verb", "To give shelter to somebody, or to hide them.", ""),
+        ("Verb", "To have a feeling for a long time without showing it.", "She harboured no doubts."),
+        ("Verb", "To drop anchor in a sheltered place.", ""),
+    ];
+    let one = |word: &str, kind: &str, text: &str, example: &str| Meaning {
+        word: word.into(),
+        kind: kind.into(),
+        language: "English".into(),
+        text: text.into(),
+        example: example.into(),
+        form_of: String::new(),
+    };
+    let mut all: Vec<_> = all.iter().map(|(kind, text, example)| one("harbour", kind, text, example)).collect();
+    match word {
+        "harbours" => all.insert(0, Meaning { form_of: "harbour".into(), ..one(word, "Noun", "plural of harbour", "") }),
+        "harbour" => {}
+        _ => all.clear(),
+    }
+    Lookup { word: word.into(), reply: if word == "…" { Reply::Waiting } else { Reply::Is(all) } }
+}
+fn walked(words: &str) -> Walk {
+    let folders = [r"D:\Office", r"D:\Office\2025", r"D:\Office\2025\Drafts", r"E:\Backup\Desk", r"C:\ProgramData\Notes\Samples"];
+    let names = ["Report.pdf", "Reports", "Annual report.docx", "Weather report.txt", "report-template.html"];
+    let file = |(dir, name): (&str, &str)| os::files::Hit { name: name.into(), path: format!(r"{dir}\{name}"), folder: !name.contains('.') };
+    Walk { words: words.into(), files: folders.into_iter().flat_map(|d| names.map(|n| file((d, n)))).collect(), done: false }
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.

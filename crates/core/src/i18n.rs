@@ -301,8 +301,19 @@ pub fn known(en: &str) -> bool {
 
 /// What to understand: English, the language in use, and those the user has a keyboard for.
 pub fn words() -> Vec<&'static Words> {
-    let (now, typed) = (LANGUAGE.load(Ordering::Relaxed), TYPED.load(Ordering::Relaxed));
-    LOCALES.iter().enumerate().filter(|(i, _)| *i == SOURCE || *i == now || typed >> i & 1 == 1).map(|(_, l)| l.words()).collect()
+    let now = LANGUAGE.load(Ordering::Relaxed);
+    LOCALES.iter().enumerate().filter(|(i, _)| *i == SOURCE || *i == now || is_typed(*i)).map(|(_, l)| l.words()).collect()
+}
+fn is_typed(i: usize) -> bool {
+    TYPED.load(Ordering::Relaxed) >> i & 1 == 1
+}
+/// the same languages by their codes, without regions, the one in use first
+pub fn read() -> Vec<&'static str> {
+    let typed = LOCALES.iter().enumerate().filter(|(i, _)| is_typed(*i)).map(|(_, l)| l.code);
+    let mut all: Vec<_> = [language_code()].into_iter().chain(typed).chain([LOCALES[SOURCE].code]).filter_map(|c| c.split('-').next()).collect();
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|c| seen.insert(*c));
+    all
 }
 /// `1 file`, `2 files`: the forms of the language are under `one|many` in its file, English is used without them.
 pub fn plural(n: u64, one: &str, many: &str) -> String {
@@ -363,12 +374,12 @@ fn duration_units(s: String) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashSet;
 
     // The language is one for the whole program, so the tests that change it take turns.
-    fn alone() -> std::sync::MutexGuard<'static, ()> {
+    pub fn alone() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }

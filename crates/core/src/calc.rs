@@ -1,19 +1,44 @@
-//! The calculator inside search: `2*(3+4)`, `sqrt(2)`, `15% of 80`.
+//! The calculator inside search: `2*(3+4)`, `sqrt(2)`, `15% of 80`, `80 - 15%`.
 
 /// `comma`: the user writes decimals with one, so `1,500` is one and a half. Everybody else means fifteen hundred.
 pub fn eval(src: &str, comma: bool) -> Option<f64> {
-    let s = src.trim().trim_end_matches('=');
-    let s = if comma { s.to_string() } else { ungroup(s) };
-    let s = s.replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*").replace(" z ", "*");
-    if !s.chars().any(|c| c.is_ascii_digit()) && !s.contains("pi") {
-        return None;
-    }
-    let whole: String = s.split_whitespace().collect();
+    let s = tidy(src, comma);
     // A bare number is not a calculation.
-    if whole.parse::<f64>().is_ok() || !spaced(&s) {
+    if number(&s).is_some() {
         return None;
     }
-    let mut p = P { c: whole.chars().collect(), i: 0, depth: 0 };
+    value(&s)
+}
+/// What it comes to while it is still being written: `12*` is 12 so far, and `2*(3+4` is 14
+pub fn so_far(src: &str, comma: bool) -> Option<f64> {
+    let s = tidy(src, comma);
+    let s = s.trim_end_matches(|c: char| c.is_whitespace() || "+-*/^(.".contains(c));
+    let open = s.matches('(').count().saturating_sub(s.matches(')').count());
+    number(s).or_else(|| value(&(s.to_string() + &")".repeat(open))))
+}
+
+/// The same signs for everybody, however they were typed. Input methods for Chinese and Japanese have wide ones
+fn tidy(src: &str, comma: bool) -> String {
+    let narrow = |c| match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+        '×' => '*',
+        '÷' => '/',
+        '−' => '-',
+        c => c,
+    };
+    let s: String = src.trim().chars().map(narrow).collect();
+    let s = s.trim_end_matches('=');
+    let s = if comma { s.to_string() } else { ungroup(s) };
+    s.replace(',', ".").replace(" of ", "*").replace(" z ", "*")
+}
+fn number(s: &str) -> Option<f64> {
+    s.split_whitespace().collect::<String>().parse().ok().filter(|v: &f64| v.is_finite() && spaced(s))
+}
+fn value(s: &str) -> Option<f64> {
+    if !s.chars().any(|c| c.is_ascii_digit()) && !s.contains("pi") || !spaced(s) {
+        return None;
+    }
+    let mut p = P { c: s.split_whitespace().flat_map(str::chars).collect(), i: 0, depth: 0 };
     let v = p.sum()?;
     (p.i == p.c.len() && v.is_finite()).then_some(v)
 }
@@ -59,6 +84,22 @@ pub fn show(v: f64) -> String {
     if s == "-0" { "0" } else { s }.to_string()
 }
 
+/// A shown number the way the user writes it, for reading (`1,234,567.5` or `1 234 567,5`) and for other programs
+pub fn written(s: &str, comma: bool) -> (String, String) {
+    let (whole, part) = s.split_once('.').unwrap_or((s, ""));
+    let (sign, digits) = whole.split_at(whole.len() - whole.trim_start_matches('-').len());
+    let (between, point) = if comma { ('\u{a0}', ',') } else { (',', '.') };
+    let mut out = String::from(sign);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(between);
+        }
+        out.push(c);
+    }
+    let part = if part.is_empty() { String::new() } else { format!("{point}{part}") };
+    (out + &part, format!("{whole}{part}"))
+}
+
 struct P {
     c: Vec<char>,
     i: usize,
@@ -82,14 +123,21 @@ impl P {
         let mut v = self.product()?;
         loop {
             if self.eat('+') {
-                v += self.product()?
+                v += self.share(v)?
             } else if self.eat('-') {
-                v -= self.product()?
+                v -= self.share(v)?
             } else {
                 self.depth -= 1;
                 return Some(v);
             }
         }
+    }
+    /// What is added to `v` or taken from it: `15%` alone is that much of it
+    fn share(&mut self, v: f64) -> Option<f64> {
+        let from = self.i;
+        let x = self.product()?;
+        let alone = self.c[from..self.i].strip_suffix(&['%']).is_some_and(|n| n.iter().all(|c| c.is_ascii_digit() || *c == '.'));
+        Some(if alone { v * x } else { x })
     }
     fn product(&mut self) -> Option<f64> {
         let mut v = self.unary()?;
@@ -198,6 +246,48 @@ mod tests {
         ok(" 2 * ( 3 + 4 ) ", "14");
         for bad in ["7 11", "2026 12", "10 000", "2 3*4", "4*2 3", "1.5 000+1", "1000 000+1"] {
             assert_eq!(eval(bad, false), None, "{bad}");
+        }
+    }
+    #[test]
+    fn a_share_of_what_is_before_it() {
+        for (s, v) in [("80+15%", 92.0), ("80 - 15%", 68.0), ("100+10%+10%", 121.0), ("15%*80", 12.0), ("80+15%*2", 80.3), ("10%+5", 5.1), ("2*(50-50%)", 50.0)] {
+            assert!((eval(s, false).unwrap() - v).abs() < 1e-9, "{s}");
+        }
+    }
+    #[test]
+    fn wide_signs_are_the_same() {
+        for s in ["２＋３", "（1＋4）", "20÷4", "５×１", "8 − 3", "２ ＋ ３＝"] {
+            assert_eq!(eval(s, false), Some(5.0), "{s}");
+        }
+        assert_eq!(eval("１，０００＋１", false), Some(1001.0));
+    }
+    #[test]
+    fn it_can_be_read_before_it_is_finished() {
+        for (s, v) in [
+            ("12", Some(12.0)),
+            ("12*", Some(12.0)),
+            ("2*(3+4", Some(14.0)),
+            ("2*(3+", Some(6.0)),
+            ("sqrt(16", Some(4.0)),
+            ("1 000 +", Some(1000.0)),
+            ("", None),
+            ("(", None),
+            ("harbour", None),
+            ("7 11", None),
+        ] {
+            assert_eq!(so_far(s, false), v, "{s}");
+        }
+    }
+    #[test]
+    fn numbers_as_the_user_writes_them() {
+        for (s, point, comma) in [
+            ("8", ("8", "8"), ("8", "8")),
+            ("-123", ("-123", "-123"), ("-123", "-123")),
+            ("-1234.5", ("-1,234.5", "-1234.5"), ("-1\u{a0}234,5", "-1234,5")),
+            ("8369810", ("8,369,810", "8369810"), ("8\u{a0}369\u{a0}810", "8369810")),
+            ("0.000125", ("0.000125", "0.000125"), ("0,000125", "0,000125")),
+        ] {
+            assert_eq!([written(s, false), written(s, true)], [point, comma].map(|(a, b)| (a.to_string(), b.to_string())), "{s}");
         }
     }
     #[test]

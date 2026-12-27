@@ -54,6 +54,7 @@ pub mod g {
     pub const FILE: char = '\u{E8A5}';
     pub const GLOBE: char = '\u{E774}';
     pub const CALC: char = '\u{E8EF}';
+    pub const BOOK: char = '\u{E82D}';
     pub const COPY: char = '\u{E8C8}';
     pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
@@ -316,6 +317,10 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
+        self.field_with(0.0, r, f, placeholder, glyph, size);
+    }
+    /// the same with some room for buttons at its end
+    pub fn field_with(&mut self, room: f32, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
         self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
@@ -326,6 +331,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let s = self.spot(r, placeholder, 14.0, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
+        a.cut_right(room);
         self.edit(a, f, placeholder, size);
     }
     /// The text of a field, its selection, inline IME composition and caret.

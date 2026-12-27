@@ -148,7 +148,10 @@ pub fn publish(a: &App) {
     // The keyboard stays in the field while the arrows move through a list: say what is chosen.
     let method = a.st.method.and_then(|id| a.st.input.methods.iter().find(|m| m.id == id)).map(|m| format!("{}, {}", m.name, m.language));
     let chosen = method.or_else(|| match a.panel() {
-        Some(What::Start) => a.st.results.get(a.st.selected).map(|h| format!("{}, {}", h.title, h.kind)),
+        Some(What::Start) => match a.st.results.get(a.st.selected) {
+            Some(h) => Some(h.label()),
+            None => crate::search::note(&a.st).map(|(_, title, more)| if more.is_empty() { title } else { format!("{title}. {more}") }),
+        },
         Some(What::Clips) => a.st.clips.get(a.st.selected).and_then(|id| a.st.stash.get(*id)).map(crate::views::clips::title),
         Some(What::Switcher) => a.st.switch.get(a.st.selected).and_then(|h| a.st.wins.iter().find(|w| w.hwnd == *h)).map(|w| w.title.clone()),
         _ => None,

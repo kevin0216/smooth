@@ -1,18 +1,20 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
 use crate::app::{App, Tick};
+use crate::jobs;
 use crate::overlay::{stays_while_arranging, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
-use crate::views::topic;
+use crate::views::{start, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::bubble::About;
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, toward};
+use smooth_core::tools::tool;
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, ime, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -103,6 +105,8 @@ impl App {
     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let pos = (sx, sy);
+        // Windows also says so when something else has moved under it
+        let still = self.last == pos;
         self.last = pos;
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
@@ -117,6 +121,9 @@ impl App {
             Grab::None => {
                 self.point(n, Some((x, y)));
                 self.point_clip();
+                if !still {
+                    self.point_result();
+                }
             }
             Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
                 if (x - px).hypot(y - py) > TAKE_DRAG {
@@ -638,6 +645,18 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+        self.point_result();
+    }
+    /// the same as `point_clip` for what a tool has found, as there is more to read next to it
+    fn point_result(&mut self) {
+        if self.panel() != Some(&What::Start) || self.shown.menu.is_some() || tool(self.st.draft(Field::Search)).is_none() {
+            return;
+        }
+        let Some((h, slot, Some(place @ Place::Body(_)))) = self.hover else { return };
+        let spot = self.screens.iter().find(|s| s.input == h).and_then(|s| s.spot(slot, place));
+        let Some(Act::Result(i)) = spot.map(|(s, _)| s.act.clone()).filter(|a| !matches!(a, Act::Result(i) if *i == self.st.selected)) else { return };
+        self.st.selected = i;
+        self.dirty |= topic::SEARCH;
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -668,7 +687,7 @@ impl App {
     fn composing(&self) -> bool {
         self.st.field.and_then(|f| self.st.drafts.get(&f)).is_some_and(TextBox::composing)
     }
-    fn cancel_ime(&mut self) {
+    pub fn cancel_ime(&mut self) {
         if let Some(f) = self.st.field {
             if let Some(t) = self.st.drafts.get_mut(&f) {
                 if t.preedit.take().is_some() {
@@ -788,8 +807,11 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
+                jobs::stop_looking();
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
-                self.later(Tick::Files, 120);
+                // A dictionary is asked for whole words
+                self.later(Tick::Files, if tool(self.st.draft(f)).is_some() { 400 } else { 120 });
+                self.reveal = true;
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
@@ -834,10 +856,16 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
-            VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len().min(crate::views::start::ROWS);
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if searching && self.focus.is_none() => {
+                let (n, at) = (self.st.results.len(), self.st.selected);
                 if n > 0 {
-                    self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    self.st.selected = match k {
+                        VK_UP => (at + n - 1) % n,
+                        VK_DOWN => (at + 1) % n,
+                        VK_PRIOR => at.saturating_sub(start::ROWS - 1),
+                        _ => (at + start::ROWS - 1).min(n - 1),
+                    };
+                    self.reveal = true;
                     self.dirty |= topic::SEARCH;
                 }
                 return;

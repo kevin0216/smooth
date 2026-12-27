@@ -93,7 +93,8 @@ fn attr(tag: &str, name: &str) -> Option<String> {
         return Some(plain(&v[..v.find(q)?]));
     }
 }
-fn plain(s: &str) -> String {
+/// without the names XML and HTML have for a few signs
+pub(crate) fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {

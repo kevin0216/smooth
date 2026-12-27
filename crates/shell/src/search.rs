@@ -1,8 +1,10 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::dictionary::{self, Meaning};
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
+use smooth_core::tools::{is_word, tool, Names, Tool};
 use smooth_core::{calc, quickadd, run, search};
 use smooth_platform as os;
 
@@ -35,7 +37,7 @@ const PAGES: &[(&str, &str, char)] = &[
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score, meaning: None }
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
@@ -144,6 +146,91 @@ fn place_typed(q: &str) -> Option<Hit> {
     Some(h)
 }
 
+fn web(st: &State, q: &str) -> Hit {
+    let e = st.cfg.search.engine;
+    hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40)
+}
+fn result(sum: &str, x: f64) -> Hit {
+    let (read, plain) = calc::written(&calc::show(x), os::util::decimal_comma());
+    hit(&read, sum, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(plain), 1000)
+}
+/// `word` is the one that was asked for
+fn meaning(word: &str, m: &Meaning) -> Hit {
+    let other = if m.word == word { String::new() } else { format!("{} · ", m.word) };
+    let mut h = hit(&m.text, &format!("{other}{} · {}", m.kind, m.language), IconRef::Glyph(g::BOOK), "", Act::Url(dictionary::page(&m.word)), 0);
+    h.more = vec![(g::COPY, tr("Copy"), Act::Copy(m.text.clone()))];
+    if !m.form_of.is_empty() {
+        h.more.push((g::GLOBE, tr("Open in the browser"), h.act));
+        h.act = Act::Search(Tool::Dictionary.with(&m.form_of));
+    }
+    h.meaning = Some(m.clone());
+    h
+}
+
+pub fn glyph(t: Tool) -> char {
+    match t {
+        Tool::Calculator => g::CALC,
+        Tool::Dictionary => g::BOOK,
+        Tool::Files => g::FILE,
+    }
+}
+/// what it is good for
+pub fn purpose(t: Tool) -> &'static str {
+    match t {
+        Tool::Calculator => tr("Calculator"),
+        Tool::Dictionary => tr("Look it up in the dictionary"),
+        Tool::Files => tr("Look for files on all drives"),
+    }
+}
+/// What one of the tools has found so far. `q` is all that was typed, which may be meant for the web after all
+fn with(st: &State, t: Tool, what: &str, q: &str) -> Vec<Hit> {
+    match t {
+        Tool::Calculator => {
+            let so_far = calc::so_far(what, os::util::decimal_comma()).map(|x| result(what, x));
+            let app = st.apps.iter().find(|a| a.id.starts_with("Microsoft.WindowsCalculator_")).map(|a| Hit { more: vec![], ..app_hit(st, &a.id, 0) });
+            let words = so_far.is_none() && !what.is_empty() && q.starts_with(char::is_alphabetic);
+            so_far.into_iter().chain(app).chain(words.then(|| web(st, q))).collect()
+        }
+        Tool::Dictionary if what.is_empty() || st.lookup.word != what => vec![],
+        Tool::Dictionary => match &st.lookup.reply {
+            Reply::Waiting => vec![],
+            Reply::Is(all) if !all.is_empty() => all.iter().map(|m| meaning(&all[0].word, m)).collect(),
+            _ => vec![web(st, q)],
+        },
+        Tool::Files if what.is_empty() => vec![],
+        // What was found for the words before these may still be right
+        Tool::Files => {
+            let names = Names::new(what);
+            st.walk.files.iter().filter(|f| names.fits(&f.name)).map(|f| file_hit("", f)).collect()
+        }
+    }
+}
+/// What a tool says as long as there is nothing else to see: a sign, a line and some words more
+pub fn note(st: &State) -> Option<(char, String, String)> {
+    let (t, what) = tool(st.draft(Field::Search))?;
+    let (title, more) = match t {
+        Tool::Calculator if st.results.iter().any(|h| matches!(h.act, Act::Copy(_))) => return None,
+        Tool::Calculator => (tr("Calculator").into(), "2*(3+4)   80 + 15%   sqrt(2)"),
+        Tool::Dictionary if what.is_empty() => (tr("Dictionary").into(), tr("Type a word to see what it means")),
+        Tool::Dictionary if st.lookup.word != what => (tr("Looking it up…").into(), what),
+        Tool::Dictionary => match &st.lookup.reply {
+            Reply::Waiting => (tr("Looking it up…").into(), what),
+            Reply::Is(all) if all.is_empty() => (tr("No entry for “{}”").replace("{}", what), ""),
+            Reply::Is(..) => return None,
+            Reply::Failed => (tr("The dictionary cannot be reached").into(), ""),
+        },
+        Tool::Files if what.is_empty() => (purpose(t).into(), tr("Type a part of the name, or a pattern such as *.pdf")),
+        Tool::Files if !st.results.is_empty() => return None,
+        Tool::Files if walked(st, what) => (tr("Nothing found").into(), what),
+        Tool::Files => (tr("Looking for files…").into(), what),
+    };
+    Some((glyph(t), title, more.into()))
+}
+/// have all drives been gone through for these words?
+pub fn walked(st: &State, words: &str) -> bool {
+    st.walk.done && st.walk.words == words
+}
+
 /// Apps, commands and pages of settings by their names. `rank` is told how much less than another one a name is worth
 fn named(st: &State, q: &str, rank: impl Fn(&str, i32) -> Option<i32>) -> Vec<Hit> {
     let mut v = vec![];
@@ -203,10 +290,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if q.is_empty() {
         return vec![];
     }
+    if let Some((t, what)) = tool(query) {
+        return with(st, t, what, q);
+    }
     let mut v = vec![];
-    if let Some(x) = calc::eval(q, smooth_platform::util::decimal_comma()) {
-        let s = calc::show(x);
-        v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
+    let comma = os::util::decimal_comma();
+    // A bracket that is still open belongs to nothing else
+    let so_far = || calc::so_far(q, comma).filter(|_| q.contains(['(', '（']));
+    if let Some(x) = calc::eval(q, comma).or_else(so_far) {
+        v.push(result(q, x));
     }
     let words: Vec<&str> = q.split_whitespace().collect();
     if let Some(s) = quickadd::timer(q) {
@@ -234,8 +326,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    if !found(&v) {
+        let files = st.cfg.search.files && words.len() <= 3 && q.chars().count() >= 2 && run::path(q).is_none();
+        for (t, fits, score) in [(Tool::Dictionary, is_word(q), 38), (Tool::Files, files, 37)] {
+            if fits {
+                v.push(hit(q, purpose(t), IconRef::Glyph(glyph(t)), t.name(), Act::Search(t.with(q)), score));
+            }
+        }
+    }
+    v.push(web(st, q));
     sort(&mut v);
     v
 }
@@ -245,7 +344,7 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !v.is_empty() && tool(query).is_none() {
         v.extend(previous.iter().filter(|h| late(h)).cloned());
         sort(&mut v);
     }
@@ -280,7 +379,8 @@ mod tests {
     #[test]
     fn a_wrong_letter_does_not_hide_an_app() {
         let st = state();
-        let titles = |q: &str| results(&st, q).into_iter().map(|h| h.title).collect::<Vec<_>>();
+        // Without what it could be searched for with instead
+        let titles = |q: &str| results(&st, q).into_iter().filter(|h| !matches!(h.act, Act::Search(_))).map(|h| h.title).collect::<Vec<_>>();
         for (typed, meant) in [("notpead", "Notepad"), ("calculater", "Calculator"), ("setam", "Steam"), ("blutooth", "Bluetooth and devices"), ("scrennshot", "Screenshot")] {
             assert_eq!(titles(typed)[0], meant, "{typed}");
         }
@@ -320,7 +420,7 @@ mod tests {
         for q in ["notepad", "find my keys", "explorer.exe not working", "nothing.exe", r"C:\nowhere\explorer.exe"] {
             assert_eq!(runs(q), None, "{q}");
         }
-        assert!(matches!(&results(&st, "find")[..], [web, find] if web.score == 40 && matches!(find.act, Act::Run(..))));
+        assert!(matches!(&results(&st, "find")[..], [web, find, ..] if web.score == 40 && matches!(find.act, Act::Run(..))));
         assert!(first("winver").more.iter().any(|m| matches!(&m.2, Act::Run(_, _, true))));
 
         let system = r"C:\Windows\System32";
@@ -330,6 +430,88 @@ mod tests {
         assert!(!results(&st, r"C:\nowhere").iter().any(|h| h.score > 60));
         // Files that arrive later do not take its place
         assert_eq!(refresh(&st, system, &results(&st, system)).iter().filter(|h| h.score == 1100).count(), 1);
+    }
+    fn searching(text: &str) -> State {
+        let mut st = state();
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new(text));
+        st
+    }
+    /// what can be seen: the titles, and what the tool has to say
+    fn seen(st: &mut State) -> (Vec<String>, Option<(String, String)>) {
+        st.results = results(st, st.draft(Field::Search));
+        (st.results.iter().map(|h| h.title.clone()).collect(), note(st).map(|(_, title, more)| (title, more)))
+    }
+    #[test]
+    fn the_calculator_answers_before_the_end() {
+        let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+        for (typed, sum) in [("= 1250*(12+3", "18750"), ("calc 7*", "7"), ("＝２＋２", "4"), ("1250*15", "18750"), ("1250*(12+3", "18750")] {
+            let h = results(&state(), typed).remove(0);
+            assert_eq!(digits(&h.title), sum, "{typed}");
+            assert!(matches!(h.act, Act::Copy(s) if s == sum), "{typed}");
+        }
+        let mut st = searching("= 2+2");
+        st.apps.push(smooth_platform::apps::App { id: "Microsoft.WindowsCalculator_x!App".into(), name: "Calculator".into(), ..Default::default() });
+        assert_eq!(seen(&mut st), (vec!["4".into(), "Calculator".into()], None));
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("="));
+        assert!(matches!(seen(&mut st), (v, Some(_)) if v == ["Calculator"]));
+        // It was the beginning of a question
+        assert_eq!(results(&st, "calc exe not found")[1].title, "calc exe not found");
+    }
+    #[test]
+    fn a_word_is_looked_up_only_when_it_is_asked_for() {
+        let offered = |q: &str| results(&state(), q).into_iter().filter_map(|h| if let Act::Search(s) = h.act { Some(s) } else { None }).collect::<Vec<_>>();
+        assert_eq!(offered("harbour"), ["define harbour", "? harbour"]);
+        assert_eq!(offered("2026 report"), ["? 2026 report"]);
+        for q in ["notepad", "2+2", "2*(3+", "rust-lang.org", "how tall is the eiffel tower", r"C:\nowhere"] {
+            assert_eq!(offered(q), [""; 0], "{q}");
+        }
+        let mut st = state();
+        st.cfg.search.files = false;
+        assert!(!results(&st, "harbour").iter().any(|h| matches!(&h.act, Act::Search(s) if s.starts_with('?'))));
+    }
+    #[test]
+    fn the_dictionary_says_what_it_knows() {
+        let mut st = searching("define harbour");
+        let waiting = (vec![], Some(("Looking it up…".to_string(), "harbour".to_string())));
+        assert_eq!(seen(&mut st), waiting);
+        st.lookup = Lookup { word: "harbour".into(), reply: Reply::Waiting };
+        assert_eq!(seen(&mut st), waiting);
+        let meaning = |word: &str, kind: &str, text: &str, form_of: &str| Meaning {
+            word: word.into(),
+            kind: kind.into(),
+            language: "English".into(),
+            text: text.into(),
+            example: String::new(),
+            form_of: form_of.into(),
+        };
+        st.lookup.reply = Reply::Is(vec![meaning("harbour", "Noun", "Spelling of harbor", "harbor"), meaning("harbor", "Verb", "To give shelter", "")]);
+        assert_eq!(seen(&mut st), (vec!["Spelling of harbor".into(), "To give shelter".into()], None));
+        assert_eq!([st.results[0].about(), st.results[1].about()], ["Noun · English", "harbor · Verb · English"]);
+        assert!(matches!(&st.results[0].act, Act::Search(s) if s == "define harbor"));
+        assert!(matches!(&st.results[1].act, Act::Url(u) if u == "https://en.wiktionary.org/wiki/harbor"));
+        for (reply, says) in [(Reply::Is(vec![]), "No entry for “harbour”"), (Reply::Failed, "The dictionary cannot be reached")] {
+            st.lookup.reply = reply;
+            assert_eq!(seen(&mut st), (vec!["define harbour".into()], Some((says.into(), String::new()))));
+        }
+        // An answer that comes too late is about another word
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("define harbours"));
+        assert!(st.results.len() == 1 && seen(&mut st).0.is_empty());
+    }
+    #[test]
+    fn files_stay_where_they_are_while_more_are_found() {
+        let file = |path: &str| smooth_platform::files::Hit { name: path.rsplit('\\').next().unwrap().into(), path: path.into(), folder: false };
+        let mut st = searching("? rep");
+        assert_eq!(seen(&mut st).1.unwrap().0, "Looking for files…");
+        st.walk = Walk { words: "rep".into(), files: vec![file(r"D:\a\Yearly report.pdf"), file(r"D:\rep.txt")], done: false };
+        assert_eq!(seen(&mut st), (vec!["Yearly report.pdf".into(), "rep.txt".into()], None));
+        st.walk.files.push(file(r"E:\rep"));
+        let more = refresh(&st, "? rep", &st.results);
+        assert_eq!(more.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Yearly report.pdf", "rep.txt", "rep"]);
+        // Those that are still right are there at once
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("? repo *.pdf"));
+        assert_eq!(seen(&mut st).0, ["Yearly report.pdf"]);
+        st.walk = Walk { words: "repo *.pdf".into(), files: vec![], done: true };
+        assert_eq!(seen(&mut st), (vec![], Some(("Nothing found".into(), "repo *.pdf".into()))));
     }
     #[test]
     fn files_with_other_letters_come_later() {

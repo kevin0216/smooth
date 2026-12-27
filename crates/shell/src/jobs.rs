@@ -1,7 +1,9 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::state::Reply;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
+use smooth_core::dictionary;
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
@@ -14,7 +16,7 @@ use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -57,6 +59,10 @@ pub enum Msg {
     /// what can be started by its name
     Programs(HashMap<String, String>),
     Files(String, Vec<os::files::Hit>),
+    /// some more files for these words, and whether this was all
+    Walked(String, Vec<os::files::Hit>, bool),
+    /// what the dictionary says about a word
+    Meanings(String, Reply),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -329,12 +335,12 @@ pub fn files(link: &Link, query: String, found: bool) {
         const MAX: usize = 8;
         // Something else may be typed in the meantime.
         let current = || QUERY.load(SeqCst) == turn;
-        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
+        let mut hits = os::files::search(&query, false, MAX).unwrap_or_default();
         if current() {
             link.send(Msg::Files(query.clone(), hits.clone()));
         }
         if hits.len() < MAX && current() {
-            let more = os::files::elsewhere(&query, MAX - hits.len());
+            let more = os::files::elsewhere(&query, false, MAX - hits.len());
             if !more.is_empty() && current() {
                 hits.extend(more);
                 link.send(Msg::Files(query.clone(), hits.clone()));
@@ -347,6 +353,51 @@ pub fn files(link: &Link, query: String, found: bool) {
                 link.send(Msg::Files(query, like));
             }
         }
+    });
+}
+
+/// Files on all drives: at first what Windows knows of, then by looking everywhere
+pub fn walk(link: &Link, words: String) {
+    // Ten or twenty seconds are usual, but there are disks with very many files
+    const TIME: Duration = Duration::from_secs(60);
+    let link = link.clone();
+    let turn = QUERY.fetch_add(1, SeqCst) + 1;
+    thread("walk", move || {
+        let (started, n) = (Instant::now(), AtomicUsize::new(0));
+        let current = || QUERY.load(SeqCst) == turn;
+        let on = || current() && n.load(SeqCst) < FILES && started.elapsed() < TIME;
+        let mut found = |v: Vec<os::files::Hit>| {
+            n.fetch_add(v.len(), SeqCst);
+            link.send(Msg::Walked(words.clone(), v, false));
+        };
+        found(os::files::search(&words, true, FILES / 4).unwrap_or_default());
+        if on() {
+            found(os::files::elsewhere(&words, true, FILES / 4));
+        }
+        if on() {
+            os::files::walk(&words, &on, &mut found);
+        }
+        if current() {
+            link.send(Msg::Walked(words, vec![], true));
+        }
+    });
+}
+/// as many are enough, more of the name helps better
+pub const FILES: usize = 200;
+/// Nobody waits for files any more
+pub fn stop_looking() {
+    QUERY.fetch_add(1, SeqCst);
+}
+
+pub fn look_up(link: &Link, word: String) {
+    let link = link.clone();
+    thread("dictionary", move || {
+        let ask = |url: &str| match os::web::get(url) {
+            Err(e) if os::web::missing(&e) => Ok(None),
+            r => r.map(Some),
+        };
+        let reply = dictionary::explain(&word, &smooth_core::i18n::read(), ask).map_or(Reply::Failed, Reply::Is);
+        link.send(Msg::Meanings(word, reply));
     });
 }
 

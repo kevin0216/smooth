@@ -343,6 +343,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
+            l.note(tr("Start with “=” for the calculator, “define” for the dictionary, or “?” to look for files on all drives."));
         }
         Page::Alerts => {
             l.section(tr("Notifications"));
