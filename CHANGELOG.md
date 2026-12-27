@@ -13,6 +13,10 @@ those who use Smooth: what they will notice, in plain words.
   To leave these keys to Windows, turn them off under Settings → Shortcuts.
 - Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
   whether it is roaming.
+- Quick settings have a button beside the volume that changes where the sound goes. It shows the headphones or speakers in use, and a click
+  lists the others.
+- Start has folders beside its power button, such as Documents, Downloads or Pictures. At first they are the ones you chose for the Start of
+  Windows. There is a switch for each under Settings → Start and search.
 - The percentage beside the battery can be hidden. Turn off "Show battery percentage" under Settings → Bar.
 
 ### Better
