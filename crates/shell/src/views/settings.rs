@@ -317,6 +317,8 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Beside the power button"));
             let shown = super::start::folders(st);
+            let own = cfg.search.folders.is_none().then(|| shown.clone());
+            l.switch(tr("Same as in Windows"), tr("The folders chosen in Windows settings"), own.is_some(), Act::Set(Rc::new(move |c| c.search.folders.clone_from(&own))));
             for f in Folder::ALL {
                 let next: Vec<_> = Folder::ALL.into_iter().filter(|x| shown.contains(x) != (*x == f)).collect();
                 l.switch(super::start::folder(f).1, "", shown.contains(&f), Act::Set(Rc::new(move |c| c.search.folders = Some(next.clone()))));
