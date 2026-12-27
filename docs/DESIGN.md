@@ -172,6 +172,29 @@ they are kept apart and have the headings of `ko-KR`. What stands under a headin
 
 All of this is worked out when the apps, their folders, the order or the region change, and not each time Start opens.
 
+## Search
+
+Everything Smooth knows already is looked through at every key, which takes a few milliseconds (`shell/search.rs`). Files arrive a little later from
+the index of Windows; nothing is indexed here.
+
+Only if nothing is called what was typed does `core/search.rs` count what may have gone wrong: letters that are wrong, missing, needless or have changed
+places. One error is forgiven from five letters on, and two from eight. In a word of four another letter makes another word, so only two letters
+that have changed places are forgiven there. Apps found this way come before the web, and after files that are called so.
+
+The index knows nothing of typing errors, but it knows patterns. So it is asked for all that one error can make of a word, such as `*ch*gelog*`, and
+the answers are then judged like any other name. Among so many files there is always one that is similar to a short word, so those come after the web.
+
+Windows shows the names of its own apps in the language of the user, even to a program that speaks English. But the files of the shortcuts are in
+English everywhere (`System.AppUserModel.BestShortcut`), and so are the packages of the Store. Some of these have names from long ago, such as
+`ZuneMusic` for the Media Player, so there is a short list of them.
+
+What can be started by its name is found as in the Run box: in the folders of `PATH`, and where programs have registered themselves (`App Paths`).
+They are read each time Start opens, on another thread, so that no key has to wait for a disk. `notepad.exe` is always a command, and so is `ping -t`.
+`winver` is one if no app has that name. But `find`, like many programs for a console, is an ordinary word, so it comes after the web.
+
+A path has to be there at once, or a quick Enter would send it to the web. But only the disks in this computer are looked at: a server that does not
+answer would keep the whole bar waiting. A path that leads there is offered without a look.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
@@ -295,6 +318,9 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+The picture beside your name in Start is the one of your Windows account. Windows keeps it in several sizes, and in the registry where they are
+(`AccountPicture\Users`). It is looked up each time Start opens, because nobody says when it has changed.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -348,8 +374,8 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `smooth --try` starts beside the taskbar and takes no keys.
-- `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+- `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

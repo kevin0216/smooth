@@ -24,6 +24,8 @@ those who use Smooth: what they will notice, in plain words.
 - Start can keep the apps in the folders they have in the Start menu of Windows, such as Windows Tools. A click opens a folder in place.
   Turn it on with the button beside "All apps" or under Settings → Start and search.
 - The percentage beside the battery can be hidden, or go below the icon. There is a switch for each under Settings → Bar.
+- Search runs commands and opens paths, like the Run box of Windows. Try `explorer.exe`, `notepad.exe`, `C:\Users`, `%temp%` or `shell:startup`.
+  A folder opens in Explorer, and a file is shown in its folder.
 
 ### Better
 
@@ -36,6 +38,9 @@ those who use Smooth: what they will notice, in plain words.
 - The apps are sorted the way Windows sorts names: from A to Z, then kana, then Chinese characters. The order of those and their headings
   depend on the region set in Windows. You can also have them by strokes, Pinyin, Zhuyin or in the Japanese order, with "Order of Chinese
   characters" under Settings → Start and search.
+- Search forgives typing errors: "notpead" finds Notepad, and files are found despite a wrong or missing letter too.
+- If Windows is not in English, search finds its apps by their English names as well: "explorer" finds エクスプローラー.
+- Start shows the picture of your Windows account beside your name. It shows a letter only if you have no picture.
 
 ### Fixed
 
