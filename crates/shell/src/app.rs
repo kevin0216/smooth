@@ -665,7 +665,7 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if self.st.cfg.search.files && q.chars().count() >= 2 && smooth_core::run::path(&q).is_none() {
                     jobs::files(&self.link, q, crate::search::found(&self.st.results));
                 }
             }
@@ -1160,9 +1160,14 @@ impl App {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            Msg::Programs(v) => {
+                st.programs = v;
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
+            }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
-                    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
+                    st.results.retain(|h| !crate::search::late(h));
                     st.results.extend(v.iter().map(|f| crate::search::file_hit(&q, f)));
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
@@ -1824,6 +1829,7 @@ impl App {
                 self.st.folders = os::apps::start_folders();
                 self.look_at_user();
                 self.refresh_apps();
+                jobs::programs(&self.link);
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }

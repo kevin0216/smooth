@@ -123,6 +123,7 @@ fn typed_text() {
         let _ = (search::score(t, "Visual Studio Code"), search::score("code", t), search::shortcut(t), search::as_url(t), search::encode(t));
         let _ = (search::typos(t, "Visual Studio Code"), search::typos("vusual", t), search::patterns(t), search::inner_names(t));
     });
+    feed(&[r#""C:\Program Files\a.exe" /x"#, "notepad.exe C:\\ż.txt", "%temp%/x", "~/Łódź", "shell:startup"], |t| drop((run::command(t).map(|c| (c.named(), c.plausible())), run::path(t))));
     let text = toml_of(&config::Config::default());
     feed(&[&text], |t| {
         let c = config::Config::parse(t);

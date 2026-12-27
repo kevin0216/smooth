@@ -5,6 +5,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
@@ -33,6 +34,13 @@ pub fn take(p: PWSTR) -> String {
         CoTaskMemFree(Some(p.0 as _));
         s
     }
+}
+
+/// fill in `%windir%` and the like
+pub fn expand(s: &str) -> String {
+    let mut b = vec![0u16; 32_768];
+    unsafe { ExpandEnvironmentStringsW(&HSTRING::from(s), Some(&mut b)) };
+    text(&b)
 }
 
 /// `%LOCALAPPDATA%\Smooth`, or `SMOOTH_HOME` for tests and portable use.
@@ -265,6 +273,13 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
         r.0 as isize > 32
     }
+}
+/// start a program that was typed as in the Run box, which means in the personal folder
+pub fn run_typed(program: &str, args: &str, admin: bool) -> bool {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    // Not everything that can be started calls it "open"
+    let how = if admin { w!("runas") } else { PCWSTR::null() };
+    unsafe { ShellExecuteW(None, how, &HSTRING::from(program), &HSTRING::from(expand(args)), &HSTRING::from(home), SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {

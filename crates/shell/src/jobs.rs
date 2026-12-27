@@ -12,6 +12,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -53,6 +54,8 @@ pub enum Msg {
     Autostart(bool, Option<String>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    /// what can be started by its name
+    Programs(HashMap<String, String>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
@@ -307,6 +310,10 @@ pub fn describe(link: &Link, exe: String) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+pub fn programs(link: &Link) {
+    let link = link.clone();
+    thread("programs", move || link.send(Msg::Programs(os::run::programs())));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

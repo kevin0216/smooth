@@ -3,7 +3,8 @@ use crate::state::*;
 use crate::ui::g;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::{calc, quickadd, run, search};
+use smooth_platform as os;
 
 /// Pages of Windows settings people look for, with words they might type.
 const PAGES: &[(&str, &str, char)] = &[
@@ -99,6 +100,50 @@ pub fn file_hit(query: &str, f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
+/// Files arrive when everything else is there already, unless their path was typed
+pub fn late(h: &Hit) -> bool {
+    matches!(h.icon, IconRef::File(_)) && h.score <= 60
+}
+
+/// A program and what it is given, as in the Run box of Windows. `known`: there is something else that is called so
+fn command(st: &State, q: &str, known: bool) -> Option<Hit> {
+    let c = run::command(q)?;
+    let program = match run::path(&c.program) {
+        Some(p) if c.named() => os::run::at(&p)?.path,
+        Some(_) => return None,
+        None => c.files().iter().find_map(|name| st.programs.get(name))?.clone(),
+    };
+    let near = os::run::near(&program);
+    let score = match c.plausible() {
+        true if c.named() || !c.args.is_empty() => 1100,
+        true if known => return None,
+        true if near && !os::run::console(&program) => 900,
+        false if !c.named() => return None,
+        // The web is more likely: many programs for a console are called by ordinary words, and others are talked about
+        _ => 39,
+    };
+    let title = format!("{} {}", c.program.rsplit(['\\', '/']).next().unwrap_or_default(), c.args);
+    let icon = if near { IconRef::App(program.clone()) } else { IconRef::Glyph(g::WINDOW) };
+    let act = |admin| Act::Run(program.clone(), c.args.clone(), admin);
+    let mut h = hit(title.trim(), &program, icon, tr("Command"), act(false), score);
+    h.more = vec![(g::SHIELD, tr("Run as administrator"), act(true)), (g::FOLDER, tr("Open file location"), Act::Reveal(program.clone()))];
+    Some(h)
+}
+/// A path leads to Explorer, whatever there is
+fn place_typed(q: &str) -> Option<Hit> {
+    let f = os::run::at(&run::path(q)?)?;
+    let mut h = file_hit("", &f);
+    h.score = 1100;
+    if !os::run::near(&f.path) {
+        h.icon = IconRef::Glyph(g::FOLDER);
+    }
+    if !f.folder {
+        h.act = Act::Reveal(f.path.clone());
+        h.more[0] = (g::WINDOW, tr("Open"), Act::Url(f.path));
+    }
+    Some(h)
+}
+
 /// Apps, commands and pages of settings by their names. `rank` is told how much less than another one a name is worth
 fn named(st: &State, q: &str, rank: impl Fn(&str, i32) -> Option<i32>) -> Vec<Hit> {
     let mut v = vec![];
@@ -172,6 +217,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let typed = |name: &str, less: i32| search::score(q, name).map(|s| s - less);
     let mut known = named(st, q, typed);
+    v.extend(command(st, q, found(&known)).or_else(|| place_typed(q)));
     if !found(&v) && !found(&known) {
         // Perhaps a letter is wrong. This is worth more than the web, but less than files that are called so
         known = named(st, q, |name, less| typed(name, less).or_else(|| search::typos(q, name).map(|n| (58 - 4 * n - less / 15).max(41))));
@@ -200,7 +246,7 @@ pub fn sort(v: &mut [Hit]) {
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if !v.is_empty() {
-        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
+        v.extend(previous.iter().filter(|h| late(h)).cloned());
         sort(&mut v);
     }
     v
@@ -213,6 +259,7 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
+        st.programs = ["explorer.exe", "notepad.exe", "winver.exe", "find.exe", "ping.exe", "services.msc"].iter().map(|n| (n.to_string(), format!(r"C:\Windows\System32\{n}"))).collect();
         st
     }
     #[test]
@@ -253,6 +300,36 @@ mod tests {
             assert_eq!((h.title.as_str(), h.sub.as_str()), (meant, as_well), "{typed}");
         }
         assert!(!matches!(results(&st, "edit")[0].act, Act::Launch(_)));
+    }
+    #[test]
+    fn commands_are_run_and_paths_opened() {
+        let st = state();
+        let first = |q: &str| results(&st, q).remove(0);
+        let runs = |q: &str| if let Act::Run(program, args, false) = first(q).act { Some((program.rsplit_once('\\').unwrap().1.to_string(), args)) } else { None };
+        for (typed, program, args) in [
+            ("explorer.exe", "explorer.exe", ""),
+            ("Notepad.exe C:\\a.txt", "notepad.exe", "C:\\a.txt"),
+            ("winver", "winver.exe", ""),
+            ("services.msc", "services.msc", ""),
+            ("ping -t example.com", "ping.exe", "-t example.com"),
+            (r"c:/windows/explorer.exe /e", "explorer.exe", "/e"),
+        ] {
+            assert_eq!(runs(typed), Some((program.to_string(), args.to_string())), "{typed}");
+        }
+        // Apps go first, and so do questions for the web
+        for q in ["notepad", "find my keys", "explorer.exe not working", "nothing.exe", r"C:\nowhere\explorer.exe"] {
+            assert_eq!(runs(q), None, "{q}");
+        }
+        assert!(matches!(&results(&st, "find")[..], [web, find] if web.score == 40 && matches!(find.act, Act::Run(..))));
+        assert!(first("winver").more.iter().any(|m| matches!(&m.2, Act::Run(_, _, true))));
+
+        let system = r"C:\Windows\System32";
+        assert!(matches!(first(system).act, Act::Url(p) if p == system));
+        assert!(matches!(first("%windir%/win.ini").act, Act::Reveal(p) if p.to_lowercase() == r"c:\windows\win.ini"));
+        assert!(matches!(first(r"\\server\share").act, Act::Url(p) if p == r"\\server\share"));
+        assert!(!results(&st, r"C:\nowhere").iter().any(|h| h.score > 60));
+        // Files that arrive later do not take its place
+        assert_eq!(refresh(&st, system, &results(&st, system)).iter().filter(|h| h.score == 1100).count(), 1);
     }
     #[test]
     fn files_with_other_letters_come_later() {

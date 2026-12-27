@@ -396,6 +396,13 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Run(program, args, admin) => {
+                self.expect();
+                self.close(false);
+                util::thread("run", move || {
+                    util::run_typed(&program, &args, admin);
+                });
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);

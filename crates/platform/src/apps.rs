@@ -1,6 +1,6 @@
 //! Installed apps, their icons, and what is pinned to the Windows taskbar.
 use crate::image::{self, Pixels};
-use crate::util::{file_stem, reg_bytes, reg_keys, reg_text, reg_u32, take, text};
+use crate::util::{expand, file_stem, reg_bytes, reg_keys, reg_text, reg_u32, take, text};
 use crate::Post;
 use smooth_core::folders::{self, Folder};
 use smooth_core::removal::{self, Entries, Entry, Remove};
@@ -14,7 +14,6 @@ use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_NAME};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
 use windows::Win32::System::Variant::{VT_UI1, VT_VECTOR};
@@ -259,9 +258,7 @@ fn item(id: &str) -> Result<IShellItem> {
 fn behind(id: &str) -> (String, String) {
     let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
     // Windows fills in `%windir%` and the like for a shortcut, but not for a program.
-    let mut args = vec![0u16; 32_768];
-    unsafe { ExpandEnvironmentStringsW(&HSTRING::from(prop(&i, &PKEY_Link_Arguments)), Some(&mut args)) };
-    (prop(&i, &PKEY_Link_TargetParsingPath), crate::util::text(&args))
+    (prop(&i, &PKEY_Link_TargetParsingPath), expand(&prop(&i, &PKEY_Link_Arguments)))
 }
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.

@@ -126,6 +126,18 @@ fn main() {
                     println!("{q}: something like it {} times in {:?}", files::similar(q, 8).len(), t.elapsed());
                 }
             }
+            "run" => {
+                let all = run::programs();
+                println!("{} programs in {:?}", all.len(), t.elapsed());
+                for name in ["explorer.exe", "notepad.exe", "ipconfig.exe", "services.msc"] {
+                    println!("{name}: {:?}, in a console: {:?}", all.get(name), all.get(name).map(|p| run::console(p)));
+                }
+                for path in ["c:/windows", "%windir%/win.ini", "shell:startup", "shell:AppsFolder", "C:/nowhere", "%nothing%"] {
+                    let t = Instant::now();
+                    let found = smooth_core::run::path(path).and_then(|p| run::at(&p));
+                    println!("{path}: {} in {:?}", found.map_or("nothing", |f| if f.folder { "a folder" } else { "a file" }), t.elapsed());
+                }
+            }
             // Press the keys for the brightness meanwhile
             "bubble" => {
                 bubble::SPEAKS.store(true, Relaxed);

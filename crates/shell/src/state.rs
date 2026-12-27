@@ -242,6 +242,8 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    /// start a program, with these arguments, as administrator or not
+    Run(String, String, bool),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -391,6 +393,8 @@ pub struct State {
     pub user_picture: Option<String>,
 
     pub apps: Vec<os::apps::App>,
+    /// what can be started by its name, such as `notepad.exe`, and where it is
+    pub programs: HashMap<String, String>,
     pub wins: Vec<os::wins::Win>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
@@ -494,6 +498,7 @@ impl State {
             user: String::new(),
             user_picture: None,
             apps: vec![],
+            programs: Default::default(),
             wins: vec![],
             owner: Default::default(),
             names: Default::default(),
