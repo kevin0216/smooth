@@ -77,6 +77,11 @@ pub fn works() -> bool {
     shared().is_some() && !BROKEN.load(Relaxed)
 }
 
+/// Give the cards another chance, after something that may have stood in their way has changed
+pub fn again() {
+    BROKEN.store(false, Relaxed);
+}
+
 /// piece of a movement: when it begins, and the cubic from there
 type Piece = (f32, [f32; 4]);
 const STEP: f32 = 0.016;
