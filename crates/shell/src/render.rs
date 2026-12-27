@@ -304,6 +304,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
+                    // Nothing to tell, with and without the greeting.
+                    "idle" | "dot" => {
+                        st.events.clear();
+                        st.own.clear();
+                        st.cfg.bar.greeting = mode == "idle";
+                    }
                     "volume" => st.bubble = Some((About::Volume, soon)),
                     "brightness" => st.bubble = Some((About::Brightness, soon)),
                     "airplane" => (st.bubble, st.net.airplane) = (Some((About::Airplane, soon)), Some(true)),
