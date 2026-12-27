@@ -282,6 +282,8 @@ pub struct App {
     quit: bool,
 }
 
+/// the colour of the desktop picture
+const ACCENT: &str = "accent.txt";
 pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
@@ -319,6 +321,8 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        // Windows takes a while to say what the picture is, seconds after signing in. Until then it is the colour of last time
+        st.accent = store::read(&file(ACCENT)).and_then(|t| Color::parse(t.trim())).unwrap_or(st.accent);
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         let to = Services {
@@ -1429,8 +1433,12 @@ impl App {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
-                let glass = !self.walls.is_empty();
-                if accent != st.accent || glass {
+                let (hex, glass) = (accent.hex(), !self.walls.is_empty());
+                let new = hex != st.accent.hex();
+                if new {
+                    self.to.disk.give(move || drop(store::write_atomic(&file(ACCENT), hex.as_bytes())));
+                }
+                if new || glass {
                     st.accent = accent;
                     self.look();
                     self.restyle();
