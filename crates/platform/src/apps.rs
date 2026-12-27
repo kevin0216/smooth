@@ -6,7 +6,10 @@ use smooth_core::folders::{self, Folder};
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::search::inner_names;
 use smooth_core::tasks::Shortcut;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
@@ -453,8 +456,12 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
 }
 
+/// where shortcuts lead, for as long as they stay the same
+type Leads = HashMap<PathBuf, (SystemTime, Option<String>)>;
+
 /// Recently used documents, newest first: name and full path.
 pub fn recent(max: usize) -> Vec<(String, String)> {
+    static KNOWN: LazyLock<Mutex<Leads>> = LazyLock::new(Default::default);
     let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
     let dir = PathBuf::from(dir).join(r"Microsoft\Windows\Recent");
     let mut v: Vec<_> = std::fs::read_dir(dir)
@@ -465,12 +472,15 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
         .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
         .collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let mut out: Vec<(String, String)> = vec![];
-    for (_, p) in v.into_iter().take(max * 4) {
-        if let Some(t) = link_target(&p.to_string_lossy()) {
+    let (mut out, mut leads): (Vec<(String, String)>, _) = (vec![], Leads::new());
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    for (at, p) in v.into_iter().take(max * 4) {
+        let to = known.remove(&p).filter(|k| k.0 == at).map_or_else(|| lead(&p), |k| k.1);
+        leads.insert(p, (at, to.clone()));
+        if let Some(t) = to {
             let path = Path::new(&t);
             // Do not wake a sleeping network share just to list it.
-            if !t.starts_with("\\\\") && path.is_file() && !out.iter().any(|o| o.1 == t) {
+            if !crate::run::remote(&t) && path.is_file() && !out.iter().any(|o| o.1 == t) {
                 out.push((path.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
             }
         }
@@ -478,12 +488,17 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
             break;
         }
     }
+    *known = leads;
     out
 }
-fn link_target(lnk: &str) -> Option<String> {
+/// Where a shortcut leads, as it says itself. The shell takes much longer to tell, since it looks at the file as well.
+fn lead(lnk: &Path) -> Option<String> {
     unsafe {
-        let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
-        Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(lnk.as_os_str()), STGM_READ).ok()?;
+        let mut to = [0u16; 1024];
+        l.GetPath(&mut to, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).ok()?;
+        Some(expand(&text(&to))).filter(|t| !t.is_empty())
     }
 }
 
@@ -626,6 +641,20 @@ mod tests {
     fn programs_with_and_without_an_icon() {
         assert!(has_icon(&format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap())));
         assert!(!has_icon(&std::env::current_exe().unwrap().to_string_lossy()), "tests are built without one");
+    }
+    #[test]
+    fn a_shortcut_says_where_it_leads() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::util::thread("links", move || {
+            let at = std::env::temp_dir().join(format!("smooth-lead-{}.lnk", std::process::id()));
+            let to = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+            write_link(&at, &to, "", "").unwrap();
+            let found = lead(&at);
+            let _ = std::fs::remove_file(at);
+            tx.send((found, to)).unwrap();
+        });
+        let (found, to) = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert!(found.is_some_and(|f| f.eq_ignore_ascii_case(&to)));
     }
     #[test]
     fn a_download_of_steam_is_no_news_until_there_is_another_game() {
