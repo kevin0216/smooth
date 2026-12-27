@@ -299,6 +299,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+            l.toggle(tr("Peek at windows"), tr("Rest on a preview or keep Alt+Tab open to see only that window"), cfg.bar.peek, |c| c.bar.peek ^= true);
             l.toggle(tr("Show badges on apps"), "", cfg.bar.badges, |c| c.bar.badges ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();

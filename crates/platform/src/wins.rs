@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
@@ -221,6 +222,23 @@ pub fn activate(h: isize) {
 pub fn front(h: isize) {
     // Bring its open dialog, if there is one.
     crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+}
+
+/// Show this window in full, wherever it is, and none of the others, as Windows does for a preview on its taskbar, or end that. `above`
+/// is a window of ours that stays in front of it
+///
+/// It outlives the program that has asked for it
+pub fn peek(at: Option<(isize, isize)>) {
+    type LivePreview = unsafe extern "system" fn(BOOL, HWND, HWND, u32, *const RECT) -> HRESULT;
+    /// how the taskbar asks for it
+    const TASKBAR: u32 = 3;
+    let (window, above) = at.unwrap_or_default();
+    unsafe {
+        // Not in the documentation. Without it there is nothing to see
+        let Some(f) = GetModuleHandleW(w!("dwmapi.dll")).ok().and_then(|m| GetProcAddress(m, PCSTR(113 as _))) else { return };
+        let f = std::mem::transmute::<unsafe extern "system" fn() -> isize, LivePreview>(f);
+        let _ = f(at.is_some().into(), hwnd(window), hwnd(above), TASKBAR, std::ptr::null());
+    }
 }
 
 /// Let whoever wants to come to the front, as far as this is ours to give.

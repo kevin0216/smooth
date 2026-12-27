@@ -213,6 +213,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// resting on a preview shows its window in full, and none of the others
+    pub peek: bool,
     /// The numbers programs put on their icons, such as unread messages.
     pub badges: bool,
     pub disk: DiskShows,
@@ -381,6 +383,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            peek: true,
             badges: true,
             disk: DiskShows::Free,
             battery_percent: true,

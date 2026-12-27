@@ -355,6 +355,51 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
+    /// Whose preview is pointed at, or chosen in the switcher
+    fn previewed(&self) -> Option<isize> {
+        if !self.st.cfg.bar.peek || self.game || self.shown.menu.is_some() {
+            return None;
+        }
+        match self.panel()? {
+            What::Switcher => self.st.switch.get(self.st.selected).copied(),
+            What::Windows(_) => {
+                let (win, slot, place) = self.hover?;
+                match self.screens[self.index(win)?].spot(slot, place?)?.0.act {
+                    Act::Window(h) | Act::CloseWindow(h) => Some(h),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    /// See whether another preview is being looked at, and show its window in full if that lasts
+    pub fn look_at_previews(&mut self) {
+        let at = self.previewed();
+        if at == self.looked_at {
+            return;
+        }
+        self.looked_at = at;
+        let held = self.panel() == Some(&What::Switcher) && self.switch_cursor.is_some();
+        let ms = match (self.peeking, at) {
+            (Some(_), _) if self.shown.panel.is_none() => 0,
+            // From one to the next almost at once, but not to those in between
+            (Some(_), _) => 120,
+            (None, Some(_)) if held => 900,
+            (None, Some(_)) => 500,
+            (None, None) => return self.cancel(Tick::Peek),
+        };
+        self.later(Tick::Peek, ms);
+    }
+    pub fn peek(&mut self) {
+        if self.peeking == self.looked_at {
+            return;
+        }
+        self.peeking = self.looked_at;
+        if !self.run.hands_off {
+            let above = self.shown.panel.as_ref().and_then(|p| self.screen(p.monitor)).map_or(0, |s| s.show);
+            wins::peek(self.peeking.map(|h| (h, above)));
+        }
+    }
 
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };

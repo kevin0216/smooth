@@ -52,6 +52,8 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    /// a preview has been looked at for long enough
+    Peek,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -226,6 +228,9 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    /// window whose preview is being looked at, and the one that is shown in full because of that
+    pub looked_at: Option<isize>,
+    pub peeking: Option<isize>,
     /// an input method is marked, but Win is still held
     pub choosing: bool,
     // What was copied; see `clips`.
@@ -337,6 +342,8 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
+            looked_at: None,
+            peeking: None,
             choosing: false,
             pasting: None,
             flight: None,
@@ -454,6 +461,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.look_at_previews();
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -651,6 +659,7 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Peek => self.peek(),
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
@@ -2456,6 +2465,9 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
+        if self.peeking.is_some() {
+            wins::peek(None);
+        }
         self.screens.clear();
         bubble::restore();
         if !self.run.trial {
