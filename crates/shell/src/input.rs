@@ -1154,6 +1154,7 @@ impl App {
                 let before = self.before;
                 self.close(false);
                 self.before = before;
+                self.catch_up(monitor);
                 if let Some(bar) = self.screen(monitor).and_then(|s| s.surface(Slot::Bar(Island::Apps))) {
                     let x = bar.page.out.spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Start))).map_or(0.0, |s| s.r.cx());
                     self.open_menu(menu, monitor, bar.rect.x + x, bar.rect.cy());
@@ -1230,6 +1231,7 @@ impl App {
             }
             self.hide_tip();
             let monitor = self.shown.panel.as_ref().map_or_else(|| self.here(), |p| p.monitor);
+            self.catch_up(monitor);
             let from = self.button(monitor, Island::Status, &What::Quick(Quick::Input)).unwrap_or_default();
             self.shown.methods = Some(Panel { what: What::Methods, monitor, from });
             let _ = self.to.input.send(ime::Cmd::List);

@@ -346,6 +346,16 @@ impl Overlay {
             self.missed |= dirty;
             return Ok(());
         }
+        self.update(st, motion, shown, dirty)
+    }
+    /// The same for a bar that is away, because somebody wants to know where something is on it
+    pub fn catch_up(&mut self, st: &State, motion: Motion, shown: &Shown) -> Result<()> {
+        if self.missed == 0 {
+            return Ok(());
+        }
+        self.update(st, motion, shown, 0)
+    }
+    fn update(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let dirty = dirty | std::mem::take(&mut self.missed);
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);

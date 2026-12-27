@@ -2007,6 +2007,13 @@ impl App {
         self.screens.iter().find(|s| s.m.id == id)
     }
 
+    /// Before asking where something is on the bar: while that is away, it is not kept up to date.
+    pub fn catch_up(&mut self, monitor: isize) {
+        let Some(s) = self.screens.iter_mut().find(|s| s.m.id == monitor) else { return };
+        if s.catch_up(&self.st, self.motion, &self.shown).is_err() {
+            self.restyle();
+        }
+    }
     /// button on the bar that opens something, or all of its island (the pill where that one is missing)
     pub fn button(&self, monitor: isize, island: Island, opens: &What) -> Option<Rect> {
         let s = self.screen(monitor)?;
@@ -2032,6 +2039,10 @@ impl App {
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
+            // An island that grows into it knows its place
+            if crate::overlay::grows_from(&self.st, &what).is_none() {
+                self.catch_up(monitor);
+            }
             let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
