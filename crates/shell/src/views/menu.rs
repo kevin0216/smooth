@@ -3,10 +3,12 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::Order;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use std::rc::Rc;
 
 struct Item {
     glyph: char,
@@ -112,6 +114,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
+        }
+        Menu::Order => {
+            let line = |o: Order| i(if st.cfg.search.order == o { g::CHECK } else { NONE }, super::settings::order_name(o), Act::Set(Rc::new(move |c| c.search.order = o)));
+            Order::ALL.iter().map(|o| line(*o)).collect()
         }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),

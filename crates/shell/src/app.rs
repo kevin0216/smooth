@@ -794,6 +794,8 @@ impl App {
                 }
                 // Languages are set up there as well
                 let _ = self.to.input.send(ime::Cmd::List);
+                // The region too, which names are sorted by
+                os::apps::sort(&mut self.st.apps, self.st.cfg.search.order);
                 let look = util::system_look();
                 if look != self.st.look {
                     self.st.look = look;
@@ -1100,7 +1102,8 @@ impl App {
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
                 self.dirty |= topic::ICONS;
             }
-            Msg::Apps(v) => {
+            Msg::Apps(mut v) => {
+                os::apps::sort(&mut v, st.cfg.search.order);
                 if st.apps == v {
                     return;
                 }
@@ -2293,6 +2296,9 @@ impl App {
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
+        }
+        if was.search.order != now.search.order {
+            os::apps::sort(&mut self.st.apps, now.search.order);
         }
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);

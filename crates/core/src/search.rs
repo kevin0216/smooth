@@ -1,8 +1,8 @@
 //! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
 
-/// what names are sorted by: case and accents do not count
-pub fn key(name: &str) -> String {
-    name.chars().flat_map(|c| fold(c).to_lowercase()).collect()
+/// has it Chinese characters in it, as many Japanese names do?
+pub fn chinese(name: &str) -> bool {
+    name.chars().any(|c| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}'))
 }
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
@@ -142,6 +142,11 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+    }
+    #[test]
+    fn chinese_characters_in_names() {
+        assert!(["設定", "画面の拡大", "QQ音乐", "𠮷野家"].iter().all(|n| chinese(n)));
+        assert!(!["Notepad", "メモ", "설정", "Źródło", "…"].iter().any(|n| chinese(n)));
     }
     #[test]
     fn accents_need_not_be_typed() {

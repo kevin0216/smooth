@@ -58,6 +58,10 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(
+    /// how names in Chinese characters are sorted (Windows: by the region set there)
+    Order { Windows, Strokes, Pinyin, Zhuyin, Japanese }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -263,6 +267,8 @@ pub struct SearchCfg {
     pub all_apps: bool,
     /// apps stay in the folders the Start menu of Windows has for them
     pub app_folders: bool,
+    /// of Chinese characters in the list of all apps
+    pub order: Order,
     /// beside the power button of Start (`None` until the first change: then it shows those of Windows)
     pub folders: Option<Vec<Folder>>,
 }
@@ -385,7 +391,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, app_folders: false, folders: None }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, app_folders: false, order: Order::Windows, folders: None }
     }
 }
 impl Default for Alerts {

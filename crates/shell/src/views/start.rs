@@ -54,7 +54,8 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
 fn entries(st: &State) -> Vec<Entry<'_>> {
     let apps = listed(st);
     if st.cfg.search.app_folders {
-        grouped(&apps.iter().map(|a| (a.name.as_str(), a.folder.as_str())).collect::<Vec<_>>())
+        let names: Vec<_> = apps.iter().map(|a| (a.name.as_str(), a.folder.as_str())).collect();
+        grouped(&names, |n| smooth_platform::apps::sort_key(n, st.cfg.search.order))
     } else {
         (0..apps.len()).map(Entry::App).collect()
     }

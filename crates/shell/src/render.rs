@@ -113,8 +113,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             for (i, folder) in [(1, "Windows Tools"), (3, "Windows Tools"), (4, "Windows Tools"), (0, "Office"), (5, "Office")] {
                 st.apps[i].folder = folder.into();
             }
+            os::apps::sort(&mut st.apps, st.cfg.search.order);
             st.unfolded = Some("Windows Tools".into());
             What::Start
+        }
+        "settings-search" => {
+            // A name like this one brings another choice
+            st.apps[0].name = "檔案總管".into();
+            What::Settings(Page::Search)
         }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
@@ -257,6 +263,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
+        "menu-order" => What::Menu(Menu::Order),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),

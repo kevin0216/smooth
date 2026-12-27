@@ -33,8 +33,13 @@ fn main() {
                 println!("second listing {:?}", t.elapsed());
             }
             "apps" => {
-                let v = apps::installed();
+                let mut v = apps::installed();
                 println!("{} apps, {:?}", v.len(), t.elapsed());
+                for order in smooth_core::config::Order::ALL.iter().rev() {
+                    let t = Instant::now();
+                    apps::sort(&mut v, *order);
+                    println!("{order:?} in {:?}: {:?}", t.elapsed(), v.iter().map(|a| &a.name).filter(|n| smooth_core::search::chinese(n)).collect::<Vec<_>>());
+                }
                 for a in v.iter().step_by((v.len() / 12).max(1)) {
                     println!("{a:?}");
                 }

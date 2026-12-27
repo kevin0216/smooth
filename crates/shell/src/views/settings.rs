@@ -8,6 +8,7 @@ use smooth_core::date::minutes;
 use smooth_core::folders::Folder;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::search::chinese;
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -140,7 +141,7 @@ impl List<'_, '_, '_> {
     }
     /// A choice among many, which opens as a menu under the pointer.
     fn select(&mut self, title: &str, sub: &str, label: &str, widest: f32, menu: Menu) {
-        let w = (widest + 52.0).min((self.a.w - 2.0 * ROW_PAD) * 0.5);
+        let w = (widest + 68.0).min((self.a.w - 2.0 * ROW_PAD) * 0.5);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 16.0, w, 32.0);
         self.ui.p.icon(g::DOWN, rect(r.right() - 30.0, r.y, 20.0, r.h), 12.0, self.ui.c.dim);
@@ -193,6 +194,15 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+    }
+}
+pub fn order_name(o: Order) -> &'static str {
+    match o {
+        Order::Windows => tr("Same as in Windows"),
+        Order::Strokes => tr("Number of strokes"),
+        Order::Pinyin => tr("Pinyin"),
+        Order::Zhuyin => tr("Zhuyin"),
+        Order::Japanese => tr("Japanese"),
     }
 }
 
@@ -314,6 +324,10 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             if cfg.search.all_apps {
                 l.toggle(tr("Keep apps in their folders"), tr("As in the Start menu of Windows"), cfg.search.app_folders, |c| c.search.app_folders ^= true);
+                if st.apps.iter().any(|a| chinese(&a.name)) {
+                    let widest = Order::ALL.iter().map(|o| l.ui.p.measure(order_name(*o), 13.0, 600)).fold(0.0, f32::max);
+                    l.select(tr("Order of Chinese characters"), tr("They come after the names from A to Z"), order_name(cfg.search.order), widest, Menu::Order);
+                }
             }
             l.section(tr("Beside the power button"));
             let shown = super::start::folders(st);
