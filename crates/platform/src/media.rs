@@ -1,7 +1,9 @@
 //! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
+use crate::util::answer;
 use crate::Post;
-use std::sync::mpsc::{channel, Sender};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Instant;
 use windows::core::*;
@@ -54,6 +56,8 @@ impl PartialEq for Track {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cmd {
+    /// see whether Windows still tells us about the sessions
+    Check,
     /// Sessions came or went; look again.
     Sessions,
     /// Something about the current one changed.
@@ -154,17 +158,18 @@ impl Drop for Transport {
 
 const TICKS: f64 = 1e7;
 
-fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
-    let s = r.OpenReadAsync().ok()?.join().ok()?;
+/// the picture as a file has it
+fn cover(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
+    let s = answer(|f| r.OpenReadAsync()?.when(f)).ok()?;
     let n = s.Size().ok()?;
     if n == 0 || n > 20_000_000 {
         return None;
     }
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    rd.LoadAsync(n as u32).ok()?.join().ok()?;
+    answer(|f| rd.LoadAsync(n as u32)?.when(f)).ok()?;
     let mut b = vec![0u8; n as usize];
     rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    Some(b)
 }
 
 struct Watch {
@@ -223,107 +228,125 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     })
 }
 
+/// follow all there is until nobody wants to know any more (false), or until Windows does not know this manager any more
+fn follow(m: &Manager, own: &Sender<Cmd>, rx: &Receiver<Cmd>, post: &Post<Option<Track>>, post_players: &Post<Vec<Player>>) -> bool {
+    let send = own.clone();
+    let _ = m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+        let _ = send.send(Cmd::Sessions);
+        Ok(())
+    }));
+    let send = own.clone();
+    let _ = m.SessionsChanged(&TypedEventHandler::new(move |_, _| {
+        let _ = send.send(Cmd::Sessions);
+        Ok(())
+    }));
+    let mut watch: Option<Watch> = None;
+    let mut picked: Option<String> = None;
+    let mut song = (String::new(), String::new(), None);
+    // A sum of the file with its cover
+    let mut seen = None;
+    let mut last: Option<Track> = None;
+    let mut cmd = Cmd::Sessions;
+    let mut transports = Vec::new();
+    let mut players = Vec::new();
+    let mut sequence = 0;
+    let mut all: Vec<Session> = vec![];
+    loop {
+        if cmd == Cmd::Check && m.GetSessions().is_err() {
+            return true;
+        }
+        if cmd == Cmd::Sessions {
+            all = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
+            // A stale preview click must never control a replacement session.
+            transports = all
+                .iter()
+                .filter_map(|s| {
+                    sequence += 1;
+                    Transport::new(sequence, s.clone(), own).ok()
+                })
+                .collect();
+        }
+        if let Cmd::Preview(key, button) = cmd {
+            if let Some(p) = transports.iter().find(|p| p.key == key) {
+                let _ = p.press(button);
+            }
+        }
+        if matches!(cmd, Cmd::Sessions | Cmd::Players) {
+            let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
+            if players != next {
+                players = next;
+                post_players(players.clone());
+            }
+        }
+        let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+        if cmd == Cmd::Other && all.len() > 1 {
+            let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
+            picked = Some(name(&all[(at + 1) % all.len()]));
+        }
+        if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
+            let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
+            let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
+            if !same {
+                watch = chosen.and_then(|c| Watch::new(c, own).ok());
+                cmd = Cmd::Song;
+            }
+        }
+        if let Some(w) = &watch {
+            let s = &w.session;
+            let _ = match cmd {
+                Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
+                Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
+                Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
+                Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
+                _ => Ok(()),
+            };
+            if cmd == Cmd::Song {
+                if let Ok(p) = answer(|f| s.TryGetMediaPropertiesAsync()?.when(f)) {
+                    let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
+                    let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+                    let file = p.Thumbnail().ok().and_then(|t| cover(&t));
+                    let sum = file.as_ref().map(|b| {
+                        let mut h = DefaultHasher::new();
+                        b.hash(&mut h);
+                        h.finish()
+                    });
+                    // Players tell of the same picture several times over. It is only decoded once, and stays the same
+                    // object, so nothing is redrawn
+                    let picture = if sum == seen { song.2.take() } else { file.and_then(|b| image::decode(&b, 400).ok()).map(Arc::new) };
+                    (song, seen) = ((title, artist, picture), sum);
+                }
+            }
+        } else {
+            (song, seen) = Default::default();
+        }
+        let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+        if now != last {
+            last = now.clone();
+            post(now);
+        }
+        let Ok(c) = rx.recv() else { return false };
+        cmd = c;
+        // Players announce every change several times over.
+        while cmd == Cmd::Changed {
+            match rx.try_recv() {
+                Ok(c) => cmd = c,
+                Err(_) => break,
+            }
+        }
+    }
+}
+
 pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("media", move || {
-        let Some(m) = crate::util::patiently(|| Manager::RequestAsync().and_then(|a| a.join())) else { return };
-        let send = own.clone();
-        let _ = m.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-            let _ = send.send(Cmd::Sessions);
-            Ok(())
-        }));
-        let send = own.clone();
-        let _ = m.SessionsChanged(&TypedEventHandler::new(move |_, _| {
-            let _ = send.send(Cmd::Sessions);
-            Ok(())
-        }));
-        let mut watch: Option<Watch> = None;
-        let mut picked: Option<String> = None;
-        let mut song = (String::new(), String::new(), None);
-        let mut last: Option<Track> = None;
-        let mut cmd = Cmd::Sessions;
-        let mut transports = Vec::new();
-        let mut players = Vec::new();
-        let mut sequence = 0;
-        let mut all: Vec<Session> = vec![];
-        loop {
-            if cmd == Cmd::Sessions {
-                all = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
-                // A stale preview click must never control a replacement session.
-                transports = all
-                    .iter()
-                    .filter_map(|s| {
-                        sequence += 1;
-                        Transport::new(sequence, s.clone(), &own).ok()
-                    })
-                    .collect();
+        // The service behind it may still be starting, and may have to start again later
+        while let Some(m) = crate::util::patiently(|| answer(|f| Manager::RequestAsync()?.when(f)).and_then(|m| m.GetSessions().map(|_| m))) {
+            if !follow(&m, &own, &rx, &post, &post_players) {
+                return;
             }
-            if let Cmd::Preview(key, button) = cmd {
-                if let Some(p) = transports.iter().find(|p| p.key == key) {
-                    let _ = p.press(button);
-                }
-            }
-            if matches!(cmd, Cmd::Sessions | Cmd::Players) {
-                let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
-                if players != next {
-                    players = next;
-                    post_players(players.clone());
-                }
-            }
-            let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            if cmd == Cmd::Other && all.len() > 1 {
-                let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
-            }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
-                let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
-                if !same {
-                    watch = chosen.and_then(|c| Watch::new(c, &own).ok());
-                    cmd = Cmd::Song;
-                }
-            }
-            if let Some(w) = &watch {
-                let s = &w.session;
-                let _ = match cmd {
-                    Cmd::Toggle => s.TryTogglePlayPauseAsync().map(|_| ()),
-                    Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
-                    Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
-                    Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
-                    _ => Ok(()),
-                };
-                if cmd == Cmd::Song {
-                    if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
-                        let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
-                        let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
-                        let new = p.Thumbnail().ok().and_then(|t| cover(&t));
-                        // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
-                        if !keep {
-                            song = (title, artist, new.map(Arc::new));
-                        }
-                    }
-                }
-            } else {
-                song = Default::default();
-            }
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
-            if now != last {
-                last = now.clone();
-                post(now);
-            }
-            cmd = match rx.recv() {
-                Ok(c) => c,
-                Err(_) => break,
-            };
-            // Players announce every change several times over.
-            while cmd == Cmd::Changed {
-                match rx.try_recv() {
-                    Ok(c) => cmd = c,
-                    Err(_) => break,
-                }
-            }
+            post(None);
+            post_players(vec![]);
         }
     });
     tx
