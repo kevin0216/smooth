@@ -230,7 +230,7 @@ pub struct App {
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
-    bubble: (isize, Bubble),
+    pub bubble: (isize, Bubble),
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -1013,8 +1013,13 @@ impl App {
                     }
                 }
                 if self.st.net != n {
+                    let switched = self.st.net.airplane.is_some_and(|was| n.airplane == Some(!was));
                     self.st.net = n;
                     self.dirty |= topic::NET;
+                    if switched {
+                        let what = self.bubble.1.changed(About::Airplane, Instant::now());
+                        self.instead_of_bubble(what);
+                    }
                 }
             }
             Msg::Autostart(on, failed) => {
@@ -1374,7 +1379,7 @@ impl App {
         let wanted = match what {
             // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
             About::Volume => keys::VOLUME.load(Relaxed),
-            About::Brightness => self.st.cfg.general.bubbles,
+            About::Brightness | About::Airplane => self.st.cfg.general.bubbles,
         };
         if wanted && !self.game {
             wins::hide_bubble(self.bubble.0);
@@ -1618,7 +1623,7 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are.
+    /// Has the pill something to say that is worth coming out for? Over a video only what is said instead of a bubble is.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
