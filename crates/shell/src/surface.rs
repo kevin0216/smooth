@@ -3,7 +3,7 @@
 use crate::state::{Field, State, What};
 use crate::ui::{draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, zoom};
+use smooth_compose::glass::{fade, remove, zoom};
 use smooth_compose::parts::{soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
@@ -284,9 +284,7 @@ impl Page {
         let (root, above) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let chrome = cx.gfx.layer()?;
         root.Children()?.InsertAtTop(&chrome.visual)?;
-        glass.content.Children()?.InsertAtTop(&root)?;
-        glass.above.Children()?.InsertAtTop(&above)?;
-        Ok(Page {
+        let page = Page {
             poses: [Pose::of(&root)?, Pose::of(&above)?],
             root,
             above,
@@ -305,7 +303,10 @@ impl Page {
             turned: false,
             held: None,
             out: Out::default(),
-        })
+        };
+        glass.content.Children()?.InsertAtTop(&page.root)?;
+        glass.above.Children()?.InsertAtTop(&page.above)?;
+        Ok(page)
     }
 
     /// Tie it to the glass
@@ -823,10 +824,6 @@ impl Page {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         fade(&self.above, None, 0.0, time, Duration::ZERO)
     }
-    fn remove(&self, glass: &Glass) {
-        let _ = glass.content.Children().and_then(|c| c.Remove(&self.root));
-        let _ = glass.above.Children().and_then(|c| c.Remove(&self.above));
-    }
     fn tick(&mut self, now: Instant) -> Option<Instant> {
         // Touching the compositor without need would wake this thread again, forever.
         self.gone.retain(|(host, v, t)| {
@@ -836,6 +833,12 @@ impl Page {
             now < *t
         });
         self.gone.iter().map(|g| g.2).min()
+    }
+}
+impl Drop for Page {
+    fn drop(&mut self) {
+        let _ = remove(&self.root);
+        let _ = remove(&self.above);
     }
 }
 
@@ -849,6 +852,8 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
+    /// something of it could not be painted
+    torn: bool,
 }
 
 impl Surface {
@@ -860,7 +865,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, torn: false };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         s.page.slide(what, px(r, cx.scale).x, None)?;
@@ -871,6 +876,12 @@ impl Surface {
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
+        let painted = self.repaint(cx, what, r, dirty);
+        self.torn = painted.is_err();
+        self.rect = r;
+        painted.and(self.page.slide(what, px(r, cx.scale).x, spring)).and(self.glass.move_to(self.shape(cx, r), spring))
+    }
+    fn repaint(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32) -> Result<()> {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
@@ -884,6 +895,10 @@ impl Surface {
             if form(self.rect.w) != form(r.w) {
                 change = views::Change::Page;
             }
+        }
+        if self.torn {
+            // Nobody knows what is on the page, so it takes a new one
+            change = views::Change::Page;
         }
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -925,9 +940,7 @@ impl Surface {
         } else if sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
-        self.rect = r;
-        self.page.slide(what, px(r, cx.scale).x, spring)?;
-        self.glass.move_to(self.shape(cx, r), spring)
+        Ok(())
     }
     /// Go back into the edge it came from; what is on it is gone before that
     pub fn roll_up(&self, motion: Motion) -> Result<()> {
@@ -937,16 +950,15 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
-        for (p, _) in self.old.drain(..) {
-            p.remove(&self.glass);
-        }
+        self.old.clear();
         let mut next = Page::new(cx, &self.glass)?;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         next.slide(&self.what, px(self.rect, cx.scale).x, None)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;
         }
-        std::mem::replace(&mut self.page, next).remove(&self.glass);
+        self.page = next;
+        self.torn = false;
         Ok(())
     }
     /// A point of the overlay as a point of the page, if it is on this glass.
@@ -954,13 +966,7 @@ impl Surface {
         self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))
     }
     pub fn tick(&mut self, now: Instant) -> Option<Instant> {
-        let glass = &self.glass;
-        self.old.retain(|(p, t)| {
-            if now >= *t {
-                p.remove(glass);
-            }
-            now < *t
-        });
+        self.old.retain(|o| now < o.1);
         let a = self.glass.tick(now).ok().flatten();
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()

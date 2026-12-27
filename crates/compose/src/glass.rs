@@ -489,6 +489,18 @@ impl Glass {
     }
 }
 
+/// What is dropped is gone from the screen too, also when something went wrong halfway
+impl Drop for Glass {
+    fn drop(&mut self) {
+        let _ = remove(&self.root);
+    }
+}
+
+/// take it out of the picture, wherever in it that is
+pub fn remove(v: &impl Interface) -> Result<()> {
+    let v: Visual = v.cast()?;
+    v.Parent()?.Children()?.Remove(&v)
+}
 /// Run one number on a spring in the compositor, starting from where it is and how fast it moves.
 pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: &mut Animated, target: f32, on: Option<Spring>, now: Instant) -> Result<()> {
     let from = a.value(now);

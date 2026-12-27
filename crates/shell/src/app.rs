@@ -85,6 +85,8 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
+    /// something could not be painted
+    Repaint,
     /// the window manager has started again
     Renew,
     Display,
@@ -104,6 +106,8 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How often painting may fail in a row before everything is made anew.
+const PATIENCE: u32 = 5;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// what comes from the internet by itself
@@ -228,6 +232,8 @@ pub struct App {
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
     failed: u32,
+    /// how often in a row something could not be painted
+    unpainted: u32,
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
@@ -345,6 +351,7 @@ impl App {
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
+            unpainted: 0,
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
@@ -494,9 +501,18 @@ impl App {
                 s.recover_thumbs();
             }
             self.restyle();
+            failed = false;
             for s in &mut self.screens {
-                let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
+                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
             }
+        }
+        if !failed {
+            self.unpainted = 0;
+            self.cancel(Tick::Repaint);
+        } else if !self.waiting(Tick::Repaint) {
+            // Soon again, then with more and more time in between
+            self.unpainted += 1;
+            self.after(Tick::Repaint, 100 << self.unpainted.min(9));
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
@@ -761,6 +777,8 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Repaint if self.unpainted.is_multiple_of(PATIENCE) => self.renew(),
+            Tick::Repaint => self.restyle(),
             Tick::Renew => self.renew(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
@@ -1370,7 +1388,7 @@ impl App {
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            s.restyle(&self.st, self.motion, solid, wall);
         }
         self.dirty = topic::ALL;
     }
