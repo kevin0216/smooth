@@ -1686,6 +1686,10 @@ impl App {
 
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
+        // Given back while we stood still
+        if taskbar::rescued() {
+            self.take_over();
+        }
         let foreground = wins::foreground();
         // Start takes focus from the game. Keep checking the window it will return to.
         let open = self.shown.panel.is_some() || self.shown.menu.is_some();
@@ -1712,11 +1716,13 @@ impl App {
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
         if game != self.game {
             self.game = game;
+            self.take_keys();
             if game {
                 self.close(false);
-                self.take_keys();
             } else {
-                self.take_over();
+                // Everything else has stayed as it was
+                taskbar::cover_again();
+                self.reserve();
             }
             for s in &self.screens {
                 s.vanish(game);

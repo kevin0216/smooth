@@ -121,7 +121,7 @@ fn run(trial: bool) {
         }
         Err(_) => {
             taskbar::give_back(PATIENCE);
-            std::process::exit(guard::PANIC as i32);
+            std::process::exit(util::PANIC as i32);
         }
     }
 }

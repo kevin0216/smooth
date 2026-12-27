@@ -117,9 +117,20 @@ pub fn finish(time: Duration) -> bool {
 static RETURNED: AtomicBool = AtomicBool::new(false);
 /// to be hidden, but not there yet: at sign-in Smooth is faster than Explorer
 static AWAITED: AtomicBool = AtomicBool::new(false);
+/// see `rescue`
+static RESCUED: AtomicBool = AtomicBool::new(false);
 
 pub fn hidden() -> bool {
     note().exists()
+}
+/// Give it back while the interface stands still.
+pub fn rescue() {
+    RESCUED.store(true, SeqCst);
+    give_back(Duration::ZERO);
+}
+/// whether that has happened since this was asked last
+pub fn rescued() -> bool {
+    RESCUED.swap(false, SeqCst)
 }
 pub fn hide() {
     ask(|| {

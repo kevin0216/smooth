@@ -1,7 +1,7 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
-use crate::util::{hwnd, id, text};
+use crate::util::{hwnd, id, stuck, text, PANIC};
 use crate::Post;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::System::Diagnostics::Debug::IsDebuggerPresent;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -494,6 +496,19 @@ pub(crate) fn wanted() -> bool {
 
 const RAISE: usize = 1;
 
+/// what to do when the interface stands still, after so many looks (one every 2 s)
+fn rescue(looks: u32) {
+    match looks {
+        // Better the taskbar of Windows than none. The interface takes it back when it goes on
+        4 => crate::taskbar::rescue(),
+        // It will not go on by itself any more
+        60 if !unsafe { IsDebuggerPresent() }.as_bool() => {
+            let _ = unsafe { TerminateProcess(GetCurrentProcess(), PANIC) };
+        }
+        _ => {}
+    }
+}
+
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -534,6 +549,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 ok
             }
             WM_TIMER => {
+                thread_local!(static STILL: Cell<u32> = const { Cell::new(0) });
+                STILL.set(if stuck() { STILL.get() + 1 } else { 0 });
+                rescue(STILL.get());
                 let bar = explorer().map_or(0, id);
                 // A new Explorer has a new list.
                 let ours = HWND(GetPropW(h, TASKS).0);

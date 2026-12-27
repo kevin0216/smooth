@@ -344,6 +344,9 @@ pub fn wait<T>(rx: &Receiver<T>, time: Duration) -> Option<T> {
     }
 }
 
+/// what a program that has panicked ends with (the guard starts it again)
+pub const PANIC: u32 = 101;
+
 /// the window of the interface that hears about everything
 pub static HOST: AtomicIsize = AtomicIsize::new(0);
 /// whether the interface has not looked at anything for seconds, although something is waiting for it
