@@ -339,6 +339,7 @@ pub fn host() -> Result<isize> {
         // Another instance may run without our rights, or with more.
         let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
         smooth_platform::clipboard::watch(id(h));
+        smooth_platform::util::HOST.store(id(h), Relaxed);
         Ok(id(h))
     }
 }

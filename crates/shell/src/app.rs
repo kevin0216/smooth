@@ -112,6 +112,8 @@ const PATIENCE: u32 = 5;
 const CODE: Duration = Duration::from_secs(45);
 /// what comes from the internet by itself
 const FEEDS: [Tick; 3] = [Tick::Weather, Tick::Calendars, Tick::Github];
+/// how old a key may be when it gets here
+const STALE: Duration = Duration::from_secs(5);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 
@@ -866,12 +868,16 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Again);
                 let _ = self.to.media.send(media::Cmd::Check);
                 os::privacy::again();
+                keys::again();
                 self.power();
                 self.refresh_power();
             }
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                if on {
+                    keys::again();
+                }
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => {
@@ -1026,7 +1032,9 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
-            Msg::Key(k) => self.key(k),
+            // After a standstill nobody is waiting for those from before any more
+            Msg::Key(k, at) if at.elapsed() < STALE => self.key(k),
+            Msg::Key(..) => {}
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
@@ -1522,7 +1530,7 @@ impl App {
         let methods = g.input_key && self.st.input.methods.len() > 1;
         keys::METHODS.store(bar && methods, Relaxed);
         if alt_tab || on && (g.win_key || clips) || bar && (g.media_keys || methods) {
-            keys::start(self.link.post(Msg::Key));
+            keys::start(self.link.post(|k| Msg::Key(k, Instant::now())));
         } else {
             keys::stop();
         }

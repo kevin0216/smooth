@@ -1,6 +1,7 @@
 //! Small helpers shared by the other modules.
 use crate::Post;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -341,6 +342,14 @@ pub fn wait<T>(rx: &Receiver<T>, time: Duration) -> Option<T> {
             Err(_) => return None,
         }
     }
+}
+
+/// the window of the interface that hears about everything
+pub static HOST: AtomicIsize = AtomicIsize::new(0);
+/// whether the interface has not looked at anything for seconds, although something is waiting for it
+pub fn stuck() -> bool {
+    let h = HOST.load(Relaxed);
+    h != 0 && unsafe { IsHungAppWindow(hwnd(h)) }.as_bool()
 }
 
 /// an answer of Windows that takes its time, as in `answer(|f| Radio::GetRadiosAsync()?.when(f))`. A service that hangs

@@ -1275,10 +1275,21 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
+    /// show the switcher for as long as Alt is held
     pub fn open_switcher(&mut self) {
-        if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
+        if self.switch_all.is_empty() {
+            return;
+        }
+        if !keys::alt_down() {
+            // It was let go of where nobody could see it
+            return self.key(keys::Key::SwitchDone);
+        }
+        if self.panel() != Some(&What::Switcher) {
+            // Alt+Tab twice in a row: the end of the first has just switched this off for the second
+            keys::SWITCHING.store(true, Relaxed);
             self.open(What::Switcher, Some(self.here()), None);
         }
+        self.after(Tick::Switcher, 250);
     }
     fn end_switch(&mut self, back: bool) {
         if self.panel() == Some(&What::Switcher) {

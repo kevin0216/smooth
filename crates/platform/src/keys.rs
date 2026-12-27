@@ -1,5 +1,6 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
+use crate::util::stuck;
 use crate::Post;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -380,6 +381,10 @@ pub fn busy() -> bool {
 pub fn win_down() -> bool {
     [VK_LWIN, VK_RWIN].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
+/// whether Alt is held down
+pub fn alt_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_MENU.0 as i32) < 0 }
+}
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -388,17 +393,21 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
+                // Nobody would answer, so Windows gets them all
+                let stuck = stuck();
+                let takes = |which: &AtomicBool| !stuck && which.load(Relaxed);
+                let win = matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && down && STATE.with_borrow(|(m, _)| !m.win);
                 let on = On {
-                    win_only: WIN_ONLY.load(Relaxed),
-                    win: WIN.load(Relaxed),
-                    alt_tab: ALT_TAB.load(Relaxed),
-                    volume: VOLUME.load(Relaxed),
-                    clips: CLIPS.load(Relaxed),
-                    notes: NOTES.load(Relaxed),
-                    methods: METHODS.load(Relaxed),
-                    switching: SWITCHING.load(Relaxed),
+                    win_only: takes(&WIN_ONLY),
+                    win: takes(&WIN),
+                    alt_tab: takes(&ALT_TAB),
+                    volume: takes(&VOLUME),
+                    clips: takes(&CLIPS),
+                    notes: takes(&NOTES),
+                    methods: takes(&METHODS),
+                    switching: takes(&SWITCHING),
                     // Tried out before it matters: once Windows has seen Win it is too late.
-                    deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
+                    deaf: win && !mask_key(),
                 };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
@@ -419,12 +428,12 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
-                        // Before the shell gets to it, so the next key already goes to the switcher.
-                        if matches!(key, Key::Switch(_)) {
-                            SWITCHING.store(true, Relaxed);
+                        // Before the shell gets to it, so the next key already goes to the switcher, or no longer.
+                        if matches!(key, Key::Switch(_) | Key::SwitchDone) {
+                            SWITCHING.store(key != Key::SwitchDone, Relaxed);
                         }
                         p(key);
-                    } else if let Some(p) = post.as_ref().filter(|_| INPUT.load(Relaxed) && may_switch_input(VIRTUAL_KEY(k.vkCode as u16), down)) {
+                    } else if let Some(p) = post.as_ref().filter(|_| takes(&INPUT) && may_switch_input(VIRTUAL_KEY(k.vkCode as u16), down)) {
                         p(Key::Typing);
                     }
                     v
@@ -441,6 +450,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
 }
 
+/// for the thread of the hook: install it again
+const AGAIN: u32 = WM_APP;
+
 /// Install the hook. Does nothing if it is already there.
 pub fn start(post: Post<Key>) {
     if THREAD.load(Relaxed) != 0 {
@@ -450,17 +462,35 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let install = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let remove = |h| {
+            if let Ok(h) = h {
+                let _ = UnhookWindowsHookEx(h);
+            }
+        };
+        let mut h = install();
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
-        if let Ok(h) = h {
-            let _ = UnhookWindowsHookEx(h);
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message == AGAIN {
+                // Never two at once, each key would count twice
+                remove(h);
+                h = install();
+            }
         }
+        remove(h);
         THREAD.store(0, Relaxed);
     });
     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+}
+/// Install the hook again, if it is there. Windows takes it away without a word when it has not been answered in time, as can
+/// happen while everything wakes up from sleep.
+pub fn again() {
+    let t = THREAD.load(Relaxed);
+    if t != 0 {
+        let _ = unsafe { PostThreadMessageW(t, AGAIN, WPARAM(0), LPARAM(0)) };
+    }
 }
 /// Remove the hook entirely.
 pub fn stop() {
