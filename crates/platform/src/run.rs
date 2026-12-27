@@ -43,6 +43,11 @@ pub fn console(program: &str) -> bool {
 pub fn near(path: &str) -> bool {
     path.split_once(':').is_some_and(|(disk, _)| crate::stats::fixed().iter().any(|d| disk.eq_ignore_ascii_case(d.encode_utf8(&mut [0; 4]))))
 }
+/// is it on another computer?
+pub fn remote(path: &str) -> bool {
+    const REMOTE: u32 = 4;
+    path.starts_with(r"\\") || path.get(..3).is_some_and(|disk| unsafe { GetDriveTypeW(&HSTRING::from(disk)) } == REMOTE)
+}
 /// what is at a path from `smooth_core::run::path`. If it is not near, nobody has looked, and it may be a file as well
 pub fn at(path: &str) -> Option<Hit> {
     let (mut path, mut folder) = (expand(path), true);

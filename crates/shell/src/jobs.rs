@@ -126,20 +126,32 @@ impl Link {
     }
 }
 
-/// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<(String, Option<isize>)>);
+/// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads. What is far away has one
+/// of its own, so that it never keeps the others waiting.
+pub struct Loader(Sender<Wanted>);
+/// what it is about, and a window of the app if there is one
+type Wanted = (String, Option<isize>);
 impl Loader {
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<(String, Option<isize>)>();
+        fn load(link: &Link, (key, window): Wanted) {
+            let p = safely(|| crate::icons::load(&key, window)).flatten();
+            link.send(Msg::Icon(key, p));
+        }
+        let ((tx, rx), (far, slow)) = (channel::<Wanted>(), channel::<Wanted>());
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..4 {
-            let (rx, link) = (rx.clone(), link.clone());
+            let (rx, far, link) = (rx.clone(), far.clone(), link.clone());
             thread("pictures", move || loop {
-                let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
-                let p = safely(|| crate::icons::load(&key, window)).flatten();
-                link.send(Msg::Icon(key, p));
+                let next = rx.lock().unwrap().recv();
+                match next {
+                    Ok(w) if crate::icons::far(&w.0) => drop(far.send(w)),
+                    Ok(w) => load(&link, w),
+                    Err(_) => return,
+                }
             });
         }
+        let link = link.clone();
+        thread("far pictures", move || slow.into_iter().for_each(|w| load(&link, w)));
         Loader(tx)
     }
     pub fn load(&self, key: String, window: Option<isize>) {
