@@ -137,6 +137,10 @@ that does not answer within a tenth of a second has none. With one plain keyboar
 The method and the mode chosen in the panel are meant for the program below. So the panel closes, and the switch waits until that program has had the
 keyboard back for a moment. Without the wait, its text field kept the mode of the method before.
 
+Win+Space marks a method in a list, and letting go of Win switches. This list never takes the keyboard, so nothing has to wait, and as long as a
+method is marked the hook passes on the arrows and Esc (`Key::Method`). Win can also be let go of where the hook does not see it, such as on the lock
+screen. So the list looks whether Win is still down before it closes, and switches by itself if it is not.
+
 `core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch.
 
 ## Handing on the keyboard
@@ -320,7 +324,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `mobile`, `input`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `mobile`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
