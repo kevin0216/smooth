@@ -72,6 +72,8 @@ pub enum Tick {
     Methods,
     Apps,
     Files,
+    /// show the pictures that have come in
+    Pictures,
     Towns,
     Rescan,
     Weather,
@@ -110,6 +112,8 @@ const GIVE_BACK: u32 = 3;
 const PATIENCE: u32 = 5;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
+/// Pictures come in one by one, dozens of them when Start opens. They are painted together, at most this often
+const PICTURES: Duration = Duration::from_millis(60);
 /// what comes from the internet by itself
 const FEEDS: [Tick; 3] = [Tick::Weather, Tick::Calendars, Tick::Github];
 /// how old a key may be when it gets here
@@ -239,6 +243,9 @@ pub struct App {
     failed: u32,
     /// how often in a row something could not be painted
     unpainted: u32,
+    /// topics with new pictures, and when those may be painted
+    pictures: u32,
+    pictures_at: Instant,
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
@@ -359,6 +366,8 @@ impl App {
             said: (String::new(), Instant::now()),
             failed: 0,
             unpainted: 0,
+            pictures: 0,
+            pictures_at: Instant::now(),
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
@@ -479,6 +488,11 @@ impl App {
         self.leave();
     }
 
+    /// Pictures have come in for what shows this. They are painted together.
+    fn picture(&mut self, topic: u32) {
+        self.pictures |= topic;
+        self.at(Tick::Pictures, self.pictures_at);
+    }
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.look_at_previews();
@@ -486,6 +500,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if dirty & (topic::ICONS | topic::TRAY) != 0 {
+                self.pictures_at = Instant::now() + PICTURES;
+            }
         }
         let now = Instant::now();
         let mut next = None::<Instant>;
@@ -789,9 +806,12 @@ impl App {
             Tick::Repaint => self.restyle(),
             Tick::Renew => self.renew(),
             Tick::Display => self.rebuild(),
+            Tick::Pictures => self.dirty |= std::mem::take(&mut self.pictures),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
+                    // Those that could not be found get another chance
+                    self.st.icons.borrow_mut().retain(|k, i| i.is_some() || k.starts_with("tray:"));
                     self.gfx.trim();
                     util::give_back();
                 }
@@ -1195,12 +1215,12 @@ impl App {
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
-                // Whatever is still in use will be asked for again.
+                // Whatever is still in use will be asked for again. The bar should not be without for a moment
                 if st.icons.borrow().len() > 500 {
-                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:") || st.tasks.iter().any(|t| t.id == *k));
                 }
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
-                self.dirty |= topic::ICONS;
+                self.picture(topic::ICONS);
             }
             Msg::Apps(mut v) => {
                 let groups = os::names::arrange(&mut v, st.cfg.search.order, st.cfg.search.app_folders);
