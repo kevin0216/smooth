@@ -1,6 +1,8 @@
 //! Connection, Wi-Fi networks, Bluetooth, mobile data, airplane mode.
+use crate::util::answer;
 use crate::Post;
 use smooth_core::mobile::{sum_up, Line, Mobile};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -73,32 +75,25 @@ pub enum Cmd {
 }
 
 fn radios() -> Vec<Radio> {
-    Radio::GetRadiosAsync().and_then(|a| a.join()).map(|v| v.into_iter().collect()).unwrap_or_default()
+    answer(|f| Radio::GetRadiosAsync()?.when(f)).map(|v| v.into_iter().collect()).unwrap_or_default()
 }
-fn radio(kind: RadioKind) -> Option<Radio> {
-    radios().into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
+fn radio(all: &[Radio], kind: RadioKind) -> Option<&Radio> {
+    all.iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
 }
-/// hear when a radio is switched, unless Windows does not know any yet
-fn watch_radios(own: &Sender<Cmd>) -> bool {
-    let all = radios();
-    let some = !all.is_empty();
-    for r in all {
-        if r.Kind().is_ok_and(|k| [RadioKind::WiFi, RadioKind::Bluetooth, RadioKind::MobileBroadband].contains(&k)) {
-            let send = own.clone();
-            let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                let _ = send.send(Cmd::Refresh);
-                Ok(())
-            }));
-            // Keep it: the event dies with the object.
-            std::mem::forget(r);
-        }
+/// hear when one of them is switched, for as long as they are kept
+fn listen(all: &[Radio], own: &Sender<Cmd>) {
+    for r in [RadioKind::WiFi, RadioKind::Bluetooth, RadioKind::MobileBroadband].into_iter().filter_map(|k| radio(all, k)) {
+        let send = own.clone();
+        let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            let _ = send.send(Cmd::Refresh);
+            Ok(())
+        }));
     }
-    some
 }
 fn power(kind: RadioKind, on: bool) {
-    let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
-    if let Some(r) = radio(kind) {
-        let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
+    let _ = answer(|f| Radio::RequestAccessAsync()?.when(f));
+    if let Some(r) = radio(&radios(), kind) {
+        let _ = answer(|f| r.SetStateAsync(if on { RadioState::On } else { RadioState::Off })?.when(f));
     }
 }
 
@@ -153,8 +148,8 @@ fn status(n: &mut Net) {
 }
 
 /// state of the modem (None: there is none)
-fn mobile() -> Option<Mobile> {
-    let on = radio(RadioKind::MobileBroadband)?.State().is_ok_and(|s| s == RadioState::On);
+fn mobile(all: &[Radio]) -> Option<Mobile> {
+    let on = radio(all, RadioKind::MobileBroadband)?.State().is_ok_and(|s| s == RadioState::On);
     let used = NetworkInformation::GetInternetConnectionProfile().and_then(|p| p.IsWwanConnectionProfile()).unwrap_or(false);
     let lines: Vec<_> = NetworkInformation::GetConnectionProfiles().map(|all| all.into_iter().filter_map(|p| line(&p)).collect()).unwrap_or_default();
     Some(sum_up(on, used, &lines))
@@ -388,7 +383,8 @@ fn paired() -> Vec<Bluetooth> {
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
         let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
-        let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
+        let selector = selector?;
+        let all = answer(|f| DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector, &props)?.when(f))?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
@@ -408,7 +404,8 @@ fn paired() -> Vec<Bluetooth> {
     if out.iter().any(|d| d.connected) {
         let levels = || -> Result<Vec<(String, u8)>> {
             let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone()].into();
-            let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(h!("System.Devices.DeviceInstanceId:~<\"BTH\""), &props, DeviceInformationKind::Device)?.join()?;
+            let of_bluetooth = h!("System.Devices.DeviceInstanceId:~<\"BTH\"");
+            let all = answer(|f| DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(of_bluetooth, &props, DeviceInformationKind::Device)?.when(f))?;
             Ok(all
                 .into_iter()
                 .filter_map(|d| {
@@ -439,14 +436,14 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         });
         crate::util::patiently(|| NetworkInformation::NetworkStatusChanged(&changed));
         watch_airplane(own.clone());
-        let mut heard = false;
+        let mut all: Vec<Radio> = vec![];
         let mut asked: Option<(bool, Instant)> = None;
         let mut net = Net::default();
         let mut pending: Option<Scan> = None;
+        let (mut asking, may_ask) = (false, Arc::new(AtomicBool::new(false)));
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
-            heard = heard || watch_radios(&own);
             let scan = matches!(cmd, Cmd::Scan);
             let devices = matches!(cmd, Cmd::Devices);
             match cmd {
@@ -498,9 +495,14 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 },
                 _ => {}
             }
-            net.mobile = mobile();
+            // Another one may have come, and one that was gone for a moment is another one, too. Those from before are kept
+            // until now: Windows takes much longer to list them for somebody who has none
+            let now = radios();
+            listen(&now, &own);
+            all = now;
+            net.mobile = mobile(&all);
             status(&mut net);
-            let on = |k| radio(k).map(|r| r.State().is_ok_and(|s| s == RadioState::On));
+            let on = |k| radio(&all, k).map(|r| r.State().is_ok_and(|s| s == RadioState::On));
             (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
             asked = asked.filter(|a| a.1 > Instant::now());
             let flying = asked.map_or_else(airplane, |a| a.0);
@@ -509,6 +511,17 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             net.airplane = (any || flying).then_some(flying);
             if net.wifi != Some(true) {
                 pending = None;
+            } else if scan && !may_ask.load(Relaxed) {
+                // The first time, Windows lets us wait until somebody has decided whether we may see the networks. Everything
+                // else goes on meanwhile
+                if !std::mem::replace(&mut asking, true) {
+                    let (may_ask, own) = (may_ask.clone(), own.clone());
+                    crate::util::thread("networks", move || {
+                        drop(Wlan::open().map(|w| w.list()));
+                        may_ask.store(true, Relaxed);
+                        let _ = own.send(Cmd::Scan);
+                    });
+                }
             } else if scan && pending.is_none() {
                 if let Some(w) = Wlan::open() {
                     w.read(&mut net);
@@ -517,7 +530,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     }
                 }
             }
-            net.scanning = pending.is_some();
+            net.scanning = pending.is_some() || (asking && !may_ask.load(Relaxed));
             if devices {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
             }
@@ -527,6 +540,11 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             }
             let Some(c) = Scan::next(&rx, pending.as_ref().map(|s| s.notice.until)) else { break };
             cmd = c;
+            // Whatever comes next looks at everything as well
+            while matches!(cmd, Cmd::Refresh) {
+                let Ok(c) = rx.try_recv() else { break };
+                cmd = c;
+            }
         }
     });
     tx
