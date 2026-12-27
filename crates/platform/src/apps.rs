@@ -222,17 +222,20 @@ fn steam_libs() -> Vec<PathBuf> {
     libs.retain(|p| seen.insert(p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()));
     libs
 }
+/// What Steam knows about the games in a folder, one file for each.
+fn manifests(dir: &Path) -> Vec<PathBuf> {
+    let is = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("appmanifest_")) && p.extension().is_some_and(|e| e == "acf");
+    let mut v: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()).filter(is).collect();
+    v.sort();
+    v
+}
 /// Installed Steam games.
 pub fn steam() -> Vec<App> {
     use smooth_core::feeds::vdf;
     let mut out: Vec<App> = vec![];
     for l in steam_libs() {
-        for f in std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten() {
-            let n = f.file_name().to_string_lossy().into_owned();
-            if !(n.starts_with("appmanifest_") && n.ends_with(".acf")) {
-                continue;
-            }
-            let Ok(t) = std::fs::read_to_string(f.path()) else { continue };
+        for f in manifests(&l.join("steamapps")) {
+            let Ok(t) = std::fs::read_to_string(f) else { continue };
             if let (Some(id), Some(name)) = (vdf(&t, "appid").first(), vdf(&t, "name").first()) {
                 let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
                 let remove = Remove::Steam(id.to_string());
@@ -498,11 +501,25 @@ pub fn write_link(at: &Path, exe: &str, args: &str, about: &str) -> Result<()> {
 enum Source {
     Dir(HANDLE),
     Reg(HKEY, HANDLE),
+    /// A folder of Steam and the games in it. During a download files there are written anew every few seconds.
+    Games(HANDLE, PathBuf, Vec<PathBuf>),
 }
 impl Source {
     fn dir(path: &Path, subtree: bool) -> Option<Source> {
         let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) }.ok()?;
         (!h.is_invalid()).then_some(Source::Dir(h))
+    }
+    fn games(path: &Path) -> Option<Source> {
+        let Some(Source::Dir(h)) = Source::dir(path, false) else { return None };
+        Some(Source::Games(h, path.into(), manifests(path)))
+    }
+    /// whether something has changed that matters
+    fn news(&mut self) -> bool {
+        let Source::Games(_, dir, was) = self else { return true };
+        let now = manifests(dir);
+        let new = *was != now;
+        *was = now;
+        new
     }
     fn reg(root: HKEY, path: &str) -> Option<Source> {
         unsafe {
@@ -518,13 +535,13 @@ impl Source {
     }
     fn handle(&self) -> HANDLE {
         match *self {
-            Source::Dir(h) | Source::Reg(_, h) => h,
+            Source::Dir(h) | Source::Reg(_, h) | Source::Games(h, ..) => h,
         }
     }
     fn arm(&self) -> bool {
         unsafe {
             match *self {
-                Source::Dir(h) => FindNextChangeNotification(h).is_ok(),
+                Source::Dir(h) | Source::Games(h, ..) => FindNextChangeNotification(h).is_ok(),
                 Source::Reg(key, event) => RegNotifyChangeKeyValue(key, false, REG_NOTIFY_CHANGE_NAME, Some(event), true).is_ok(),
             }
         }
@@ -534,7 +551,7 @@ impl Drop for Source {
     fn drop(&mut self) {
         unsafe {
             match *self {
-                Source::Dir(h) => {
+                Source::Dir(h) | Source::Games(h, ..) => {
                     let _ = FindCloseChangeNotification(h);
                 }
                 Source::Reg(key, event) => {
@@ -565,10 +582,13 @@ fn wait_loop(mut sources: Vec<Source>, stop: Option<HANDLE>, post: Post<()>) {
         if i >= sources.len() {
             break;
         }
+        let news = sources[i].news();
         if !sources[i].arm() {
             sources.remove(i);
         }
-        post(());
+        if news {
+            post(());
+        }
     }
 }
 
@@ -582,7 +602,7 @@ pub fn watch(post: Post<()>) {
             }
         }
         for dir in steam_dirs() {
-            sources.extend(Source::dir(&dir, false));
+            sources.extend(Source::games(&dir));
         }
         const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
         for (root, path) in [(HKEY_CURRENT_USER, PACKAGES)].into_iter().chain(LISTS) {
@@ -606,6 +626,23 @@ mod tests {
     fn programs_with_and_without_an_icon() {
         assert!(has_icon(&format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap())));
         assert!(!has_icon(&std::env::current_exe().unwrap().to_string_lossy()), "tests are built without one");
+    }
+    #[test]
+    fn a_download_of_steam_is_no_news_until_there_is_another_game() {
+        let dir = std::env::temp_dir().join(format!("smooth-steam-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str| std::fs::write(dir.join(name), "x").unwrap();
+        write("appmanifest_10.acf");
+        let mut games = Source::games(&dir).unwrap();
+        write("appmanifest_10.acf.123.tmp");
+        write("appmanifest_10.acf");
+        assert!(!games.news());
+        write("appmanifest_20.acf");
+        assert!(games.news() && !games.news());
+        std::fs::remove_file(dir.join("appmanifest_10.acf")).unwrap();
+        assert!(games.news());
+        drop(games);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {
