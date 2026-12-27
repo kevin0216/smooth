@@ -64,7 +64,7 @@ another one. The settings can turn the list into a grid. The button beside *All 
 the Start menu of Windows; a click opens one in place. Names in Chinese characters come after those from A to Z, in the order
 Windows has for them or one you choose in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
 
-**Alt+Tab** rolls a row of live windows out of the bar. Type to find one, press its number to jump there, Delete to close it.
+**Alt+Tab** lets the pill grow into a row of live windows. Type to find one, press its number to jump there, Delete to close it.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -77,6 +77,8 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 **Quick settings** hold Wi-Fi, Bluetooth, mobile data, airplane mode, input methods, sound output, a volume for every app,
 brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
 The headphones or speakers beside the volume are a button that changes where the sound goes.
+A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. On computers with Thunderbolt
+or USB4, the bolt in the same row shows the controller and what is connected to it.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
@@ -101,6 +103,7 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
+| rest on a window's preview, or keep <kbd>Alt</kbd>+<kbd>Tab</kbd> open | see only that window, at its place on the screen. *Settings → Bar → Apps → Peek at windows* turns it off |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
 Each of these can be handed back to Windows in the settings.
@@ -223,8 +226,9 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem. Korean, 5G,
-  the switch for airplane mode and the energy saver have only been tested with made-up data.
+- The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
+  about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
+  is connected through Thunderbolt have only been tested with made-up data.
 - Not tried at all: touch screens, games in exclusive full screen, ARM64.
 
 ## The code

@@ -74,11 +74,12 @@ To put a moving value somewhere *at once*, start an animation of a millisecond (
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.
 
-The cards of Alt+Tab are in a tree of their own, which knows no springs and nothing of the glass below. It gets the same movement as
-a curve in pieces of 16 ms, calculated from the model of the spring, and keeps to the edge of the glass that way. Cards that are ahead
-of glass that grows stick out of it. So new ones are handed over as soon as they are painted, and their movement last, right before the
-loop waits and after the glass, which the compositor sends as soon as the thread looks for messages. Even in the same frame the cards
-set out earlier, so they wait for 12 ms.
+The cards of Alt+Tab are in a tree of their own, which knows no springs and nothing of the glass below, here the pill on its way to the
+panel and back. So the tree is cut to the edges and corners of the glass, and those get the movement of its five numbers (`glass::Way`) as
+curves in pieces of 16 ms, calculated from the models of the springs. Cards that are ahead of glass that grows stick out of it, and so do
+those that are behind glass that shrinks. So on glass that shrinks they are handed over at once. On glass that grows they come last, right
+before the loop waits and after the glass, which the compositor sends as soon as the thread looks for messages. Even in the same frame the
+cards set out earlier, so they wait for 12 ms.
 
 If Windows is set to show no animations, values jump and only short fades remain.
 
@@ -300,6 +301,19 @@ Windows keeps it on its screen otherwise. Everything is posted, never sent, so a
 
 The live picture is moved, not registered again, or it would blink with every step of the mouse.
 
+## Peeking at windows
+
+Resting on a preview, or keeping Alt+Tab open on a card, leaves only that window in view. The window manager does this for the taskbar of
+Windows, by a function of `dwmapi.dll` that has no name and no description (`wins::peek`, number 113). It moves nothing: the order of the
+windows, the one in front and the keyboard stay as they are, and a minimised window is shown where it would be. Smooth's own windows are
+excluded from it, or the previews would vanish too. The switch of Windows for it, *Enable Peek*, counts here as well.
+
+A peek belongs to nobody: when the program that asked for it is gone, every other window stays invisible. So the guard ends it, and so
+does the next start.
+
+It begins after half a second, with Alt+Tab after 0.9, so that a quick switch never shows it, and goes from one preview to the next almost
+at once. Letting go of Alt first brings the window to the front and then ends the peek, otherwise the old one would flash up in between.
+
 ## Notification-area icons
 
 Programs send their icons to the window of class `Shell_TrayWnd`. Smooth has one of the same name in front of Explorer's, reads each request, and
@@ -330,6 +344,36 @@ change of the signal, so it is read once a minute while the bar is on screen, an
 Airplane mode is a value in the registry, which is watched. It only changes when somebody wants it to, so the pill speaks without waiting for a window
 of Windows. There is no public switch. `platform/net.rs` uses the one behind the quick settings of Windows, which is not documented. If a
 version of Windows should not have it, the tile goes back to what the registry says.
+
+## Battery and chargers
+
+Health, cycles and what flows in or out come from the driver of the battery (`platform/charge.rs`). What it does not know is left out, so the page is
+as long as there is something to tell. It is not asked for its serial number.
+
+The library that Microsoft describes for USB-C ports, `UsbPmApi.dll`, is for administrators. Below it, Windows has an interface for its own tools that
+answers everybody, but is not documented. Two of its questions are used, how many ports there are and how one is doing. It has others that switch the
+roles of a port, and those are never sent. An answer counts only if it has the size that is expected and every value in it means something. If a
+version of Windows changes it, the ports are missing and the rest stays. The voltages are written as in the standard for USB Power Delivery, which
+`core/charge.rs` takes apart.
+
+Who made a charger is unknown to Windows, and one with a round plug says nothing at all.
+
+## Thunderbolt and USB4
+
+Windows lists every router as a device: the one in the computer, and one for each thing that is connected. Their maker, their speed and the number of
+screens are properties of these devices. Those are not documented, but *USB4 hubs and devices* in the settings of Windows shows the same.
+`platform/thunderbolt.rs` reads the list, and `core/thunderbolt.rs` makes a tree of it.
+
+Windows does not know which controllers may be called Thunderbolt, nor with which number. So Intel's are recognised by their ids, which are those in the
+driver of Linux and in the [list of PCI ids](https://github.com/pciutils/pciids). All others are called USB4.
+
+Older computers with Thunderbolt 3 have a driver by Intel, which keeps to itself what is connected. Their controller may only be there while something
+is, and so is the icon.
+
+*Memory access protection* is what the tool *System Information* calls Kernel DMA Protection.
+
+When something is plugged in, Windows only says that the devices have changed. The list is read then if quick settings are open. While one of the two
+pages is open, it is read every two seconds, because speeds and voltages change without a word.
 
 ## Limits and faces
 
@@ -409,7 +453,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

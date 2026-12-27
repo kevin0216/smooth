@@ -24,6 +24,11 @@ those who use Smooth: what they will notice, in plain words.
 - Start can keep the apps in the folders they have in the Start menu of Windows, such as Windows Tools. A click opens a folder in place.
   Turn it on with the button beside "All apps" or under Settings → Start and search.
 - The percentage beside the battery can be hidden, or go below the icon. There is a switch for each under Settings → Bar.
+- Click the battery in quick settings, or the one on their page "Power", to see how it is doing: how much it still holds compared with a new
+  one, how often it was charged, how much power goes in or out, and how long until it is full. If the charger is at a USB-C port, you also see
+  its voltages, the one in use, and whether it is slower than your computer could charge.
+- On computers with Thunderbolt or USB4, there is a button with a bolt at the lower edge of quick settings. It has a colour while something is
+  connected. A click shows each device with its speed and version, and tells about the controller and its driver.
 - Search has a calculator, a dictionary and a file finder. Click their buttons at the end of the search field, or begin with `=`, `define` or
   `?`: `= 1250*(12+3)`, `define harbour`, `? *.pdf`. The calculator shows the result while you type. The dictionary is Wiktionary, which explains
   words of many languages in English, and is only asked when you look a word up. The file finder goes through all drives, also where Windows
@@ -34,12 +39,15 @@ those who use Smooth: what they will notice, in plain words.
   Sleep, Restart and what else the right-click showed before are in it under "Power".
 - Apps on the bar show their badges, such as the number of unread messages. A program that was running before Smooth may show its badge only
   after you start it again. To have none, turn off "Show badges on apps" under Settings → Bar.
+- Rest the pointer on the preview of a window, or keep Alt+Tab open on it, and only that window stays in view, at its place on the
+  screen. Go on to the next one to see that instead, or leave, and everything is back. Minimized windows show themselves too. If you do
+  not want it, turn off "Peek at windows" under Settings → Bar.
 - The greeting in the pill can be switched off with "Greeting in the pill" under Settings → Bar. A pill with nothing to say is just a dot then.
 
 ### Better
 
-- Alt+Tab has a new look: your windows are side by side in a row that rolls out of the bar, each with its icon, title and app below the
-  picture and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
+- Alt+Tab has a new look: the pill grows into a row with your windows side by side, each with its icon, title and app below the picture
+  and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
 - The clock on the bar has two lines: the time, and below it the date with its weekday, such as 12/27 (Sun).
 - The battery on the bar is larger and easier to read. It is green with a large bolt while it charges, red when it is almost empty, and
   yellow while Windows saves energy, plugged in or not.
