@@ -1,5 +1,6 @@
 //! Reading and writing the clipboard. Anything a password manager marks as secret is ignored.
 use crate::image::Pixels;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -17,17 +18,20 @@ pub enum Clip {
     Png(Vec<u8>),
 }
 
+/// how long another program may hold it before we give up
+const PATIENCE: Duration = Duration::from_secs(1);
+
 struct Open;
 impl Open {
     fn new(owner: isize) -> Option<Open> {
-        // Another program may be holding it for a moment.
-        for _ in 0..8 {
-            if unsafe { OpenClipboard(Some(crate::util::hwnd(owner))) }.is_ok() {
-                return Some(Open);
+        let since = Instant::now();
+        while unsafe { OpenClipboard(Some(crate::util::hwnd(owner))) }.is_err() {
+            if since.elapsed() >= PATIENCE {
+                return None;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
-        None
+        Some(Open)
     }
 }
 impl Drop for Open {
@@ -87,23 +91,37 @@ unsafe fn copy(g: HGLOBAL) -> Option<Vec<u8>> {
 pub fn read(owner: isize) -> Option<Clip> {
     read_changed(owner, &mut 0)
 }
+/// text to be pasted into a field of ours (here a password that was copied is welcome)
+pub fn read_text(owner: isize) -> Option<String> {
+    let _open = Open::new(owner)?;
+    unsafe { text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)) }
+}
 
 /// Several notifications may refer to the same clipboard contents. Check while
 /// open, before copying or decoding a potentially large bitmap. Zero is unknown.
 pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
-    unsafe {
+    let found = unsafe {
         let _open = Open::new(owner)?;
         let sequence = GetClipboardSequenceNumber();
         if sequence != 0 && sequence == *last {
             return None;
         }
-        let clip = read_open()?;
+        let found = read_open()?;
         *last = GetClipboardSequenceNumber();
-        Some(clip)
+        found
+    };
+    // Other programs can have it back while the picture is converted
+    match found {
+        Found::Clip(c) => Some(c),
+        Found::Dib(b) => dib(&b).map(Clip::Image),
     }
 }
 
-fn read_open() -> Option<Clip> {
+enum Found {
+    Clip(Clip),
+    Dib(Vec<u8>),
+}
+fn read_open() -> Option<Found> {
     unsafe {
         let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
         for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
@@ -117,18 +135,18 @@ fn read_open() -> Option<Clip> {
         }
         if has(CF_HDROP.0 as u32) {
             let d = HDROP(GetClipboardData(CF_HDROP.0 as u32).ok()?.0);
-            return Some(Clip::Files(dropped(d))).filter(|c| *c != Clip::Files(vec![]));
+            return Some(dropped(d)).filter(|f| !f.is_empty()).map(|f| Found::Clip(Clip::Files(f)));
         }
         if has(CF_UNICODETEXT.0 as u32) {
-            return text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)).map(Clip::Text);
+            return text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)).map(|t| Found::Clip(Clip::Text(t)));
         }
         // The usual bitmap knows nothing of transparency.
         let png = RegisterClipboardFormatW(PNG);
         if let Some(b) = has(png).then(|| bytes(png)).flatten().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n")) {
-            return Some(Clip::Png(b));
+            return Some(Found::Clip(Clip::Png(b)));
         }
         if has(CF_DIB.0 as u32) {
-            return dib(&bytes(CF_DIB.0 as u32)?).map(Clip::Image);
+            return bytes(CF_DIB.0 as u32).map(Found::Dib);
         }
         None
     }
@@ -180,8 +198,9 @@ fn dib(b: &[u8]) -> Option<Pixels> {
         let dc = GetDC(None);
         let bmp = CreateDIBitmap(dc, Some(&h), CBM_INIT as u32, Some(b.as_ptr().add(start) as _), Some(b.as_ptr() as *const BITMAPINFO), DIB_RGB_COLORS);
         ReleaseDC(None, dc);
-        let mut p = crate::image::from_hbitmap(bmp)?;
+        let p = crate::image::from_hbitmap(bmp);
         let _ = DeleteObject(bmp.into());
+        let mut p = p?;
         p.bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|q| q[3] = 255);
         Some(p)
     }
@@ -204,36 +223,40 @@ fn put(format: u32, data: &[u8]) -> bool {
     unsafe {
         let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else { return false };
         let p = GlobalLock(g) as *mut u8;
-        if p.is_null() {
-            return false;
+        if !p.is_null() {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+            let _ = GlobalUnlock(g);
         }
-        std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
-        let _ = GlobalUnlock(g);
-        SetClipboardData(format, Some(HANDLE(g.0))).is_ok()
+        let done = !p.is_null() && SetClipboardData(format, Some(HANDLE(g.0))).is_ok();
+        if !done {
+            // Nobody has taken it over
+            let _ = GlobalFree(Some(g));
+        }
+        done
     }
 }
 pub fn write(owner: isize, c: &Clip) -> bool {
-    unsafe {
-        let Some(_open) = Open::new(owner) else { return false };
-        let _ = EmptyClipboard();
-        match c {
-            Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
-            Clip::Files(f) => {
-                // DROPFILES: offset 20, unicode names, a double zero at the end.
-                let mut b = vec![0u8; 20];
-                b[0] = 20;
-                b[16] = 1;
-                b.extend(f.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes));
-                put(CF_HDROP.0 as u32, &b)
-            }
-            Clip::Image(p) => put(CF_DIB.0 as u32, &as_dib(p)),
-            // Both, because half of all programs know only one of them.
-            Clip::Png(b) => {
-                let plain = crate::image::decode(b, 0).is_ok_and(|p| put(CF_DIB.0 as u32, &as_dib(&p)));
-                put(RegisterClipboardFormatW(PNG), b) || plain
-            }
+    // All of it is made before, so that other programs are not kept waiting
+    let all = match c {
+        Clip::Text(t) => vec![(CF_UNICODETEXT.0 as u32, t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())],
+        Clip::Files(f) => {
+            // DROPFILES: offset 20, unicode names, a double zero at the end.
+            let mut b = vec![0u8; 20];
+            b[0] = 20;
+            b[16] = 1;
+            b.extend(f.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes));
+            vec![(CF_HDROP.0 as u32, b)]
         }
-    }
+        Clip::Image(p) => vec![(CF_DIB.0 as u32, as_dib(p))],
+        // Both, because half of all programs know only one of them.
+        Clip::Png(b) => {
+            let plain = crate::image::decode(b, 0).ok().map(|p| (CF_DIB.0 as u32, as_dib(&p)));
+            plain.into_iter().chain([(unsafe { RegisterClipboardFormatW(PNG) }, b.clone())]).collect()
+        }
+    };
+    let Some(_open) = Open::new(owner) else { return false };
+    let _ = unsafe { EmptyClipboard() };
+    all.iter().fold(false, |done, (format, data)| put(*format, data) || done)
 }
 
 #[cfg(test)]
