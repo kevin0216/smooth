@@ -1,7 +1,7 @@
 //! Small helpers shared by the other modules.
 use crate::Post;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -320,6 +320,13 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
 /// Do something that others depend on. If it goes wrong, that is noted like every other panic, and the next time may be better.
 pub fn safely<T>(f: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
+
+/// nobody can see anything: the screens are off, or the session is locked
+pub static UNSEEN: AtomicBool = AtomicBool::new(false);
+/// how long to wait before looking again at something that does not say when it changes
+pub fn pace(ms: u64) -> Duration {
+    Duration::from_millis(if UNSEEN.load(Relaxed) { ms * 8 } else { ms })
 }
 
 /// a thread that looks whenever it is asked to, and once for several requests

@@ -232,7 +232,7 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     /// Whether anybody can see the bar: `lit`, and not `locked`
-    visible: bool,
+    pub visible: bool,
     lit: bool,
     locked: bool,
     /// The player whose sound moves the bars.
@@ -706,7 +706,7 @@ impl App {
                 if util::idle_seconds() < 3 {
                     self.look_at_input();
                 }
-                self.after(Tick::Look, 2000);
+                self.after(Tick::Look, util::pace(2000).as_millis() as u64);
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tray => tray::start(self.link.post(Msg::Tray)),
@@ -796,7 +796,7 @@ impl App {
                     self.agents_at = now;
                     jobs::agents(&self.link);
                 }
-                self.after(Tick::Agents, 2000);
+                self.after(Tick::Agents, util::pace(2000).as_millis() as u64);
             }
             Tick::Agents => {
                 (self.agents_at, self.st.agents) = (None, None);
@@ -963,14 +963,25 @@ impl App {
     }
 
     /// The screens went on or off, or the session was locked or unlocked.
-    fn seen(&mut self, lit: bool, locked: bool) {
+    pub fn seen(&mut self, lit: bool, locked: bool) {
         self.screen_time();
         (self.lit, self.locked) = (lit, locked);
         self.visible = lit && !locked;
+        util::UNSEEN.store(!self.visible, Relaxed);
+        self.dirty |= topic::CLOCK;
         if self.visible {
             keys::again();
+            // What was looked at less often meanwhile
+            self.to.notes(notify::Cmd::Look);
+            if let Some(b) = &self.to.badges {
+                let _ = b.send(());
+            }
+            for t in [Tick::Look, Tick::Agents] {
+                if self.waiting(t) {
+                    self.after(t, 0);
+                }
+            }
         }
-        self.dirty |= topic::CLOCK;
     }
 
     fn shell(&mut self, code: u32, h: isize) {

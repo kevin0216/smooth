@@ -7,7 +7,6 @@ use smooth_core::toast::badge;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
 
 /// What to write on the badge, by app. Nothing for one without a number. The ids are in small letters.
 pub type Numbers = HashMap<String, String>;
@@ -50,7 +49,7 @@ pub fn start(post: Post<Numbers>) -> Sender<()> {
                 last.clone_from(&now);
                 post(now);
             }
-            if rx.recv_timeout(Duration::from_millis(1500)) == Err(RecvTimeoutError::Disconnected) {
+            if rx.recv_timeout(crate::util::pace(1500)) == Err(RecvTimeoutError::Disconnected) {
                 break;
             }
         }

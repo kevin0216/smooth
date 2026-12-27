@@ -164,7 +164,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // The change event only works for packaged apps, so watch `wpndatabase.db` for changes
             // and read it read-only. Never poll `GetNotificationsAsync` in a loop: it makes
             // `WpnUserService` rewrite the database, which would re-trigger the stamp check.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            match rx.recv_timeout(crate::util::pace(1500)) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
