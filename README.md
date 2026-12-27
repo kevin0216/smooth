@@ -49,10 +49,12 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 **Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. The folders you chose for the Start of Windows are beside the power button here too, and
-*Settings → Start and search* has a switch for each, and one to follow Windows again. The button beside *All apps* keeps the
-apps in the folders they have in the Start menu of Windows; a click opens one in place. Names in Chinese characters come after
-those from A to Z, in the order Windows has for them or one you choose in the settings: by strokes, Pinyin, Zhuyin or as in
-Japanese.
+*Settings → Start and search* has a switch for each, and one to follow Windows again.
+
+*All apps* are listed under their letters, as in the Start menu of Windows; a click on a letter shows all letters, to jump to
+another one. The button beside *All apps* keeps the apps in the folders they have in the Start menu of Windows; a click opens one
+in place. Names in Chinese characters come after those from A to Z, in the order Windows has for them or one you choose
+in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 

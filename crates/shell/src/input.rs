@@ -987,10 +987,11 @@ impl App {
         let swapped: Vec<(isize, Slot)> = self.screens.iter_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
         if let Some((w, slot, p)) = self.focus.filter(|f| swapped.contains(&(f.0, f.1))) {
             // The tab that was pressed is still there, and the keyboard goes on from it.
-            let name = self.index(w).and_then(|n| self.screens[n].spot(slot, p)).map(|s| s.0.label.as_str());
-            if name != Some(self.focus_name.as_str()) {
-                self.show_focus(None);
-            }
+            let there = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| {
+                let same = |p: &Place| s.page.spot(*p).is_some_and(|x| x.label == self.focus_name);
+                Some(p).filter(same).or_else(|| s.page.order().into_iter().find(same))
+            });
+            self.show_focus(there.map(|p| (w, slot, p)));
         }
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
             self.hover = None;

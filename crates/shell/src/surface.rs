@@ -40,6 +40,8 @@ fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
 fn tile(k: f32) -> f32 {
     (TILE * k).round() / k
 }
+/// The edges of the scrolled part, where everything fades.
+const EDGE: f32 = 24.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -166,11 +168,10 @@ impl Body {
     /// Scroll no further than it takes to see all of `r`.
     fn show(&mut self, cx: &Cx, w: &What, r: Rect) -> Result<()> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
-        // Clear of the edges, where everything fades. At the top the heading above it comes along.
-        const EDGE: f32 = 24.0;
         // Of what is higher than the view its beginning counts
         let r = rect(r.x, r.y, r.w, r.h.min(self.area.h - 2.0 * EDGE));
         if r.y < 60.0 {
+            // At the top the heading above it comes along.
             self.go(cx, w, 0.0, spring)
         } else if r.y - EDGE < self.scroll {
             self.go(cx, w, r.y - EDGE, spring)
@@ -345,7 +346,12 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                // Another list begins with what is open in it
+                if let Some(r) = b.out.open.filter(|_| swap) {
+                    b.resume(cx, w, r.y - EDGE)?;
+                }
             }
             None => {
                 if let Some(b) = self.body.take() {

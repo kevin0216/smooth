@@ -795,7 +795,7 @@ impl App {
                 // Languages are set up there as well
                 let _ = self.to.input.send(ime::Cmd::List);
                 // The region too, which names are sorted by
-                os::apps::sort(&mut self.st.apps, self.st.cfg.search.order);
+                self.st.arrange();
                 let look = util::system_look();
                 if look != self.st.look {
                     self.st.look = look;
@@ -1103,7 +1103,7 @@ impl App {
                 self.dirty |= topic::ICONS;
             }
             Msg::Apps(mut v) => {
-                os::apps::sort(&mut v, st.cfg.search.order);
+                let groups = os::names::arrange(&mut v, st.cfg.search.order, st.cfg.search.app_folders);
                 if st.apps == v {
                     return;
                 }
@@ -1115,7 +1115,7 @@ impl App {
                     }
                     self.dirty |= topic::ICONS;
                 }
-                st.apps = v;
+                (st.apps, st.groups) = (v, groups);
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -1127,6 +1127,7 @@ impl App {
             Msg::Uninstalled(_, name, Err(e)) => self.say(&format!("{}: {name}", tr("That did not work")), &e),
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
+                st.arrange();
                 st.icons.borrow_mut().remove(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
@@ -2297,8 +2298,8 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if was.search.order != now.search.order {
-            os::apps::sort(&mut self.st.apps, now.search.order);
+        if (was.search.order, was.search.app_folders) != (now.search.order, now.search.app_folders) {
+            self.st.arrange();
         }
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);

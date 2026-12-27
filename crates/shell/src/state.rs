@@ -231,8 +231,8 @@ pub enum Act {
     Native(bool),
     Output(String),
     Drawer(Drawer),
-    /// open or close a folder of apps in Start
-    Unfold(String),
+    /// open something in the list of all apps, or close it again
+    Unfold(Unfolded),
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -342,6 +342,16 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// what is open in the list of all apps
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unfolded {
+    Folder(String),
+    /// the headings by themselves, to choose one
+    Headings,
+    /// the list from the one that was chosen
+    Heading(String),
+}
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -399,8 +409,9 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub drawer: Option<Drawer>,
-    /// folder of apps that is open in Start
-    pub unfolded: Option<String>,
+    /// all apps under their headings, as Start lists them
+    pub groups: Vec<smooth_core::groups::Group>,
+    pub unfolded: Option<Unfolded>,
     pub net: os::net::Net,
     pub input: smooth_core::ime::Input,
     /// method marked in the list of Win+Space
@@ -498,6 +509,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             drawer: None,
+            groups: vec![],
             unfolded: None,
             net: Default::default(),
             input: Default::default(),
@@ -552,6 +564,10 @@ impl State {
             claude_ready: false,
             autostart: false,
         }
+    }
+    /// sort the apps again, after something has changed that decides about it
+    pub fn arrange(&mut self) {
+        self.groups = os::names::arrange(&mut self.apps, self.cfg.search.order, self.cfg.search.app_folders);
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)

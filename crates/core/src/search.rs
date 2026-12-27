@@ -1,8 +1,8 @@
 //! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
 
-/// has it Chinese characters in it, as many Japanese names do?
-pub fn chinese(name: &str) -> bool {
-    name.chars().any(|c| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}'))
+/// is it a Chinese character, which many Japanese names have as well?
+pub fn chinese(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
 }
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
@@ -145,8 +145,8 @@ mod tests {
     }
     #[test]
     fn chinese_characters_in_names() {
-        assert!(["設定", "画面の拡大", "QQ音乐", "𠮷野家"].iter().all(|n| chinese(n)));
-        assert!(!["Notepad", "メモ", "설정", "Źródło", "…"].iter().any(|n| chinese(n)));
+        assert!(["設定", "画面の拡大", "QQ音乐", "𠮷野家"].iter().all(|n| n.contains(chinese)));
+        assert!(!["Notepad", "メモ", "설정", "Źródło", "…"].iter().any(|n| n.contains(chinese)));
     }
     #[test]
     fn accents_need_not_be_typed() {

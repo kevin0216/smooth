@@ -337,9 +337,9 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.drawer == Some(Drawer::Mixer)));
                 self.dirty |= topic::SOUND;
             }
-            Act::Unfold(folder) => {
-                let open = self.st.unfolded.as_ref() != Some(&folder);
-                self.st.unfolded = open.then_some(folder);
+            Act::Unfold(what) => {
+                let open = self.st.unfolded.as_ref() != Some(&what);
+                self.st.unfolded = open.then_some(what);
                 // At the lower edge it would open out of sight
                 self.reveal = open;
                 self.dirty |= topic::SEARCH;

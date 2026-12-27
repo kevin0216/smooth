@@ -2,14 +2,12 @@
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
-use smooth_core::config::Order;
 use smooth_core::folders::{self, Folder};
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::Shortcut;
 use std::path::{Path, PathBuf};
 use windows::core::*;
 use windows::Win32::Foundation::*;
-use windows::Win32::Globalization::{LCMapStringEx, LCMAP_SORTKEY, NORM_IGNORECASE, NORM_IGNOREKANATYPE, NORM_IGNOREWIDTH, SORT_DIGITSASNUMBERS};
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
@@ -33,27 +31,6 @@ pub struct App {
     /// its folder in the Start menu, if there is one
     pub folder: String,
     pub remove: Remove,
-}
-
-/// what names are sorted by: letters first, then kana, then Chinese characters in this order
-pub fn sort_key(name: &str, order: Order) -> Vec<u8> {
-    let by = match order {
-        Order::Windows => PCWSTR::null(),
-        Order::Strokes => w!("zh-TW"),
-        Order::Pinyin => w!("zh-CN"),
-        Order::Zhuyin => w!("zh-TW_pronun"),
-        Order::Japanese => w!("ja-JP"),
-    };
-    let how = LCMAP_SORTKEY | (NORM_IGNORECASE | NORM_IGNOREWIDTH | NORM_IGNOREKANATYPE | SORT_DIGITSASNUMBERS).0;
-    let wide: Vec<u16> = name.encode_utf16().collect();
-    let map = |to: Option<&mut [u16]>| unsafe { LCMapStringEx(by, how, &wide, to, None, None, LPARAM(0)) }.max(0) as usize;
-    // The length is that of the key in bytes, so half of the characters stay empty
-    let mut key = vec![0; map(None)];
-    let n = map(Some(&mut key));
-    key.iter().flat_map(|c| c.to_le_bytes()).take(n).collect()
-}
-pub fn sort(apps: &mut [App], order: Order) {
-    apps.sort_by_cached_key(|a| sort_key(&a.name, order));
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -591,27 +568,6 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn sorted<'a>(names: &[&'a str], order: Order) -> Vec<&'a str> {
-        let mut v = names.to_vec();
-        v.sort_by_cached_key(|n| sort_key(n, order));
-        v
-    }
-    #[test]
-    fn letters_come_first_and_go_by_the_alphabet() {
-        let names = ["設定", "zoo", "カメラ", "Édition", "10 apps", "Dune", "east", "2 apps", "かな", ""];
-        // The first one depends on the region of this computer
-        for order in &Order::ALL[1..] {
-            assert_eq!(sorted(&names, *order), ["", "2 apps", "10 apps", "Dune", "east", "Édition", "zoo", "かな", "カメラ", "設定"], "{order:?}");
-        }
-    }
-    #[test]
-    fn chinese_characters_go_by_strokes_or_sound() {
-        let names = ["中", "安", "人", "包", "一", "大"];
-        assert_eq!(sorted(&names, Order::Strokes).concat(), "一人大中包安");
-        assert_eq!(sorted(&names, Order::Pinyin).concat(), "安包大人一中");
-        assert_eq!(sorted(&names, Order::Zhuyin).concat(), "包大中人安一");
-        assert_eq!(sorted(&names, Order::Japanese).concat(), "安一人大中包");
-    }
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };
