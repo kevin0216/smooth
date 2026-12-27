@@ -7,8 +7,9 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
-- The bar shows the input method you type with, and whether it writes signs of the language or letters, such as あ or A. Click it to
-  change either. It is there if you have more than one input method or keyboard layout, or write Japanese, Chinese or Korean.
+- The bar shows the input method you type with, and whether it writes signs of the language or letters, such as あ or A. A click on that
+  sign switches between the two, and a click on the language lists your input methods. It is there if you have more than one input method
+  or keyboard layout, or write Japanese, Chinese or Korean.
 - Win+Space goes through your input methods in a list of its own. Shift goes back, letting go of Win switches, and Esc keeps the one you had.
   To leave these keys to Windows, turn them off under Settings → Shortcuts.
 - Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
@@ -67,6 +68,11 @@ those who use Smooth: what they will notice, in plain words.
   what you chose under Settings → Shortcuts. The volume keys and Win+Space stay with Windows there.
 - Quick settings notice at once when the power plan changes, and show its name if Windows has no power modes for it. A long list of plans scrolls.
 - Start shows the picture of your Windows account beside your name. It shows a letter only if you have no picture.
+- When the bar gets tight, processor, memory and disk take less room before anything has to go. First they show only their number, then
+  only a ring with their sign in it. Point at a ring to read the numbers.
+- Start is there at once, with the icons of its apps and your recent files. Typing in it takes less work too.
+- While the screen is off or locked, Smooth does next to nothing.
+- After you sign in, the bar has the colour of your desktop picture from the beginning.
 
 ### Fixed
 
@@ -75,6 +81,26 @@ those who use Smooth: what they will notice, in plain words.
 - The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
 - Wi-Fi networks can be joined with a key of 64 digits instead of a password.
 - Smooth no longer makes Windows write to the disk all the time while it looks for new notifications.
+- The screen no longer turns black for a moment when something of Smooth is closed right after it has opened. The window manager of Windows
+  crashed over that. If it ever starts again for another reason, the bar comes back by itself.
+- If a part of the bar or a panel could not be painted, it is painted again soon. It used to stay empty, or something of it stayed on the
+  screen for good.
+- The volume and its keys, the player, and the sign for the microphone work again after sleep, and when the sound of Windows has started anew.
+- The bar no longer stands still while a large picture is copied or pasted, while another program keeps the clipboard busy, or while the disk
+  is slow. Neither do Wi-Fi and Bluetooth while Windows asks whether Smooth may know where you are.
+- If Smooth should stand still all the same, Windows soon has its keys and its taskbar back, until Smooth goes on. If it does not within two
+  minutes, it starts again.
+- Alt+Tab no longer stays open when Alt was let go of on the lock screen or in a window that runs as administrator, and works when you press
+  it twice in a row.
+- A password copied from a password manager can be pasted into the fields of Smooth, such as the one for a Wi-Fi network. It is still not kept
+  in the list of what you copied.
+- The settings no longer jump back after you have scrolled them.
+- A file on a computer that is switched off no longer holds up the recent files and all other pictures.
+- A picture you drag into a program no longer covers the question that program asks.
+- The button for Wi-Fi, Bluetooth or mobile data goes back if Windows does not let it be switched.
+- Notifications are there as soon as Windows allows Smooth to read them, and Home no longer says that they are not shared.
+- After a change of the screens, Alt+Tab has live pictures again, and the brightness of an HDR screen can still be changed.
+- Smooth no longer stops looking for new versions when it was busy at that moment.
 
 ## 0.6.0
 

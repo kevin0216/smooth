@@ -122,7 +122,11 @@ You can also use *Settings → Bar → Tray icons*. Pinned icons appear together
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 
 With more than one input method or keyboard layout, the bar shows the one you type with. For Japanese, Chinese and Korean it also shows
-whether you write signs of the language or letters, such as `あ` or `A`. Click it to change either.
+whether you write signs of the language or letters, such as `あ` or `A`. A click on that sign switches between the two, and a click on
+the language lists your input methods.
+
+When the bar gets tight, processor, memory and disk shrink to a ring with their sign in it before anything has to go. Point at a ring to
+read the numbers.
 
 With a modem for mobile data, the bar shows its signal: dim while something else is in use, and with the kind of network, such as `LTE`,
 while you are online with it. *Mobile data* in quick settings switches it on and off.
@@ -137,6 +141,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 - What the taskbar was like is written down **before** it is hidden.
 - A second, tiny process waits for the first. When Smooth quits, crashes or is killed, even together with its process tree, that one
   puts the taskbar back. After a crash it also starts Smooth again, unless it had been running for less than a minute.
+- If Smooth stands still, Windows has its keys and its taskbar back within 15 seconds, for as long as that lasts.
 - No system file is touched, nothing is injected into other programs, no administrator rights are needed.
 - If all else fails: `smooth --restore`.
 

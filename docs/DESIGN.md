@@ -58,6 +58,11 @@ blur between backdrop and tint that takes care of those (`Glass::over`).
 interrupted, the model supplies the position and the velocity at that moment and the next spring starts from there. This avoids asking
 the compositor, whose answer would be a frame old.
 
+It is also why every spring is told where it begins (`compose/pose.rs`, the only place that makes them). The compositor would find out by itself,
+but only at the moment the spring is to run. If what it moves is gone by then, the window manager crashes and takes the whole screen along. All it
+takes is a panel that is closed within the frame in which it has opened. So a `Pose` keeps the models for the place, the size and the angle of
+a visual. Curves, such as a fade or the hop of an icon, may look for their beginning themselves.
+
 Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
 oscillation.
 
@@ -96,9 +101,24 @@ Direct2D draws into composition surfaces. The device is WARP, Windows' software 
 rarely change, and on the computer this was written on the driver of a hardware device alone took the program from 31 to 110 MB. The blur, the springs and the blending are done by
 the compositor on the graphics card either way. The device can be lost at any time, so everything on it can be rebuilt.
 
+Painting can also fail. Then the rest is painted all the same, and what is missing gets a new page a moment later, then with more and more time in
+between. Every fifth attempt makes everything anew, down to the connection to the window manager. The same happens when that one has started
+again (`WM_DWMCOMPOSITIONCHANGED`), as it knows nothing of what was there. If it is not ready yet, it is asked again every two seconds. Whatever is
+dropped takes itself out of the picture, so nothing stays on the screen when something goes wrong halfway.
+
+What nobody can see is not painted: while the screens are off or locked, or the bar is away. A screen only notes the topics (`Overlay::missed`) and
+makes up for them later. With the screens off, only the clock is painted once a minute, which brings everything else along. Windows may be wrong
+about that, so whoever presses a key or a button counts as somebody who sees. And whoever wants to know where something is on a bar that is away has
+to bring it up to date first (`catch_up`).
+
 Icons are taken straight from the files they are in. The usual way, `IShellItemImageFactory`, leaves every icon it has touched in a list of the shell's, at
 256×256 and for as long as the process lives, which made 48 MB for some 230 apps.
 A program with no icon in its file is asked for the one its window shows.
+
+Icons come in one by one, dozens of them when Start opens, so they are painted together, every 60 ms at most. The first page of Start is
+prepared five seconds after the list of apps has come (`views::start::ahead`), with the icons, the recent files and the programs that search knows.
+Pictures of files on other computers have a thread to themselves, because one that is switched off lets everybody wait. For the same reason, a recent
+file on a drive of the network is listed without a look whether it is still there.
 
 ## The loop
 
@@ -118,7 +138,17 @@ Four things learned the hard way:
 - the dispatcher queue controller must live as long as its thread;
 - do not touch the compositor in a tick that changes nothing, because every touch makes it draw a frame.
 
-Slow work (files, network, icons, sound, media) lives on other threads and answers with messages.
+Slow work (files, network, icons, sound, media) lives on other threads and answers with messages. Some of that is easy to overlook:
+
+- The files of the shell are written by the thread `disk`, in order. The interface hands over the text and goes on. Only when it ends does it wait
+  for them, two seconds at most. If something goes wrong with one of them, the others are written all the same (`util::worker`).
+- The clipboard belongs to whoever has opened it, and what is on it may come from a program that takes its time. So all of it happens on the
+  thread `clipboard` (`jobs::Board`). The interface waits a quarter of a second for text, and lets others talk to its windows meanwhile (`util::wait`).
+  Pictures are converted before it is opened, or after it has been closed.
+- A service of Windows that hangs never answers. `util::answer` gives up after 15 seconds, so that the thread that has asked can go on.
+
+Windows tells every window about new settings, screens and devices, and a new taskbar as well. Only one of ours listens (`util::HOST`), or everything
+would be done several times over.
 
 ## Keys
 
@@ -131,6 +161,9 @@ Windows opens its own Start when Win is released and no other key came in betwee
 run, even minimised, Windows takes no keys from other programs. That is tried out at every press of Win. If it fails, Windows never hears
 that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). What would only show up on the bar, such as
 the volume, stays with Windows in a game, where there is no bar.
+
+If the interface stands still, nobody would answer the keys. So the hook asks Windows about it (`util::stuck`), and leaves them all to Windows for
+as long as that lasts. Keys that are older than five seconds when the interface gets to them are forgotten.
 
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. The keys for the
 brightness never reach a program either. So the pill speaks instead of that window, which is hidden (`platform/bubble.rs`).
@@ -153,13 +186,23 @@ while somebody is at the computer. It asks the window with the keyboard for its 
 that does not answer within a tenth of a second has none. With one plain keyboard there is nothing to tell apart, so nothing is asked.
 
 The method and the mode chosen in the panel are meant for the program below. So the panel closes, and the switch waits until that program has had the
-keyboard back for a moment. Without the wait, its text field kept the mode of the method before.
+keyboard back for a moment. Without the wait, its text field kept the mode of the method before. A click on the sign on the bar takes the keyboard
+from nobody, so there the mode changes at once.
 
 Win+Space marks a method in a list, and letting go of Win switches. This list never takes the keyboard, so nothing has to wait, and as long as a
 method is marked the hook passes on the arrows and Esc (`Key::Method`). Win can also be let go of where the hook does not see it, such as on the lock
 screen. So the list looks whether Win is still down before it closes, and switches by itself if it is not.
 
 `core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch.
+
+## The row
+
+All islands are one row, and the apps take what the others leave. When that is too little for them, processor, memory and disk say less: first a ring
+and a number, then only the ring with the sign in it (`views/bar.rs`, `Form`). The one furthest from the pill begins, and all of them are
+rings before anybody has to go. Which form an island has follows from the width it was given, so the row is the only one to decide.
+
+An island that grows into a panel pushes the others aside. It gives way first (`hold_for`), as long as it covers the place it has come from. Then
+the gauges shrink, and only then does the outermost island leave.
 
 ## Handing on the keyboard
 
@@ -246,6 +289,8 @@ goes, and a screenshot that nobody took flies back into the pill.
 4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
 5. At sign-in Smooth is there before the taskbar. There is no state to write down yet, and a made-up one would replace what the user has chosen.
    So `hide` only remembers that it is wanted, and the same broadcast makes up for it.
+6. If the interface stands still, the thread of our tray host notices, which looks every two seconds. After four looks it brings the taskbar back, and
+   the interface hides it again once it goes on. After two minutes it ends the program as if it had crashed, and the guard starts it again.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
@@ -266,7 +311,7 @@ At the next start, the entry of an earlier version becomes a task, unless Task M
 So early, some of Windows is not there yet:
 
 - Services for sound, players, notifications and the network may not answer. `util::patiently` asks again for about a minute.
-- The wallpaper is known to Explorer only, and is asked for in the same way.
+- The wallpaper is known to Explorer only, and is asked for in the same way. Until then the bar has its colour of the last time (`accent.txt`).
 - Our tray host waits for the taskbar, see below. If there is none after a minute, it has to do without.
 - Weather, calendars and the like wait for a connection, five seconds at most.
 
@@ -321,6 +366,9 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 The layout of those requests is not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project
 (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
+
+Some programs change their icon many times a second. Only the pictures that differ are taken over, and nothing is painted for an icon that is not
+on show.
 
 The number on the button of a chat program comes another way. `ITaskbarList` asks the first `Shell_TrayWnd` for the window that keeps the list of
 tasks, in the property `TaskbandHWND`, and sends its requests there. Ours names a window of our own, which keeps the small picture of
@@ -444,6 +492,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
+| `accent.txt` | the colour of the desktop picture, for the next start |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
@@ -454,7 +503,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
-  `menu-system`, `pill-idle`, `pill-dot`…
+  `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
