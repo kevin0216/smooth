@@ -29,6 +29,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Better
 
+- Alt+Tab has a new look: your windows are side by side in a row that rolls out of the bar, each with its icon, title and app below the
+  picture and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
 - The battery on the bar is larger and easier to read. It is green with a large bolt while it charges, red when it is almost empty, and
   yellow while Windows saves energy, plugged in or not.
 - Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows

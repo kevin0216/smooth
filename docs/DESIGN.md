@@ -36,7 +36,9 @@ One pair per screen, however many islands there are, is what makes a pill able t
 resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
 Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
-Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
+Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`). Nothing we paint can be above
+them, so the cards of Alt+Tab go to the window manager as a whole (`compose/deck.rs`): picture, number, button, names, and the frame
+around the chosen one.
 
 ## Glass
 
@@ -71,6 +73,12 @@ Three things move on layers of their own, so that they never have to know about 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.
+
+The cards of Alt+Tab are in a tree of their own, which knows no springs and nothing of the glass below. It gets the same movement as
+a curve in pieces of 16 ms, calculated from the model of the spring, and keeps to the edge of the glass that way. Cards that are ahead
+of glass that grows stick out of it. So new ones are handed over as soon as they are painted, and their movement last, right before the
+loop waits and after the glass, which the compositor sends as soon as the thread looks for messages. Even in the same frame the cards
+set out earlier, so they wait for 12 ms.
 
 If Windows is set to show no animations, values jump and only short fades remain.
 

@@ -60,7 +60,7 @@ another one. The settings can turn the list into a grid. The button beside *All 
 the Start menu of Windows; a click opens one in place. Names in Chinese characters come after those from A to Z, in the order
 Windows has for them or one you choose in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Alt+Tab** rolls a row of live windows out of the bar. Type to find one, press its number to jump there, Delete to close it.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
