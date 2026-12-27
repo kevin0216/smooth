@@ -804,6 +804,15 @@ impl Page {
         }
     }
 
+    /// whether that frame is where this place is now
+    pub fn focused(&self, k: f32, p: Place) -> bool {
+        let frame = match p {
+            Place::Chrome(_) => self.focus.as_ref(),
+            Place::Body(_) => self.body.as_ref().and_then(|b| b.focus.as_ref()),
+        };
+        self.spot(p).is_some_and(|s| frame.and_then(|f| f.at()) == Some(px(s.r, k)))
+    }
+
     /// Bring what is selected or open in the scrolled part into view.
     pub fn reveal(&mut self, cx: &Cx, w: &What) -> Result<()> {
         match self.body.as_mut().and_then(|b| Some((b.out.ring.map(|r| r.0).or(b.out.open)?, b))) {

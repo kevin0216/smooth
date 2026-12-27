@@ -1083,8 +1083,12 @@ impl App {
                 }
             }
         } else if let Some((w, slot, p)) = self.focus {
-            let there = self.index(w).is_some_and(|n| self.screens[n].spot(slot, p).is_some());
-            self.show_focus(there.then_some((w, slot, p)));
+            let at = self.index(w).map(|n| &self.screens[n]);
+            let there = at.is_some_and(|s| s.spot(slot, p).is_some());
+            // Shown again it would also be brought into view again, away from where the wheel has scrolled to
+            if !at.is_some_and(|s| s.surface(slot).is_some_and(|f| f.page.focused(s.scale, p))) {
+                self.show_focus(there.then_some((w, slot, p)));
+            }
         }
         if let (Some((w, x, y)), Grab::None) = (self.pointer, &self.grab) {
             if let Some(n) = self.index(w) {
