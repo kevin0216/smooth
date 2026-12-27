@@ -865,6 +865,7 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 let _ = self.to.audio.send(audio::Cmd::Again);
                 let _ = self.to.media.send(media::Cmd::Check);
+                os::privacy::again();
                 self.power();
                 self.refresh_power();
             }

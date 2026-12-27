@@ -1,6 +1,7 @@
 //! Which programs are using the microphone or the camera right now.
 use crate::audio::Ears;
 use crate::Post;
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Registry::*;
@@ -55,6 +56,16 @@ fn using(what: &str) -> Vec<String> {
     out
 }
 
+/// set to listen to the sound system from scratch
+static AGAIN: AtomicIsize = AtomicIsize::new(0);
+/// The computer was asleep: a sound system that has started again since does not know who wanted to hear of it.
+pub fn again() {
+    let e = HANDLE(AGAIN.load(Relaxed) as _);
+    if !e.is_invalid() {
+        let _ = unsafe { SetEvent(e) };
+    }
+}
+
 /// Reports now and on every change - sleeps in between.
 pub fn watch(post: Post<InUse>) {
     crate::util::thread("privacy", move || unsafe {
@@ -62,9 +73,14 @@ pub fn watch(post: Post<InUse>) {
         if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(STORE), None, KEY_NOTIFY | KEY_READ, &mut k).is_err() {
             return;
         }
-        let (Ok(e), Ok(mic)) = (CreateEventW(None, false, false, None), CreateEventW(None, false, false, None)) else { return };
+        let event = || CreateEventW(None, false, false, None);
+        let (Ok(e), Ok(mic), Ok(again)) = (event(), event(), event()) else { return };
+        AGAIN.store(again.0 as isize, Relaxed);
         // Not every version of Windows writes down who uses the microphone, so we check the sound system.
-        let mut ears = Ears::new(move || drop(SetEvent(mic))).ok();
+        let hear = || Ears::new(move || drop(SetEvent(mic))).ok();
+        let mut ears = hear();
+        // At sign-in it may not be there yet
+        let mut waits = vec![32_000, 16_000, 8000, 4000, 2000];
         let mut last = InUse::default();
         let mut written = true;
         loop {
@@ -80,9 +96,13 @@ pub fn watch(post: Post<InUse>) {
                 last = now.clone();
                 post(now);
             }
-            let woke = WaitForMultipleObjects(&[e, mic], false, INFINITE);
+            let wait = if ears.is_none() { waits.pop() } else { None };
+            let woke = WaitForMultipleObjects(&[e, mic, again], false, wait.unwrap_or(INFINITE));
             if woke == WAIT_FAILED {
                 return;
+            }
+            if woke == WAIT_TIMEOUT || woke.0 == WAIT_OBJECT_0.0 + 2 {
+                ears = hear();
             }
             written = woke == WAIT_OBJECT_0;
         }

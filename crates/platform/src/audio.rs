@@ -204,11 +204,8 @@ impl Ears {
     pub fn recording(&mut self) -> Vec<String> {
         let (on_new, on_state): (IAudioSessionNotification, IAudioSessionEvents) = (self.listener.to_interface(), self.listener.to_interface());
         let mut out = vec![];
+        self.let_go();
         unsafe {
-            for (m, list) in self.held.drain(..) {
-                let _ = m.UnregisterSessionNotification(&on_new);
-                list.iter().for_each(|c| drop(c.0.UnregisterAudioSessionNotification(&on_state)));
-            }
             let Ok(all) = self.e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return out };
             for d in (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()) {
                 let Ok(m) = d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
@@ -224,6 +221,22 @@ impl Ears {
         out.sort();
         out.dedup();
         out
+    }
+    /// stop listening to what is there
+    fn let_go(&mut self) {
+        let (on_new, on_state): (IAudioSessionNotification, IAudioSessionEvents) = (self.listener.to_interface(), self.listener.to_interface());
+        for (m, list) in self.held.drain(..) {
+            unsafe {
+                let _ = m.UnregisterSessionNotification(&on_new);
+                list.iter().for_each(|c| drop(c.0.UnregisterAudioSessionNotification(&on_state)));
+            }
+        }
+    }
+}
+impl Drop for Ears {
+    fn drop(&mut self) {
+        self.let_go();
+        let _ = unsafe { self.e.UnregisterEndpointNotificationCallback(&self.listener.to_interface::<IMMNotificationClient>()) };
     }
 }
 
