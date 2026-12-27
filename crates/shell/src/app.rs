@@ -1319,10 +1319,12 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
+            Msg::Recent(v) if st.recent == v => {}
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            Msg::Programs(v) if st.programs == v => {}
             Msg::Programs(v) => {
                 st.programs = v;
                 self.refresh_search();
