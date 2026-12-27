@@ -1,9 +1,10 @@
 //! Small things that move on top of painted content. The compositor runs all of them; once
 //! started they cost the program nothing. Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, go, put, span, ui_color};
+use crate::glass::{fade, span, ui_color};
 use crate::painter::TextStyle;
-use smooth_motion::Spring;
+use crate::pose::go;
+use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
@@ -20,22 +21,6 @@ fn v3(x: f32, y: f32) -> Vector3 {
     Vector3 { X: x, Y: y, Z: 0.0 }
 }
 
-/// Move a visual to a place, on a spring or at once.
-pub fn glide(v: &impl Interface, x: f32, y: f32, on: Option<Spring>) -> Result<()> {
-    let v: Visual = v.cast()?;
-    match on {
-        Some(s) => {
-            go(&v, h!("Offset.X"), None, x, Some(s), Duration::ZERO)?;
-            go(&v, h!("Offset.Y"), None, y, Some(s), Duration::ZERO)
-        }
-        None => {
-            v.SetOffset(v3(x, y))?;
-            put(&v, h!("Offset.X"), x)?;
-            put(&v, h!("Offset.Y"), y)
-        }
-    }
-}
-
 /// A rounded outline or highlight that glides from place to place.
 pub struct Frame {
     pub visual: ShapeVisual,
@@ -43,7 +28,10 @@ pub struct Frame {
     shape: CompositionSpriteShape,
     line: f32,
     at: Cell<Option<Rect>>,
+    /// left and upper edge, width and height on their way
+    sides: [Cell<Animated>; 4],
 }
+const SIDES: [&HSTRING; 4] = [h!("Offset.X"), h!("Offset.Y"), h!("Size.X"), h!("Size.Y")];
 
 impl Frame {
     /// `line`: thickness of the outline; 0 for a filled highlight.
@@ -58,7 +46,7 @@ impl Frame {
             shape.SetStrokeThickness(line)?;
         }
         visual.Shapes()?.Append(&shape)?;
-        let f = Frame { visual, geo, shape, line, at: Cell::new(None) };
+        let f = Frame { visual, geo, shape, line, at: Cell::new(None), sides: [0.0; 4].map(|v| Cell::new(Animated::new(v))) };
         f.color(gfx, col)?;
         Ok(f)
     }
@@ -83,30 +71,26 @@ impl Frame {
         let a = r.inset(i, i);
         let q = (radius - i).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         self.geo.SetCornerRadius(v2(q, q))?;
-        match on.filter(|_| was.is_some()) {
-            Some(k) => self.shape_to(a, k)?,
-            None => {
-                self.geo.SetOffset(v2(a.x, a.y))?;
-                self.geo.SetSize(v2(a.w, a.h))?;
-                Self::parts(a).into_iter().try_for_each(|(n, v)| put(&self.geo, n, v))?;
-            }
+        let on = on.filter(|_| was.is_some());
+        if on.is_none() {
+            self.geo.SetOffset(v2(a.x, a.y))?;
+            self.geo.SetSize(v2(a.w, a.h))?;
         }
+        self.shape_to(a, on)?;
         if was.is_none() {
             fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
         }
         Ok(())
     }
-    fn shape_to(&self, a: Rect, on: Spring) -> Result<()> {
-        Self::parts(a).into_iter().try_for_each(|(n, v)| go(&self.geo, n, None, v, Some(on), Duration::ZERO))
-    }
-    fn parts(a: Rect) -> [(&'static HSTRING, f32); 4] {
-        [(h!("Offset.X"), a.x), (h!("Offset.Y"), a.y), (h!("Size.X"), a.w), (h!("Size.Y"), a.h)]
+    fn shape_to(&self, a: Rect, on: Option<Spring>) -> Result<()> {
+        let to = SIDES.iter().zip(&self.sides).zip([a.x, a.y, a.w, a.h]);
+        to.into_iter().try_for_each(|((n, at), v)| go(&self.geo, &[*n], at, None, v, on, Duration::ZERO))
     }
     /// Draw in by `by` under a finger, and out again with 0.
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
         let i = self.line / 2.0 + by;
         match (self.at.get(), on) {
-            (Some(r), Some(s)) => self.shape_to(r.inset(i, i), s),
+            (Some(r), Some(_)) => self.shape_to(r.inset(i, i), on),
             _ => Ok(()),
         }
     }

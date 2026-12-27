@@ -7,9 +7,11 @@ pub mod glass;
 pub mod painter;
 pub mod parts;
 pub mod play;
+pub mod pose;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
 pub use glass::{Backdrop, Glass, GlassStyle, Shape};
 pub use painter::{Align, Bitmap, Painter, TextStyle};
+pub use pose::Pose;
 pub use thumbs::Thumbs;

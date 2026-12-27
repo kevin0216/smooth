@@ -4,6 +4,7 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::pose::{spring, Pose};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -143,6 +144,7 @@ impl Way {
 pub struct Glass {
     gfx: Rc<Gfx>,
     pub root: ContainerVisual,
+    pose: Pose,
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
@@ -220,6 +222,7 @@ impl Glass {
         root.SetIsVisible(false)?;
         Ok(Glass {
             gfx: gfx.clone(),
+            pose: Pose::of(&root)?,
             root,
             props,
             backdrop,
@@ -397,7 +400,7 @@ impl Glass {
         self.fade_until.set(None);
         self.root.SetIsVisible(true)?;
         fade(&self.root, None, 1.0, Duration::ZERO, Duration::ZERO)?;
-        scale(&self.root, None, 1.0, None, Duration::ZERO)
+        self.pose.scale(None, 1.0, None, Duration::ZERO)
     }
     pub fn hide(&self) -> Result<()> {
         self.visible.set(false);
@@ -411,14 +414,14 @@ impl Glass {
         }
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
-        scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
+        self.pose.scale(None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
     }
     /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
     pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {
         if self.lifted.replace(dy) == dy {
             return Ok(());
         }
-        go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
+        self.pose.rise(None, dy, on, Duration::ZERO)
     }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
@@ -437,7 +440,7 @@ impl Glass {
         }
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
-        zoom(&self.root, Some(0.93), 1.0, time)
+        self.pose.zoom(Some(0.93), 1.0, time)
     }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
@@ -446,7 +449,7 @@ impl Glass {
         self.visible.set(false);
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
-        zoom(&self.root, None, 0.96, time)
+        self.pose.zoom(None, 0.96, time)
     }
     /// The shape rolled up into the edge that stays
     fn rolled(&self, s: Shape) -> Shape {
@@ -487,19 +490,11 @@ impl Glass {
 }
 
 /// Run one number on a spring in the compositor, starting from where it is and how fast it moves.
-pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: &mut Animated, target: f32, spring: Option<Spring>, now: Instant) -> Result<()> {
+pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: &mut Animated, target: f32, on: Option<Spring>, now: Instant) -> Result<()> {
     let from = a.value(now);
-    let v = a.go(now, target, spring);
-    match spring {
-        Some(s) if !a.settled(now) => {
-            let x = c.CreateSpringScalarAnimation()?;
-            x.SetDampingRatio(s.zeta)?;
-            x.SetPeriod(span(s.period()))?;
-            x.SetInitialValue(&single(from)?)?;
-            x.SetInitialVelocity(v)?;
-            x.SetFinalValue(&single(target)?)?;
-            props.StartAnimation(name, &x)
-        }
+    let v = a.go(now, target, on);
+    match on {
+        Some(s) if !a.settled(now) => props.StartAnimation(name, &spring(c, s, (from, v), target)?),
         _ => {
             props.InsertScalar(name, target)?;
             put(props, name, target)
@@ -528,7 +523,7 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
 }
 
 /// Both sides of a visual's size, each animated on its own: other movements touch only one of them.
-const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
+pub(crate) const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
 
 pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
     let v: Visual = v.cast()?;
@@ -552,32 +547,6 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
     a.InsertKeyFrame(1.0, v)?;
     a.SetDuration(span(Duration::from_millis(1)))?;
     o.StartAnimation(name, &a)
-}
-
-/// Send one number of something to a value: on a spring that starts from where it is, as fast as it
-/// moves, or from `from`; without a spring at once. It sets out `after` a while.
-pub fn go(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
-    let o: CompositionObject = o.cast()?;
-    let c = o.Compositor()?;
-    // A spring without a way to go would not even start, and leave everything as it is.
-    let Some(s) = on.filter(|_| from != Some(to)) else {
-        return put(&o, name, to);
-    };
-    let a = c.CreateSpringScalarAnimation()?;
-    a.SetDampingRatio(s.zeta)?;
-    a.SetPeriod(span(s.period()))?;
-    a.SetFinalValue(&single(to)?)?;
-    if let Some(f) = from {
-        a.SetInitialValue(&single(f)?)?;
-    }
-    if !after.is_zero() {
-        a.SetDelayTime(span(after))?;
-        a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
-    }
-    o.StartAnimation(name, &a)
-}
-pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
-    SIDES.iter().try_for_each(|n| go(v, n, from, to, on, after))
 }
 
 /// Quick start, long soft landing.

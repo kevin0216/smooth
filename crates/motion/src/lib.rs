@@ -91,6 +91,10 @@ impl Animated {
             self.from
         }
     }
+    /// the same movement, setting out with a push
+    pub fn pushed(self, velocity: f32) -> Self {
+        Self { velocity, instant: false, ..self }
+    }
     /// the same movement, setting out at another time
     pub fn since(self, start: Instant) -> Self {
         Self { start, ..self }
@@ -296,6 +300,16 @@ mod tests {
             b.go(t0 + wait, 300.0, Some(Spring::new(21.0, z)));
             assert_eq!((b.value(t0 + wait / 2), b.left(t0, 1.0)), (0.0, wait + there), "{z}: it has not set out yet");
         }
+    }
+    #[test]
+    fn a_push_leads_away_and_back() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut a = Animated::new(0.0);
+        a.go(t0, 0.0, Some(Spring::new(15.0, 0.7)));
+        assert!(a.settled(t0), "there is nowhere to go");
+        let a = a.pushed(180.0);
+        assert_eq!((a.settled(t0), a.at(t0)), (false, (0.0, 180.0)));
+        assert!(a.value(t0 + ms(60)) > 5.0 && a.value(t0 + ms(2000)) == 0.0);
     }
     #[test]
     fn velocity_is_the_derivative() {

@@ -1,7 +1,7 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
-use crate::{Bitmap, Gfx, Painter};
+use crate::glass::{fade, span, ui_color, Glass};
+use crate::{Bitmap, Gfx, Painter, Pose};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::Rect;
@@ -24,6 +24,7 @@ pub struct Away {
 /// happens inside, so neither has to know about the other.
 pub struct Carrier {
     pub visual: ContainerVisual,
+    pose: Pose,
     /// From when on nothing of it can be seen.
     gone: Cell<Option<Instant>>,
 }
@@ -33,7 +34,7 @@ impl Carrier {
         let visual = gfx.compositor.CreateContainerVisual()?;
         visual.Children()?.InsertAtTop(&glass.root)?;
         glass.rest(&visual.cast()?)?;
-        Ok(Carrier { visual, gone: Cell::new(None) })
+        Ok(Carrier { pose: Pose::of(&visual)?, visual, gone: Cell::new(None) })
     }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
@@ -45,28 +46,30 @@ impl Carrier {
         let hidden = self.gone.take().is_some_and(|t| Instant::now() >= t);
         let start = |v| hidden.then_some(v);
         let after = if hidden { after } else { Duration::ZERO };
-        go(&self.visual, h!("Offset.X"), start(from.x), 0.0, on, after)?;
-        go(&self.visual, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
-        scale(&self.visual, start(from.scale), 1.0, on, after)?;
+        self.pose.slide(start(from.x), 0.0, on, after)?;
+        self.pose.rise(start(from.y), 0.0, on, after)?;
+        self.pose.scale(start(from.scale), 1.0, on, after)?;
         fade(&self.visual, start(0.0), 1.0, time, after)
     }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));
-        go(&self.visual, h!("Offset.X"), None, to.x, on, after)?;
-        go(&self.visual, h!("Offset.Y"), None, to.y, on, after)?;
-        scale(&self.visual, None, to.scale, on, after)?;
+        self.pose.slide(None, to.x, on, after)?;
+        self.pose.rise(None, to.y, on, after)?;
+        self.pose.scale(None, to.scale, on, after)?;
         fade(&self.visual, None, 0.0, time, after)
     }
 }
 
 /// Leave the ground and land again, `up` pixels high, squashed a little on both occasions.
 /// The centre point of the visual is where it stands.
-pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
+pub fn hop(p: &Pose, up: f32, time: Duration) -> Result<()> {
     if time.is_zero() {
         return Ok(());
     }
+    let v = &p.visual;
     let c = v.Compositor()?;
+    p.jump(time);
     let rise = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.2, Y: 0.75 }, Vector2 { X: 0.45, Y: 1.0 })?;
     let fall = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.55, Y: 0.0 }, Vector2 { X: 0.8, Y: 0.25 })?;
     let move_through = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
@@ -82,15 +85,11 @@ pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
     move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
 /// Sink by about `down` pixels and come back up: what it stands for went away.
-pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
-    let Some(s) = on else { return Ok(()) };
-    let a = v.Compositor()?.CreateSpringScalarAnimation()?;
-    a.SetDampingRatio(s.zeta)?;
-    a.SetPeriod(span(s.period()))?;
-    a.SetFinalValue(&single(0.0)?)?;
-    a.SetInitialVelocity(down * s.omega * 1.7)?;
-    v.StartAnimation(h!("Offset.Y"), &a)?;
-    scale(v, None, 1.0, on, Duration::ZERO)
+pub fn dip(p: &Pose, down: f32, on: Option<Spring>) -> Result<()> {
+    // Out of the air it comes down by itself
+    let Some(s) = on.filter(|_| !p.curved()) else { return Ok(()) };
+    p.push(down * s.omega * 1.7, s)?;
+    p.scale(None, 1.0, on, Duration::ZERO)
 }
 
 /// Round light, fading towards its rim.
@@ -122,7 +121,7 @@ fn afloat(gfx: &Rc<Gfx>, w: f32, h: f32, k: f32, draw: impl Fn(&mut Painter)) ->
 pub struct Held {
     /// Its origin is the pointer.
     pub root: ContainerVisual,
-    body: ContainerVisual,
+    body: Pose,
 }
 impl Held {
     /// `grip` is the place in the picture the pointer has it by.
@@ -132,23 +131,24 @@ impl Held {
         body.SetOffset(Vector3 { X: -grip.0, Y: -grip.1, Z: 0.0 })?;
         // The place below it can still be made out.
         body.SetOpacity(0.92)?;
-        if spring.is_some() {
-            scale(&body, Some(1.18), 1.0, spring, Duration::ZERO)?;
-        }
         let root = gfx.compositor.CreateContainerVisual()?;
         root.Children()?.InsertAtTop(&body)?;
+        let body = Pose::of(&body)?;
+        if spring.is_some() {
+            body.scale(Some(1.18), 1.0, spring, Duration::ZERO)?;
+        }
         Ok(Held { root, body })
     }
     pub fn at(&self, x: f32, y: f32) -> Result<()> {
         self.root.SetOffset(Vector3 { X: x, Y: y, Z: 0.0 })
     }
     pub fn lean(&self, degrees: f32, spring: Option<Spring>) -> Result<()> {
-        go(&self.body, h!("RotationAngleInDegrees"), None, degrees, spring, Duration::ZERO)
+        self.body.turn(degrees, spring)
     }
     /// It goes into what it was dropped on.
     pub fn leave(&self, spring: Option<Spring>, time: Duration) -> Result<()> {
-        scale(&self.body, None, 0.35, spring, Duration::ZERO)?;
-        fade(&self.body, None, 0.0, time, Duration::ZERO)
+        self.body.scale(None, 0.35, spring, Duration::ZERO)?;
+        fade(&self.body.visual, None, 0.0, time, Duration::ZERO)
     }
 }
 

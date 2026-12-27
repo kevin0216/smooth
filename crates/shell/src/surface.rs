@@ -3,10 +3,10 @@
 use crate::state::{Field, State, What};
 use crate::ui::{draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::glass::{fade, zoom};
+use smooth_compose::parts::{soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
-use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
@@ -61,12 +61,16 @@ pub enum Place {
 struct Body {
     clip: ContainerVisual,
     scroller: ContainerVisual,
+    /// How far the scroller has got.
+    way: Pose,
     strips: BTreeMap<i32, Layer>,
     hover: Frame,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
     thumb: SpriteVisual,
+    /// Where the thumb is.
+    spot: Pose,
     area: Rect,
     total: f32,
     scroll: f32,
@@ -91,7 +95,8 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        let (way, spot) = (Pose::of(&scroller)?, Pose::of(&thumb)?);
+        Ok(Body { clip, scroller, way, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, spot, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -129,7 +134,7 @@ impl Body {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    soft_edges(cx.gfx, l, &self.way.visual, top, self.area.h * k, self.total * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -189,7 +194,7 @@ impl Body {
         let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
         let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
         self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
-        glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
+        self.spot.glide(((self.area.w - 4.0) * k).round(), y * k, spring)
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -198,7 +203,7 @@ impl Body {
         }
         self.scroll = to;
         self.paint(cx, w, false)?;
-        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+        self.way.glide(0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
@@ -212,16 +217,22 @@ impl Body {
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
         self.paint(cx, w, false)?;
-        glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
+        self.way.glide(0.0, -(self.scroll * cx.scale).round(), None)?;
         self.mark(cx.scale, None)
     }
 }
 
-/// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
-/// the pointer, the picture inside gives way and hops.
+/// A picture has two parts: the outer one glides to its place and grows under the pointer, the picture
+/// inside gives way and hops.
+struct Pic {
+    holder: Pose,
+    layer: Layer,
+    inner: Pose,
+}
+/// A sprite on screen.
 struct Live {
     sprite: Sprite,
-    pic: Option<(ContainerVisual, Layer)>,
+    pic: Option<Pic>,
     dot: Option<Frame>,
     /// The badge on the picture.
     badge: Option<Layer>,
@@ -245,6 +256,8 @@ pub const STEP: f32 = 6.0;
 pub struct Page {
     root: ContainerVisual,
     above: ContainerVisual,
+    /// Where the two are along the edge, if that is not up to the glass.
+    poses: [Pose; 2],
     chrome: Layer,
     size: Rect,
     /// where along the edge it is or is heading, if that is not up to the glass
@@ -274,6 +287,7 @@ impl Page {
         glass.content.Children()?.InsertAtTop(&root)?;
         glass.above.Children()?.InsertAtTop(&above)?;
         Ok(Page {
+            poses: [Pose::of(&root)?, Pose::of(&above)?],
             root,
             above,
             chrome,
@@ -305,7 +319,7 @@ impl Page {
         }
         let on = on.filter(|_| self.x.is_some());
         self.x = Some(to);
-        [&self.root, &self.above].into_iter().try_for_each(|v| go(v, h!("Offset.X"), None, to, on, Duration::ZERO))
+        self.poses.iter().try_for_each(|p| p.slide(None, to, on, Duration::ZERO))
     }
 
     fn drop_part(&self, v: &impl Interface) {
@@ -358,7 +372,7 @@ impl Page {
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
-                        glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
+                        b.way.glide(0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
@@ -498,12 +512,12 @@ impl Page {
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
                     if live.pic.is_none() {
-                        let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
-                        holder.Children()?.InsertAtTop(&l.visual)?;
+                        let (holder, layer) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
+                        holder.Children()?.InsertAtTop(&layer.visual)?;
                         kids.InsertAtTop(&holder)?;
-                        live.pic = Some((holder, l));
+                        live.pic = Some(Pic { holder: Pose::of(&holder)?, inner: Pose::of(&layer.visual)?, layer });
                     }
-                    let (holder, l) = live.pic.as_ref().unwrap();
+                    let Pic { holder, layer: l, inner } = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
                         let more = if s.magnify { 2.0 } else { 1.0 };
@@ -513,7 +527,7 @@ impl Page {
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
-                        holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                        holder.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
                     // A part of the picture, so it grows and hops along, but larger than what the picture is painted on.
                     let place = s.badge.as_ref().zip(s.badge_at());
@@ -544,17 +558,17 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        holder.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            cx.lens.attach(&holder.visual, 92.0 * k, GROWTH)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
-                        glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                        holder.glide(r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
                     if fresh && !first {
-                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                        fade(&holder.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        inner.scale(Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
                     }
                 }
             }
@@ -564,9 +578,9 @@ impl Page {
         let out = cx.motion.popover();
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
-                (Some((holder, l)), _) => {
-                    zoom(&l.visual, None, 0.4, out)?;
-                    holder.cast()?
+                (Some(p), _) => {
+                    p.inner.zoom(None, 0.4, out)?;
+                    p.holder.visual.clone()
                 }
                 (_, Some(d)) => d.visual.cast()?,
                 _ => continue,
@@ -579,8 +593,8 @@ impl Page {
     }
     /// Put a held sprite under the pointer.
     pub fn carry(&self, key: &str, x: f32, k: f32) -> Result<()> {
-        if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
-            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+        if let Some((p, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
+            p.holder.glide(((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
         }
         Ok(())
     }
@@ -595,29 +609,28 @@ impl Page {
     }
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
-        let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
+        let Some(v) = self.sprites.get(key).and_then(|l| Some(&l.pic.as_ref()?.inner)) else { return Ok(()) };
         let up = if cx.st.cfg.bar.edge == Edge::Bottom { cx.scale } else { -cx.scale };
-        let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
-            Poke::Down => scale(&v, None, 0.8, cx.motion.feedback(), Duration::ZERO),
-            Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
-            Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
+            Poke::Down => v.scale(None, 0.8, cx.motion.feedback(), Duration::ZERO),
+            Poke::Up => v.scale(None, 1.0, cx.motion.bounce(), Duration::ZERO),
+            Poke::Hop(_) if cx.motion.hop().is_zero() => v.scale(None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
-            Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
-            Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
+            Poke::Hop(high) => play::hop(v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
+            Poke::Dip => play::dip(v, 7.0 * up, cx.motion.bounce()),
         }
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
         let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
-            let Some((_, p)) = &l.pic else { continue };
+            let Some(p) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
-            go(&p.visual, h!("Offset.Y"), on.map(|_| down), 0.0, on, after)?;
-            scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
+            p.inner.rise(on.map(|_| down), 0.0, on, after)?;
+            p.inner.scale(on.map(|_| 0.3), 1.0, on, after)?;
         }
         Ok(())
     }
@@ -627,7 +640,7 @@ impl Page {
             return Ok(());
         }
         match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
-            Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
+            Some(p) => p.inner.turn(if on { 90.0 } else { 0.0 }, cx.motion.panel()),
             None => Ok(()),
         }
     }
