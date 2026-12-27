@@ -1,6 +1,6 @@
 //! Battery, power modes and plans, screen brightness.
 use crate::Post;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::OnceLock;
 use windows::core::*;
@@ -249,16 +249,30 @@ fn external(m: isize, set: Option<f32>) -> Option<f32> {
 fn built_in(t: DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY) -> bool {
     [DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED].contains(&t)
 }
+/// What shows a picture right now. If something is plugged in between the two questions, there are more of them than asked for.
+fn paths() -> Option<Vec<DISPLAYCONFIG_PATH_INFO>> {
+    for _ in 0..3 {
+        unsafe {
+            let (mut n, mut k) = (0, 0);
+            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut k).ok().ok()?;
+            let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); n as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); k as usize]);
+            match QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut n, paths.as_mut_ptr(), &mut k, modes.as_mut_ptr(), None) {
+                ERROR_SUCCESS => {
+                    paths.truncate(n as usize);
+                    return Some(paths);
+                }
+                ERROR_INSUFFICIENT_BUFFER => {}
+                _ => return None,
+            }
+        }
+    }
+    None
+}
 /// The names (`\\.\DISPLAY1`) of the screens in use that are built in. `None` when Windows does not say.
 fn built_in_names() -> Option<Vec<String>> {
     unsafe {
-        let (mut np, mut nm) = (0, 0);
-        GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).ok().ok()?;
-        let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize]);
-        QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).ok().ok()?;
-        paths.truncate(np as usize);
         let mut out = vec![];
-        for p in paths.iter().filter(|p| built_in(p.targetInfo.outputTechnology)) {
+        for p in paths()?.iter().filter(|p| built_in(p.targetInfo.outputTechnology)) {
             let mut n = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
             n.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
             n.header.size = size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
@@ -309,7 +323,8 @@ const COLOR_INFO: i32 = 15;
 const HDR: u32 = 2;
 /// Not documented, though Twinkle Tray uses it too. So the answer is always checked.
 const SET_WHITE: i32 = 0xFFFF_FFEE_u32 as i32;
-static REFUSED: AtomicBool = AtomicBool::new(false);
+/// How often it was refused in a row. Once may also mean that the screen has just been unplugged
+static REFUSED: AtomicU32 = AtomicU32::new(0);
 
 fn header<T>(kind: i32, t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
     DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(kind), size: size_of::<T>() as u32, adapterId: t.adapterId, id: t.id }
@@ -329,16 +344,8 @@ fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
 /// The targets behind a screen on a cable that shows HDR; more than one when it is duplicated.
 fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
     let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
+    let paths = paths().unwrap_or_default();
     unsafe {
-        let (mut n, mut k) = (0, 0);
-        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut k) != ERROR_SUCCESS {
-            return vec![];
-        }
-        let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); n as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); k as usize]);
-        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut n, paths.as_mut_ptr(), &mut k, modes.as_mut_ptr(), None) != ERROR_SUCCESS {
-            return vec![];
-        }
-        paths.truncate(n as usize);
         let here = |p: &DISPLAYCONFIG_PATH_INFO| {
             let header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
                 r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
@@ -356,7 +363,7 @@ fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
 /// A screen that shows HDR. Some of them take a brightness over the cable and then do nothing with it, so
 /// this is the one Windows has for ordinary content, as in Settings → Display → HDR.
 fn hdr(m: isize, set: Option<f32>) -> Option<f32> {
-    if REFUSED.load(Ordering::Relaxed) {
+    if REFUSED.load(Ordering::Relaxed) > 2 {
         return None;
     }
     let mut out = None;
@@ -365,9 +372,10 @@ fn hdr(m: isize, set: Option<f32>) -> Option<f32> {
             if let Some(v) = set {
                 let s = SetWhite { header: header::<SetWhite>(SET_WHITE, &t), white: white_of(v), last: 1 };
                 if DisplayConfigSetDeviceInfo(&s.header) != 0 {
-                    REFUSED.store(true, Ordering::Relaxed);
+                    REFUSED.fetch_add(1, Ordering::Relaxed);
                     return None;
                 }
+                REFUSED.store(0, Ordering::Relaxed);
                 out = set;
             } else {
                 let kind = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL.0;
