@@ -298,6 +298,20 @@ mod tests {
         }
     }
     #[test]
+    fn system_menu_fits_small_screens() {
+        use crate::state::{Menu, What};
+        let sh = shared();
+        let (mut ctx, mut st) = screen(800.0, 600.0);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let apps = islands(&st, &sh, &mut ctx, None).into_iter().find(|i| i.0 == Island::Apps).unwrap().1;
+            let size = crate::views::size(&st, &sh, ctx, &What::Menu(Menu::System));
+            let menu = at(&st, ctx, apps.x + bar::SLOT / 2.0, apps.cy(), size);
+            assert!(menu.x >= MARGIN && menu.right() <= ctx.w - MARGIN && menu.y >= MARGIN && menu.bottom() <= ctx.h - MARGIN);
+            assert!(menu.y >= apps.bottom() || menu.bottom() <= apps.y);
+        }
+    }
+    #[test]
     fn panels_and_menus_stay_on_the_screen() {
         let (ctx, st) = screen(1366.0, 768.0);
         for x in [0.0, 700.0, 1366.0] {

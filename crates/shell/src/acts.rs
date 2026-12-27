@@ -27,6 +27,12 @@ pub struct At {
 }
 
 impl App {
+    pub fn run_dialog(&mut self) {
+        self.close(false);
+        util::thread("run", || {
+            taskbar::run_dialog();
+        });
+    }
     pub fn show_desktop(&mut self) {
         self.close(false);
         if !taskbar::toggle_desktop() {
@@ -391,6 +397,19 @@ impl App {
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
+            }
+            Act::RunDialog => self.run_dialog(),
+            Act::Terminal(admin) => {
+                self.expect();
+                self.close(false);
+                util::thread("terminal", move || {
+                    let alias = std::env::var_os("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join(r"Microsoft\WindowsApps\wt.exe"));
+                    if let Some(wt) = alias.filter(|p| p.exists()) {
+                        util::run(&wt.to_string_lossy(), "", admin);
+                    } else if let Ok(root) = std::env::var("SystemRoot") {
+                        util::run(&format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"), "", admin);
+                    }
+                });
             }
             Act::Url(u) => {
                 self.expect();

@@ -16,6 +16,7 @@ pub enum Key {
     /// Win+1…9, counted from 0; with Shift: a new window.
     App(usize, bool),
     Quick,
+    SystemMenu,
     /// Win+N: the notifications in the home panel.
     Notifications,
     Tray,
@@ -299,6 +300,7 @@ impl Machine {
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
                     0x42 if !self.shift => Some(Key::Tray),
+                    0x58 if !self.shift => Some(Key::SystemMenu),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
@@ -517,7 +519,7 @@ mod tests {
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
-            for key in [VK_A.0, VK_S.0, VK_V.0, VK_E.0, VK_1.0] {
+            for key in [VK_A.0, VK_S.0, VK_V.0, VK_E.0, VK_X.0, VK_1.0] {
                 let chord = [(win, true), (key, true), (key, false), (win, false)];
                 assert!(run(&mut Machine::default(), &on, &chord).iter().all(|v| *v == Verdict::default()));
             }
@@ -579,6 +581,17 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::App(2, false)) });
         assert_eq!(v[2], Verdict { swallow: true, ..Default::default() }, "holding the key does not repeat");
         assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
+    }
+    #[test]
+    fn win_x_opens_once_and_leaves_win_tab_to_windows() {
+        for win in [LWIN, VK_RWIN.0] {
+            let press = [(win, true), (VK_X.0, true), (VK_X.0, true), (VK_X.0, false), (win, false)];
+            let v = run(&mut Machine::default(), &ALL, &press);
+            assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::SystemMenu) });
+            assert!(v[2].swallow && v[3].swallow && v[2..].iter().all(|v| v.key.is_none()));
+            let task_view = [(win, true), (TAB, true), (TAB, false), (win, false)];
+            assert!(run(&mut Machine::default(), &ALL, &task_view).iter().all(|v| *v == Verdict::default()));
+        }
     }
     #[test]
     fn win_n_opens_notifications() {
