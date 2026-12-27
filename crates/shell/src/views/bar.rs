@@ -230,7 +230,12 @@ pub fn net_name(st: &State) -> &str {
     }
 }
 pub fn signal_glyph(m: &Mobile) -> char {
-    g::SIGNAL[if m.registered { m.bars.clamp(1, 5) as usize } else { 0 }]
+    g::SIGNAL[match m {
+        // The sign for no signal is hardly more than a dot
+        Mobile { on: false, .. } => 5,
+        Mobile { registered: true, .. } => m.bars.clamp(1, 5) as usize,
+        _ => 0,
+    }]
 }
 pub fn net_glyph(st: &State) -> char {
     let n = &st.net;

@@ -418,7 +418,7 @@ fn mobile(ui: &mut Ui, mut a: Rect) {
     ui.button(a.cut_bottom(36.0), None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-cellular".into()));
     a.cut_bottom(10.0);
     if !m.registered {
-        return ui.empty(a, g::SIGNAL[0], if m.on { tr("Not connected") } else { tr("Mobile data is off") }, "");
+        return ui.empty(a, signal_glyph(m), if m.on { tr("Not connected") } else { tr("Mobile data is off") }, "");
     }
     ui.card(a);
     let mut r = a.inset(18.0, 0.0);
