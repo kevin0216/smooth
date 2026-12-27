@@ -317,13 +317,20 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Do something that others depend on. If it goes wrong, that is noted like every other panic, and the next time may be better.
+pub fn safely<T>(f: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
+
 /// a thread that looks whenever it is asked to, and once for several requests
 pub fn looker<T: 'static>(name: &str, look: impl Fn() -> T + Send + 'static, post: Post<T>) -> Sender<()> {
     let (tx, rx) = channel();
     thread(name, move || {
         while rx.recv().is_ok() {
             while rx.try_recv().is_ok() {}
-            post(look());
+            if let Some(seen) = safely(&look) {
+                post(seen);
+            }
         }
     });
     tx
@@ -495,6 +502,23 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_looks_goes_on_after_a_look_that_went_wrong() {
+        use std::sync::{atomic::AtomicU32, Arc, Mutex};
+        let (tx, rx) = channel();
+        let (n, tx) = (AtomicU32::new(0), Mutex::new(tx));
+        let look = move || match n.fetch_add(1, Relaxed) {
+            0 => panic!("on purpose"),
+            n => n,
+        };
+        let ask = looker("test", look, Arc::new(move |n| tx.lock().unwrap().send(n).unwrap()));
+        ask.send(()).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        ask.send(()).unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+    }
     #[test]
     fn an_answer_arrives_or_says_why_not() {
         let known = std::env::temp_dir().canonicalize().unwrap();

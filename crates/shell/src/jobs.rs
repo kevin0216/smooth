@@ -12,7 +12,7 @@ use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
-use smooth_platform::util::{data_dir, hwnd, thread, to_local, wait};
+use smooth_platform::util::{data_dir, hwnd, safely, thread, to_local, wait};
 use smooth_platform::Post;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -136,7 +136,7 @@ impl Loader {
             let (rx, link) = (rx.clone(), link.clone());
             thread("pictures", move || loop {
                 let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
-                let p = crate::icons::load(&key, window);
+                let p = safely(|| crate::icons::load(&key, window)).flatten();
                 link.send(Msg::Icon(key, p));
             });
         }
