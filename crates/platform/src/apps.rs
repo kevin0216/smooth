@@ -16,10 +16,12 @@ use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_NAME};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
 use windows::Win32::System::Variant::{VT_UI1, VT_VECTOR};
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, GPS_DEFAULT};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -46,10 +48,6 @@ impl App {
     }
 }
 
-fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
-    unsafe { i.GetString(k).map(take).unwrap_or_default() }
-}
-
 /// Known to Windows by these names, but not to the bindings.
 const fn package(pid: u32) -> PROPERTYKEY {
     PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid }
@@ -62,13 +60,26 @@ const PACKAGE_NAME: PROPERTYKEY = package(21);
 const FOLDER: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86D40B4D_9069_443C_819A_2A54090DCCEC), pid: 16 };
 
 /// what the file of the shortcut is called: Windows shows its own ones in the language of the user, but all are in English
-fn shortcut(i: &IShellItem2) -> Option<String> {
+fn shortcut(v: &PROPVARIANT) -> Option<String> {
     unsafe {
-        let v = i.GetProperty(&SHORTCUT).ok()?;
         let v = &v.Anonymous.Anonymous;
         let (list, mut b) = (v.Anonymous.caub, [0; 260]);
         let known = v.vt.0 == VT_VECTOR.0 | VT_UI1.0 && list.cElems > 2 && SHGetPathFromIDListW(list.pElems as _, &mut b).as_bool();
         known.then(|| file_stem(&text(&b)))
+    }
+}
+
+/// What Windows knows about an app. Asking for everything at once takes as long as asking for one thing
+struct Facts(Option<IPropertyStore>);
+impl Facts {
+    fn of(i: &IShellItem) -> Facts {
+        Facts(unsafe { i.cast::<IShellItem2>().and_then(|i| i.GetPropertyStore(GPS_DEFAULT)).ok() })
+    }
+    fn value(&self, k: &PROPERTYKEY) -> Option<PROPVARIANT> {
+        unsafe { self.0.as_ref()?.GetValue(k).ok().filter(|v| !v.is_empty()) }
+    }
+    fn text(&self, k: &PROPERTYKEY) -> String {
+        self.value(k).map(|v| v.to_string()).unwrap_or_default()
     }
 }
 
@@ -104,16 +115,15 @@ pub fn installed() -> Vec<App> {
                 let Some(i) = one[0].take() else { break };
                 let Ok(id) = i.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) else { continue };
                 let Ok(name) = i.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
-                let i = i.cast::<IShellItem2>().ok();
-                let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
-                let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), folder: get(&FOLDER), ..Default::default() };
-                a.also.extend(i.as_ref().and_then(shortcut));
-                a.also.push(get(&PKEY_ItemNameSortOverride));
+                let facts = Facts::of(&i);
+                let mut a = App { id: take(id), name: take(name), target: facts.text(&PKEY_Link_TargetParsingPath), folder: facts.text(&FOLDER), ..Default::default() };
+                a.also.extend(facts.value(&SHORTCUT).and_then(|v| shortcut(&v)));
+                a.also.push(facts.text(&PKEY_ItemNameSortOverride));
                 if a.id.contains('!') {
-                    a.place = get(&PACKAGE_PLACE);
-                    a.remove = removable(get(&PACKAGE_NAME));
+                    a.place = facts.text(&PACKAGE_PLACE);
+                    a.remove = removable(facts.text(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                out.push((a, !facts.text(&PKEY_Link_Arguments).is_empty()));
             }
             Ok(out)
         }
@@ -262,9 +272,9 @@ fn item(id: &str) -> Result<IShellItem> {
 
 /// The program behind a shortcut, and the arguments it is started with.
 fn behind(id: &str) -> (String, String) {
-    let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
+    let Ok(facts) = item(id).map(|i| Facts::of(&i)) else { return Default::default() };
     // Windows fills in `%windir%` and the like for a shortcut, but not for a program.
-    (prop(&i, &PKEY_Link_TargetParsingPath), expand(&prop(&i, &PKEY_Link_Arguments)))
+    (facts.text(&PKEY_Link_TargetParsingPath), expand(&facts.text(&PKEY_Link_Arguments)))
 }
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
@@ -441,9 +451,10 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         at += n;
     }
     unsafe {
-        let i: IShellItem2 = SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?;
-        let target = prop(&i, &PKEY_Link_TargetParsingPath);
-        let mut id = prop(&i, &PKEY_AppUserModel_ID);
+        let i: IShellItem = SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?;
+        let facts = Facts::of(&i);
+        let target = facts.text(&PKEY_Link_TargetParsingPath);
+        let mut id = facts.text(&PKEY_AppUserModel_ID);
         if id.is_empty() {
             id = target.clone();
         }
@@ -451,7 +462,7 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         if id.is_empty() {
             id = file.clone();
         }
-        let plain = prop(&i, &PKEY_Link_Arguments).is_empty();
+        let plain = facts.text(&PKEY_Link_Arguments).is_empty();
         (!id.is_empty()).then_some(Shortcut { id, program: if plain { target } else { String::new() }, file })
     }
 }
