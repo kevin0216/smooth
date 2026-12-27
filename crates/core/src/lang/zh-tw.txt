@@ -170,6 +170,7 @@ Mobile data is off = 行動數據已關閉
 Airplane mode = 飛航模式
 Roaming = 漫遊
 Input method = 輸入法
+Input mode = 輸入模式
 Charging = 充電中
 Plugged in = 已接上電源
 On battery = 使用電池中

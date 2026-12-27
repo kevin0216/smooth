@@ -170,6 +170,7 @@ Mobile data is off = モバイルデータはオフです
 Airplane mode = 機内モード
 Roaming = ローミング中
 Input method = 入力方式
+Input mode = 入力モード
 Charging = 充電中
 Plugged in = 電源に接続中
 On battery = バッテリー駆動中

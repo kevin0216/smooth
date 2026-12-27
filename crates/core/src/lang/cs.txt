@@ -168,6 +168,7 @@ Mobile data is off = Mobilní data jsou vypnutá
 Airplane mode = Režim V letadle
 Roaming = Roaming
 Input method = Metoda psaní
+Input mode = Režim psaní
 Charging = Nabíjení
 Plugged in = Připojeno k napájení
 On battery = Na baterii

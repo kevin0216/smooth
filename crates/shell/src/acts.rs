@@ -338,8 +338,12 @@ impl App {
                 let _ = self.to.input.send(ime::Cmd::Use(id, true));
             }
             Act::Native(on) => {
-                self.close(true);
-                let _ = self.to.input.send(ime::Cmd::Native(on));
+                // Whoever has the keyboard, unless that is a panel without a field
+                let wait = self.st.field.is_none() && self.shown.panel.is_some();
+                if wait {
+                    self.close(true);
+                }
+                let _ = self.to.input.send(ime::Cmd::Native(on, wait));
             }
             Act::Output(id) => {
                 self.st.sound.device.clone_from(&id);

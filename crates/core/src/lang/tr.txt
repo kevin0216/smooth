@@ -170,6 +170,7 @@ Mobile data is off = Mobil veri kapalı
 Airplane mode = Uçak modu
 Roaming = Dolaşım
 Input method = Giriş yöntemi
+Input mode = Giriş modu
 Charging = Şarj oluyor
 Plugged in = Prize takılı
 On battery = Pilde

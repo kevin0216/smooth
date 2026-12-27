@@ -374,22 +374,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             if st.input.matters() {
                 let (language, mode) = st.input.signs();
-                let name = st.input.method().map_or("", |m| &m.name);
-                let now = mode.map_or(name.into(), |m| format!("{name}, {m}"));
-                chunk(f, tr("Input method"), now, Act::Toggle(What::Quick(Quick::Input)), &mut |f| {
-                    if let Some(l) = &language {
-                        let all: Vec<_> = st.input.methods.iter().map(|m| smooth_core::ime::language(m.id.lang, &m.tag)).collect();
-                        f.sign(l, &all, if mode.is_some() { 400 } else { 600 }, if mode.is_some() { c.dim } else { c.text });
-                    }
-                    if let (Some(m), Some(both)) = (mode, st.input.modes()) {
-                        if language.is_some() {
-                            f.gap(5.0);
+                let mode = mode.zip(st.input.modes());
+                if language.is_some() || mode.is_none() {
+                    let name = st.input.method().map_or(String::new(), |m| m.name.clone());
+                    chunk(f, tr("Input method"), name, Act::Toggle(What::Quick(Quick::Input)), &mut |f| match &language {
+                        Some(l) => {
+                            let all: Vec<_> = st.input.methods.iter().map(|m| smooth_core::ime::language(m.id.lang, &m.tag)).collect();
+                            f.sign(l, &all, if mode.is_some() { 400 } else { 600 }, if mode.is_some() { c.dim } else { c.text });
                         }
-                        f.sign(m, &both.map(|b| b.0.into()), 600, c.text);
-                    } else if language.is_none() {
-                        f.icon(g::KEYBOARD, 15.0, c.dim);
+                        None => f.icon(g::KEYBOARD, 15.0, c.dim),
+                    });
+                }
+                if let Some((sign, both)) = mode {
+                    let native = both[0].1;
+                    chunk(f, tr("Input mode"), sign.into(), Act::Native(!native), &mut |f| f.sign(sign, &both.map(|b| b.0.into()), 600, c.text));
+                    if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
+                        s.role = Role::Toggle(native);
                     }
-                });
+                }
             }
             let now = format!("{}, {}", net_name(st), percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {

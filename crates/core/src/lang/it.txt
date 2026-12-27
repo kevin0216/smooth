@@ -167,6 +167,7 @@ Mobile data is off = I dati mobili sono disattivati
 Airplane mode = Modalità aereo
 Roaming = Roaming
 Input method = Digitazione
+Input mode = Modalità di digitazione
 Charging = In carica
 Plugged in = Collegato alla corrente
 On battery = A batteria

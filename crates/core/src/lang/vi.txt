@@ -171,6 +171,7 @@ Mobile data is off = Dữ liệu di động đã tắt
 Airplane mode = Chế độ bay
 Roaming = Chuyển vùng
 Input method = Bộ gõ
+Input mode = Chế độ gõ
 Charging = Đang sạc
 Plugged in = Đã cắm nguồn
 On battery = Đang dùng pin

@@ -168,6 +168,7 @@ Mobile data is off = A mobiladatok ki vannak kapcsolva
 Airplane mode = Repülő mód
 Roaming = Barangolás
 Input method = Beviteli mód
+Input mode = Írásmód
 Charging = Töltés
 Plugged in = Csatlakoztatva a hálózathoz
 On battery = Akkumulátorról

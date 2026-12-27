@@ -170,6 +170,7 @@ Mobile data is off = 移动数据已关闭
 Airplane mode = 飞行模式
 Roaming = 漫游
 Input method = 输入法
+Input mode = 输入模式
 Charging = 正在充电
 Plugged in = 已接通电源
 On battery = 使用电池

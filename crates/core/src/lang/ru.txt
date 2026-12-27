@@ -167,6 +167,7 @@ Mobile data is off = Сотовая сеть выключена
 Airplane mode = Авиарежим
 Roaming = Роуминг
 Input method = Метод ввода
+Input mode = Режим ввода
 Charging = Зарядка
 Plugged in = Подключено к сети
 On battery = От батареи

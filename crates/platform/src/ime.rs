@@ -26,8 +26,8 @@ pub enum Cmd {
     List,
     /// switch to it (true: once a panel of the shell has given the keyboard back)
     Use(Id, bool),
-    /// write signs of the language (true) or letters (false)
-    Native(bool),
+    /// write signs of the language (true) or letters (false), the second as in `Use`
+    Native(bool, bool),
 }
 
 /// how long programs take to follow a switch, in milliseconds (most, slow ones)
@@ -63,8 +63,9 @@ pub fn start(post: Post<Input>) -> Sender<Cmd> {
                     }
                     windows.activate(&id);
                 }
-                Ok(Cmd::Native(on)) => {
-                    if let Some((h, lang)) = program().zip(input.method().map(|m| m.id.lang)) {
+                Ok(Cmd::Native(on, wait)) => {
+                    let to = if wait { program() } else { focus().map(|f| f.0) };
+                    if let Some((h, lang)) = to.zip(input.method().map(|m| m.id.lang)) {
                         write_native(h, lang, on);
                     }
                 }
@@ -93,6 +94,10 @@ pub fn start(post: Post<Input>) -> Sender<Cmd> {
             }
             let now = Instant::now();
             looks = FOLLOW.iter().rev().map(|ms| now + Duration::from_millis(*ms)).collect();
+            if let Ok(Cmd::Native(..)) = next {
+                // Most have done it by the time they answer
+                looks.push(now);
+            }
         }
     });
     tx

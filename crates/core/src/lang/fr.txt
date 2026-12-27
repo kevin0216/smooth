@@ -168,6 +168,7 @@ Mobile data is off = Le réseau cellulaire est désactivé
 Airplane mode = Mode avion
 Roaming = Itinérance
 Input method = Saisie
+Input mode = Mode de saisie
 Charging = En charge
 Plugged in = Branché
 On battery = Sur batterie
