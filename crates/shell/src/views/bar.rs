@@ -23,8 +23,8 @@ const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
-/// the battery, with its contact
-pub const BATTERY: (f32, f32) = (25.0, 12.0);
+/// the battery with its contact, as tall as the digits beside it
+pub const BATTERY: (f32, f32) = (20.5, 9.2);
 /// sign for mains power, in a box of 1 by 1
 const BOLT: [(f32, f32); 6] = [(0.64, 0.0), (0.06, 0.57), (0.46, 0.57), (0.36, 1.0), (0.94, 0.43), (0.54, 0.43)];
 
@@ -259,21 +259,23 @@ pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
         _ if b.saver => (c.dim, c.warn),
         _ => (c.dim, c.text),
     };
-    let one = p.whole(1.1);
-    let mut body = p.snap(r.center(BATTERY.0, BATTERY.1));
+    let (one, gap) = (p.whole(1.1), p.whole(0.8));
+    // On the line of the text, which lies a little below the middle
+    let mut body = p.snap(r.center(BATTERY.0, BATTERY.1).offset(0.0, 0.75));
     let contact = body.cut_right(p.whole(2.0));
-    body.cut_right(one);
-    p.fill(contact.center(contact.w, body.h * 0.4), contact.w / 2.0, line);
-    p.stroke(body, 4.0, one, line);
-    let inside = body.inset(one * 2.0, one * 2.0);
+    body.cut_right(gap);
+    p.fill(contact.inset(0.0, p.whole(body.h * 0.3)), contact.w / 2.0, line);
+    p.stroke(body, 3.2, one, line);
+    let inside = body.inset(one + gap, one + gap);
     let full = p.snap(rect(inside.x, inside.y, (inside.w * b.percent as f32 / 100.0).max(p.whole(2.0)), inside.h));
     if b.plugged {
-        let at = body.center(7.5, 10.5);
+        let high = body.h - one * 2.0;
+        let at = body.center(high * 0.72, high);
         let bolt = BOLT.map(|(x, y)| (at.x + x * at.w, at.y + y * at.h));
-        p.fill_around(full, 2.0, &bolt, 1.1, level);
+        p.fill_around(full, 1.3, &bolt, 1.1, level);
         p.shape(&bolt, c.text);
     } else {
-        p.fill(full, 2.0, level);
+        p.fill(full, 1.3, level);
     }
 }
 
