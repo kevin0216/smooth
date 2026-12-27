@@ -343,6 +343,17 @@ pub fn wait<T>(rx: &Receiver<T>, time: Duration) -> Option<T> {
     }
 }
 
+/// an answer of Windows that takes its time, as in `answer(|f| Radio::GetRadiosAsync()?.when(f))`. A service that hangs
+/// never gives one, and must not keep the thread that has asked
+pub fn answer<T: 'static>(ask: impl FnOnce(Box<dyn FnOnce(Result<T>) + Send>) -> Result<()>) -> Result<T> {
+    struct Sent<T>(T);
+    // Our threads and the one that brings the answer share their objects, see `thread`
+    unsafe impl<T> Send for Sent<T> {}
+    let (tx, rx) = channel();
+    ask(Box::new(move |r| drop(tx.send(Sent(r)))))?;
+    rx.recv_timeout(Duration::from_secs(15)).map_or_else(|_| Err(ERROR_TIMEOUT.into()), |r| r.0)
+}
+
 /// ask again for about a minute (Smooth is there before some services of Windows are)
 pub fn patiently<T>(ask: impl Fn() -> Result<T>) -> Option<T> {
     [0, 1, 2, 4, 8, 16, 32].into_iter().find_map(|s| {
@@ -472,6 +483,13 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_answer_arrives_or_says_why_not() {
+        let known = std::env::temp_dir().canonicalize().unwrap();
+        let folder = |p: &str| super::answer(|f| windows::Storage::StorageFolder::GetFolderFromPathAsync(&p.into())?.when(f));
+        assert!(folder(known.to_string_lossy().trim_start_matches(r"\\?\")).is_ok());
+        assert!(folder(r"C:\There is no such folder").is_err());
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();

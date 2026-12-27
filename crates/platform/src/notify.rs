@@ -1,5 +1,6 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
+use crate::util::answer;
 use crate::Post;
 use smooth_core::looks::Looks;
 use smooth_core::toast::{face, lines, link, Face};
@@ -147,7 +148,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
     crate::util::thread("notifications", move || {
         let Some(l) = crate::util::patiently(UserNotificationListener::Current) else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
+        if !allowed(l.GetAccessStatus()) && !allowed(answer(|f| l.RequestAccessAsync()?.when(f))) {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
@@ -204,7 +205,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                         continue;
                     }
                     last_fallback = Some(Instant::now());
-                    let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
+                    let Ok(list) = answer(|f| l.GetNotificationsAsync(NotificationKinds::Toast)?.when(f)) else {
                         continue;
                     };
                     // `GetNotificationsAsync` itself touches `wpndatabase.db`; settle the stamp so it

@@ -1,4 +1,5 @@
 //! Finding files through the index Windows already keeps. Nothing is indexed here.
+use crate::util::answer;
 use smooth_core::search::{patterns, typos};
 use smooth_core::tools::Names;
 use std::collections::{HashSet, VecDeque};
@@ -85,8 +86,8 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     let sort = o.SortOrder()?;
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
-    let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
+    let dir = answer(|f| StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.when(f))?;
+    let items = answer(|f| dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.when(f))?;
     Ok(items
         .into_iter()
         .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
@@ -114,8 +115,9 @@ pub fn walk(query: &str, on: &(dyn Fn() -> bool + Sync), found: &mut dyn FnMut(V
     }
 }
 fn indexed(dir: &Path) -> bool {
-    let state = || StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?.GetIndexedStateAsync()?.join();
-    matches!(state(), Ok(IndexedState::FullyIndexed | IndexedState::PartiallyIndexed))
+    let folder = answer(|f| StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.when(f));
+    let state = folder.and_then(|d| answer(|f| d.GetIndexedStateAsync()?.when(f)));
+    matches!(state, Ok(IndexedState::FullyIndexed | IndexedState::PartiallyIndexed))
 }
 
 /// Folders still to be looked through, and how many are being looked through at the moment
