@@ -322,6 +322,19 @@ pub fn safely<T>(f: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
 }
 
+/// something to be done elsewhere
+pub type Job = Box<dyn FnOnce() + Send>;
+/// a thread that does what it is given, one after the other. If something goes wrong with one of them, the others are done all the same
+pub fn worker(name: &str) -> Sender<Job> {
+    let (tx, rx) = channel::<Job>();
+    thread(name, move || {
+        for job in rx {
+            safely(job);
+        }
+    });
+    tx
+}
+
 /// nobody can see anything: the screens are off, or the session is locked
 pub static UNSEEN: AtomicBool = AtomicBool::new(false);
 /// how long to wait before looking again at something that does not say when it changes

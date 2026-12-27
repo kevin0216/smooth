@@ -2,7 +2,7 @@
 //!
 //! Before anything is hidden the original state is written to a file. As long as that file
 //! exists the taskbar is ours to restore: on exit, by the guard process, or on the next start.
-use crate::util::data_dir;
+use crate::util::{data_dir, worker, Job};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Sender};
@@ -95,14 +95,8 @@ fn set_state(state: u32) {
 /// Whoever asks Explorer for something waits for its answer, and on some computers that takes very long. So a thread
 /// of its own does the asking, one thing after the other, and the interface never stands still for it.
 fn ask(what: impl FnOnce() + Send + 'static) {
-    type Job = Box<dyn FnOnce() + Send>;
     static ASKER: OnceLock<Sender<Job>> = OnceLock::new();
-    let asker = ASKER.get_or_init(|| {
-        let (tx, rx) = channel::<Job>();
-        crate::util::thread("taskbar", move || rx.into_iter().for_each(|job| job()));
-        tx
-    });
-    let _ = asker.send(Box::new(what));
+    let _ = ASKER.get_or_init(|| worker("taskbar")).send(Box::new(what));
 }
 /// Wait until all that was asked so far is done, but not for longer than that.
 pub fn finish(time: Duration) -> bool {

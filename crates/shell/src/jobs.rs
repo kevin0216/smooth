@@ -12,7 +12,7 @@ use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
-use smooth_platform::util::{data_dir, hwnd, safely, thread, to_local, wait};
+use smooth_platform::util::{data_dir, hwnd, safely, thread, to_local, wait, worker, Job};
 use smooth_platform::Post;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -161,12 +161,10 @@ impl Loader {
 
 /// What has to do with our own files is done one after the other by a thread of its own. The disk may be busy or asleep, and
 /// nobody should have to wait for it.
-pub struct Disk(Sender<Box<dyn FnOnce() + Send>>);
+pub struct Disk(Sender<Job>);
 impl Disk {
     pub fn new() -> Disk {
-        let (tx, rx) = channel::<Box<dyn FnOnce() + Send>>();
-        thread("disk", move || rx.into_iter().for_each(|job| job()));
-        Disk(tx)
+        Disk(worker("disk"))
     }
     pub fn give(&self, job: impl FnOnce() + Send + 'static) {
         let _ = self.0.send(Box::new(job));
@@ -225,7 +223,8 @@ impl Board {
             for ask in rx {
                 match ask {
                     Ask::Look => {
-                        if let Some(c) = look(&own, &mut sequence) {
+                        // Whatever other programs put there
+                        if let Some(c) = safely(|| look(&own, &mut sequence)).flatten() {
                             own.send(Msg::Copied(c));
                         }
                     }
@@ -236,7 +235,7 @@ impl Board {
                         let _ = tx.send(os::clipboard::write(own.host, &os::clipboard::Clip::Text(t)));
                     }
                     Ask::Place(kind, to) => {
-                        let done = place(own.host, &kind);
+                        let done = safely(|| place(own.host, &kind)).unwrap_or(Placed::Refused);
                         own.send(Msg::Placed(kind, to, done));
                     }
                 }
@@ -250,7 +249,9 @@ impl Board {
     /// the text on it, if there is any and it comes soon
     pub fn text(&self) -> Option<String> {
         let (tx, rx) = channel();
-        self.tx.send(Ask::Read(tx)).ok().filter(|_| !self.hands_off)?;
+        if self.hands_off || self.tx.send(Ask::Read(tx)).is_err() {
+            return None;
+        }
         wait(&rx, Self::SOON)
     }
     /// copy some text
@@ -784,8 +785,11 @@ mod tests {
                 seen.lock().unwrap().push(n);
             });
         }
+        disk.give(|| panic!("on purpose"));
+        let last = seen.clone();
+        disk.give(move || last.lock().unwrap().push(5));
         disk.finish(Duration::from_secs(5));
-        assert_eq!(*seen.lock().unwrap(), [0, 1, 2, 3, 4]);
+        assert_eq!(*seen.lock().unwrap(), [0, 1, 2, 3, 4, 5]);
         disk.give(|| std::thread::sleep(Duration::from_secs(2)));
         let since = Instant::now();
         disk.finish(Duration::from_millis(50));
