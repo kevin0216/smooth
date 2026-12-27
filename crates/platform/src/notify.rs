@@ -151,7 +151,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         if !allowed(l.GetAccessStatus()) && !allowed(answer(|f| l.RequestAccessAsync()?.when(f))) {
             post(Event::Denied);
         }
-        let mut last: Vec<Note> = vec![];
+        // The first look that works is worth telling even if there is nothing: they may not have been allowed before
+        let mut last: Option<Vec<Note>> = None;
         let mut seen: Option<HashSet<u32>> = None;
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
@@ -173,7 +174,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
-                    gone.extend(last.iter().map(|n| n.id));
+                    gone.extend(last.iter().flatten().map(|n| n.id));
                     (cleared, forced) = (true, true);
                     looks.again();
                 }
@@ -188,7 +189,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 looks.again();
                 continue;
             }
-            let (present, mut now) = match read_all(&last) {
+            let (present, mut now) = match read_all(last.as_deref().unwrap_or_default()) {
                 Some(v) => {
                     db_miss = 0;
                     last_fallback = None;
@@ -227,8 +228,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // What was there before we started is not news.
             let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
             seen = Some(ids);
-            if now != last {
-                last = now.clone();
+            if last.as_ref() != Some(&now) {
+                last = Some(now.clone());
                 post(Event::All(now, new));
             }
         }
