@@ -234,7 +234,7 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     /// Whether anybody can see the bar: `lit`, and not `locked`
-    pub visible: bool,
+    visible: bool,
     lit: bool,
     locked: bool,
     /// The player whose sound moves the bars.
@@ -978,8 +978,14 @@ impl App {
         }
     }
 
+    /// Whoever uses it can see it, whatever Windows has said last
+    pub fn somebody(&mut self) {
+        if !self.visible {
+            self.seen(true, false);
+        }
+    }
     /// The screens went on or off, or the session was locked or unlocked.
-    pub fn seen(&mut self, lit: bool, locked: bool) {
+    fn seen(&mut self, lit: bool, locked: bool) {
         self.screen_time();
         (self.lit, self.locked) = (lit, locked);
         self.visible = lit && !locked;
@@ -1107,7 +1113,10 @@ impl App {
         let st = &mut self.st;
         match m {
             // After a standstill nobody is waiting for those from before any more
-            Msg::Key(k, at) if at.elapsed() < STALE => self.key(k),
+            Msg::Key(k, at) if at.elapsed() < STALE => {
+                self.somebody();
+                self.key(k);
+            }
             Msg::Key(..) => {}
             Msg::Players(players) => {
                 st.players = players;

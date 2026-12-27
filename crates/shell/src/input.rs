@@ -63,14 +63,14 @@ impl App {
     }
 
     pub fn input(&mut self, e: Ev) {
-        // Whoever uses it can see it, whatever Windows has said last (it also says so when something has only moved under the pointer)
+        // Windows also says that the pointer moves when something has only moved under it
         let used = match e {
             Ev::Move(_, x, y) => (x, y) != self.last,
             Ev::Press(..) | Ev::Wheel(..) | Ev::Key(_) | Ev::Char(_) => true,
             _ => false,
         };
-        if used && !self.visible {
-            self.seen(true, false);
+        if used {
+            self.somebody();
         }
         match e {
             Ev::Move(h, x, y) => self.moved(h, x, y),
