@@ -87,6 +87,14 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     rect(x, y, w, h)
 }
 
+/// Next to the bar, or at the edge where that is not there, in the middle of the screen
+pub fn hanging(st: &State, ctx: Ctx, s: (f32, f32), bar: bool) -> Rect {
+    let gap = if st.cfg.bar.magnify { 16.0 } else { GAP };
+    let inset = if bar { MARGIN + bar::pill_height(st) + gap } else { MARGIN };
+    let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - s.1 } else { inset };
+    rect(((ctx.w - s.0) / 2.0).round(), y, s.0, s.1)
+}
+
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
@@ -199,6 +207,25 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn the_switcher_hangs_from_the_bar() {
+        let (ctx, mut st) = screen(1454.0, 970.0);
+        for (edge, magnify) in [(Edge::Top, false), (Edge::Top, true), (Edge::Bottom, false), (Edge::Bottom, true)] {
+            (st.cfg.bar.edge, st.cfg.bar.magnify) = (edge, magnify);
+            let free = |bar: bool| {
+                let r = hanging(&st, ctx, (1366.0, 281.0), bar);
+                assert_eq!((r.x, r.w, r.h), (44.0, 1366.0, 281.0));
+                if edge == Edge::Top {
+                    r.y
+                } else {
+                    ctx.h - r.bottom()
+                }
+            };
+            // Where the bar is hidden it comes out of the edge
+            assert_eq!(free(false), MARGIN);
+            assert_eq!(free(true), MARGIN + bar::pill_height(&st) + if magnify { 16.0 } else { GAP });
         }
     }
     #[test]

@@ -6,9 +6,10 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::deck::Look;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Painter, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -221,7 +222,7 @@ impl Overlay {
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
             wall: None,
             lens: Lens::new(gfx)?,
-            thumbs: Thumbs::new(show),
+            thumbs: Thumbs::new(show, gfx),
             thumbs_at: None,
             thumbs_for: vec![],
             strip: None,
@@ -416,9 +417,11 @@ impl Overlay {
         // What floats: at most one popover, one sheet, one menu, one tooltip, and above them the input methods
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
+        let bar = self.side.shows(Island::Pill);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Switcher => layout::hanging(st, cx.ctx, s, bar),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -427,15 +430,27 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
+        let switcher = |w: &What| *w == What::Switcher;
+        let hangs = panel.as_ref().is_some_and(|p| switcher(&p.what));
         let slots = [
             (&mut self.pop, floating(&panel, false), edge),
-            (&mut self.sheet, floating(&panel, true), (0.5, 0.5)),
+            (&mut self.sheet, floating(&panel, true), if hangs { edge } else { (0.5, 0.5) }),
             (&mut self.menu, menu, (0.0, 0.0)),
             (&mut self.tip, tip, edge),
             (&mut self.methods, methods, edge),
         ];
         for (slot, want, anchor) in slots {
+            // Nothing turns into the switcher, which comes out of the bar and goes back there
+            if let Some(s) = slot.take_if(|s| want.as_ref().is_none_or(|p| switcher(&s.what) != switcher(&p.what))) {
+                if switcher(&s.what) {
+                    s.roll_up(motion)?;
+                } else {
+                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                }
+                self.leaving.push((s, None));
+            }
             match (slot.as_mut(), want) {
+                (Some(s), Some(p)) if switcher(&p.what) => s.update(&cx, &p.what, rect_of(&p), dirty, motion.unroll())?,
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
@@ -453,18 +468,18 @@ impl Overlay {
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if matches!(p.what, What::Switcher | What::Methods) { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    if switcher(&p.what) {
+                        s.glass.roll_out(motion.unroll(), time)?;
+                    } else {
+                        s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    }
                     *slot = Some(s);
                 }
-                (Some(_), None) => {
-                    let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
-                    self.leaving.push((s, None));
-                }
-                (None, None) => {}
+                _ => {}
             }
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
+        self.deal(st, motion)?;
         if self.cargo.is_none() {
             self.pictures(motion);
         }
@@ -596,6 +611,23 @@ impl Overlay {
                 self.thumbs_at = Some(at);
             }
         }
+    }
+    /// The cards of the switcher belong to the window manager with everything on them, and travel with the glass
+    fn deal(&mut self, st: &State, motion: Motion) -> Result<()> {
+        let k = self.scale;
+        let hand = self.sheet.as_ref().and_then(|s| s.page.out.hand.as_ref()).map(|h| h.scaled(k));
+        let (Some(s), Some(hand)) = (&mut self.sheet, hand) else {
+            self.thumbs.fold(motion);
+            return Ok(());
+        };
+        let face = |p: &mut Painter, i: usize, pictured: bool| views::switcher::face(p, st, i, pictured, 1.0);
+        let look = Look { scale: k, motion, ring: st.pal.text, face: &face };
+        if self.thumbs.deal(px(s.rect, k), st.cfg.bar.edge == Edge::Bottom, &hand, &look) {
+            return Ok(());
+        }
+        // The page knows now that it has to paint them itself
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: k, lens: &self.lens };
+        s.update(&cx, &What::Switcher, s.rect, views::topic::ALL, None)
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
         let k = self.scale;
@@ -915,6 +947,7 @@ impl Overlay {
             }
             keep
         });
+        soon(self.thumbs.tick(now));
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             self.thumbs_for.clear();
@@ -949,7 +982,7 @@ impl Overlay {
 
 impl Drop for Overlay {
     fn drop(&mut self) {
-        self.thumbs.clear();
+        self.thumbs.recover();
         self.strip = None;
         crate::uia::forget(self.input);
         crate::drop::refuse(self.input);

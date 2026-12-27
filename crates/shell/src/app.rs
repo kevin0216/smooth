@@ -1359,6 +1359,7 @@ impl App {
             for s in &mut self.screens {
                 s.check_strip(&self.st);
             }
+            self.dirty |= topic::VIEW;
             return;
         }
         self.start_over();
@@ -1530,6 +1531,14 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if self.panel() == Some(&What::Switcher) {
+            // Those that closed by themselves leave no gap
+            let wins = &self.st.wins;
+            let there = |h: &isize| wins.iter().any(|w| w.hwnd == *h);
+            self.st.switch.retain(there);
+            self.switch_all.retain(there);
+            self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {

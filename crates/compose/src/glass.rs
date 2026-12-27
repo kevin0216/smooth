@@ -275,6 +275,12 @@ impl Glass {
         v.StartAnimation(h!("Offset"), &x)
     }
 
+    /// The same, but it goes with the left edge while the glass gets wider or narrower
+    pub fn pin_left(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
+        v.SetSize(Vector2 { X: w, Y: h })?;
+        v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax, g.py - {h} * g.ay, 0)")))?)
+    }
+
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]
@@ -384,6 +390,31 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
+    }
+    /// The shape rolled up into the edge that stays
+    fn rolled(&self, s: Shape) -> Shape {
+        let r = s.rect;
+        Shape { rect: rect(r.x, r.y + r.h * self.anchor.get().1, r.w, 0.0), ..s }
+    }
+    /// Roll out of the edge that stays
+    pub fn roll_out(&self, on: Option<Spring>, time: Duration) -> Result<()> {
+        let s = self.target();
+        self.show()?;
+        self.move_to(self.rolled(s), None)?;
+        self.move_to(s, on)?;
+        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
+    }
+    /// And up again. The shadow would be the last to be seen, so all of it fades towards the end
+    pub fn roll_up(&self, on: Option<Spring>) -> Result<()> {
+        if on.is_none() || !self.visible() {
+            return self.hide();
+        }
+        self.move_to(self.rolled(self.target()), on)?;
+        let now = Instant::now();
+        let time = self.left(now);
+        self.visible.set(false);
+        self.fade_until.set(Some(now + time));
+        fade(&self.root, None, 0.0, time.mul_f32(0.45), time.mul_f32(0.3))
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

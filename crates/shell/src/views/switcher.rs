@@ -1,26 +1,61 @@
-//! Alt+Tab: live pictures of every window, numbered, filtered by typing.
+//! Alt+Tab: live pictures of all windows side by side, numbered, found by typing
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::deck::{self, Card, Hand, DIM};
+use smooth_compose::painter::Shared;
+use smooth_compose::{Align, Painter};
+use smooth_core::color::Color;
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::{rect, Rect};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 
-const PAD: f32 = 16.0;
-const HEAD: f32 = 32.0;
+/// from the edge of the panel to the cards, from card to card, and from the edge of a card to its picture
+const PAD: f32 = 15.0;
+const GAP: f32 = 4.0;
+const INSET: f32 = 6.0;
+/// what is below a picture, and below the cards
+const NAMES: f32 = 52.5;
+const LINE: f32 = 50.0;
+/// no card is wider than this, and as long as none is narrower than that they stay in one row
+const WIDE: f32 = 264.0;
+const NARROW: f32 = 200.0;
+/// how much of the screen they may take
+const SHARE: (f32, f32) = (0.94, 0.8);
+/// corners of a card; those of its picture and of the panel run alongside
+const ROUND: f32 = 19.0;
+pub const RADIUS: f32 = ROUND + PAD;
+/// ends of the line below the cards: where its text begins, and what is free on the right
+const TEXT: f32 = 50.0;
+const END: f32 = 26.0;
+/// between the keys there
+const NEXT: f32 = 6.0;
 
-/// Columns and tile size for `n` windows on this screen.
-fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
+/// place of the picture on a card of this width
+fn shot(w: f32) -> Rect {
+    rect(INSET, INSET, w - 2.0 * INSET, (w - 2.0 * INSET) / 1.6)
+}
+/// place of the button that closes the window
+fn button(w: f32) -> Rect {
+    rect(w - 38.0, 12.0, 26.0, 26.0)
+}
+fn height(w: f32) -> f32 {
+    shot(w).bottom() + NAMES
+}
+
+/// Columns for `n` windows on this screen, and how wide their cards are: one row while there is something to see on them,
+/// then as few rows as possible
+fn grid(n: usize, ctx: Ctx) -> (usize, f32) {
     let n = n.max(1);
-    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
-    let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
-    // As big as possible while everything fits. Several ways to do that: rather wide than tall, and full rows.
-    let most = (1..=n.min(9)).map(tile).fold(0.0, f32::max);
-    let shape = |cols: usize| {
-        let rows = n.div_ceil(cols);
-        let wide = cols as f32 * most / (rows as f32 * (most / 1.6 + HEAD));
-        (wide / 2.2).ln().abs() + 0.3 * (cols * rows - n) as f32
+    let room = (ctx.w * SHARE.0 - 2.0 * PAD + GAP, ctx.h * SHARE.1 - PAD - LINE + GAP);
+    let card = |cols: usize| {
+        let high = room.1 / n.div_ceil(cols) as f32 - GAP;
+        (room.0 / cols as f32 - GAP).min((high - INSET - NAMES) * 1.6 + 2.0 * INSET).min(WIDE)
     };
-    let cols = (1..=n.min(9)).filter(|c| tile(*c) > most - 0.5).min_by(|a, b| shape(*a).total_cmp(&shape(*b))).unwrap_or(1);
-    (cols, most, most / 1.6 + HEAD)
+    let few = (1..=n).map(|rows| n.div_ceil(rows)).find(|c| card(*c) >= NARROW);
+    // Too many for that: as large as they can be
+    let cols = few.or_else(|| (1..=n).max_by(|a, b| card(*a).total_cmp(&card(*b)))).unwrap_or(1);
+    (cols, card(cols))
 }
 
 /// Column and row of the `i`th of `n` windows. A last row that is not full stands in the middle.
@@ -30,97 +65,223 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     ((i % cols) as f32 + free as f32 / 2.0, row as f32)
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let n = st.switch.len();
-    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
-    if n == 0 {
-        return (380.0, 130.0 + filter);
+/// Keys and what they do, a key with `true`
+fn keys() -> [(bool, &'static str); 10] {
+    let (key, word) = (true, false);
+    [(key, "Tab"), (word, tr("next")), (key, "1"), (word, "–"), (key, "9"), (word, tr("jump")), (key, tr("Del")), (word, tr("close")), (key, tr("Esc")), (word, tr("cancel"))]
+}
+/// How wide one of them is
+fn width(sh: &Shared, (key, s): (bool, &str)) -> f32 {
+    if key {
+        sh.measure(s, 12.0, 600, None).0 + 13.0
+    } else {
+        sh.measure(s, 12.5, 400, None).0
     }
-    let (cols, w, h) = grid(n, ctx);
-    ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
+}
+fn widths(sh: &Shared) -> f32 {
+    keys().map(|k| width(sh, k) + NEXT).iter().sum::<f32>() - NEXT
+}
+
+pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let n = st.switch.len().max(1);
+    let (cols, w) = grid(n, ctx);
+    let row = |cols: usize, w: f32| cols as f32 * (w + GAP) - GAP + 2.0 * PAD;
+    // The line below stays readable, however few windows there are
+    let line = TEXT + sh.measure(tr("Type to find a window"), 13.0, 400, None).0 + 28.0 + widths(sh) + END;
+    let least = row(2, WIDE).max(line).min(ctx.w * SHARE.0);
+    (row(cols, w).max(least), PAD + n.div_ceil(cols) as f32 * (height(w) + GAP) - GAP + LINE)
+}
+
+/// what a card says about its window
+#[derive(Hash)]
+struct Face<'a> {
+    number: usize,
+    title: &'a str,
+    app: String,
+    id: &'a str,
+    minimized: bool,
+    /// its button is pointed at
+    hot: bool,
+    dark: bool,
+}
+
+impl Face<'_> {
+    fn of(st: &State, i: usize) -> Option<Face<'_>> {
+        let hwnd = st.switch.get(i)?;
+        let w = st.wins.iter().find(|w| w.hwnd == *hwnd)?;
+        let id = st.owner.get(hwnd).map_or("", |o| o.as_str());
+        let app = st.app_name(id);
+        Some(Face { number: i + 1, title: &w.title, app, id, minimized: w.minimized, hot: st.hot == Some(*hwnd), dark: st.pal.dark })
+    }
+    /// Another one whenever the card looks different
+    fn mark(&self, st: &State) -> u64 {
+        let mut h = DefaultHasher::new();
+        self.hash(&mut h);
+        st.icon(self.id).map(|b| Rc::as_ptr(&b) as usize).hash(&mut h);
+        h.finish()
+    }
+}
+
+/// Paint what card `i` has besides the live picture, which some windows do not have. `k`: how bright
+pub fn face(p: &Painter, st: &State, i: usize, pictured: bool, k: f32) {
+    let Some(f) = Face::of(st, i) else { return };
+    let (a, mut c) = (p.area(), st.pal);
+    for col in [&mut c.text, &mut c.dim, &mut c.track] {
+        col.a *= k;
+    }
+    let icon = |r: Rect| match st.icon(f.id) {
+        Some(b) => p.image_fit(&b, r, k),
+        None => letter(p, &c, &f.app, r),
+    };
+    let shot = shot(a.w);
+    if !pictured {
+        let s = (shot.h * 0.4).min(60.0);
+        icon(shot.center(s, s));
+    }
+    // On a picture of any colour, so not in those of the theme
+    if f.number < 10 {
+        let r = rect(shot.x + 5.5, shot.y + 5.5, 22.0, 22.0);
+        p.fill(r, 7.0, Color::BLACK.alpha(0.55 * k));
+        p.text(&f.number.to_string(), r, Ui::style(12.0, 600, Color::WHITE.alpha(k), Align::Center));
+    }
+    let (bg, fg) = if f.hot { (Color::WHITE.alpha(0.92 * k), Color::BLACK) } else { (Color::BLACK.alpha(0.6 * k), Color::WHITE) };
+    let r = button(a.w);
+    p.fill(r, r.h / 2.0, bg);
+    p.icon(g::CLOSE, r, 10.0, fg.alpha(0.9 * k));
+
+    let y = shot.bottom();
+    icon(rect(9.0, y + 12.0, 24.0, 24.0));
+    let row = |y: f32| rect(42.0, y - 10.0, a.w - 51.0, 20.0);
+    p.text(if f.title.is_empty() { &f.app } else { f.title }, row(y + 16.0), Ui::style(13.0, 600, c.text, Align::Left));
+    let app = if f.minimized { format!("{} · {}", f.app, tr("minimised")) } else { f.app.clone() };
+    p.text(&app, row(y + 33.5), Ui::style(12.5, 400, c.dim, Align::Left));
+}
+
+/// What has been typed, and which keys there are
+fn line(ui: &Ui, r: Rect) {
+    let (sh, c, typed) = (ui.p.shared(), ui.c, ui.st.draft(Field::Filter));
+    let (s, weight, tone) = if typed.is_empty() { (tr("Type to find a window"), 400, c.faint) } else { (typed, 600, c.text) };
+    let row = |x: f32, w: f32| rect(x, r.y + 9.5, w, 20.0);
+    ui.p.icon(g::SEARCH, row(r.x + 23.5, 20.0), 13.0, tone);
+    let (from, to) = (r.x + TEXT, r.right() - END);
+    let mut x = to - widths(sh);
+    // The keys make way for a long text
+    let both = from + sh.measure(s, 13.0, weight, None).0 + 16.0 < x;
+    ui.text(s, row(from, if both { x - from } else { to - from }), 13.0, weight, tone);
+    for (key, s) in keys().into_iter().filter(|_| both) {
+        let w = width(sh, (key, s));
+        if key {
+            ui.p.fill(row(x, w).inset(0.0, 0.5), 6.0, c.well);
+            ui.center(s, row(x, w), 12.0, 600, c.dim);
+        } else {
+            ui.text(s, row(x, w + 1.0), 12.5, 400, c.faint);
+        }
+        x += w + NEXT;
+    }
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
-    if !st.draft(Field::Filter).is_empty() {
-        let mut f = a.cut_top(34.0);
-        a.cut_top(6.0);
-        ui.p.icon(g::SEARCH, f.cut_left(28.0), 14.0, c.dim);
-        ui.edit(f, Field::Filter, "", 14.0);
-    }
-    if st.switch.is_empty() {
+    let st = ui.st;
+    let mut a = ui.p.area();
+    line(ui, a.cut_bottom(LINE));
+    let n = st.switch.len();
+    if n == 0 {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
-    let (cols, w, h) = grid(st.switch.len(), ui.ctx);
-    let left = a.cx() - cols as f32 * w / 2.0;
+    let (cols, w) = grid(n, ui.ctx);
+    let mut hand = Hand { round: ROUND - INSET, ..Default::default() };
     for (i, hwnd) in st.switch.iter().enumerate() {
-        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
-        let id = st.owner.get(hwnd).cloned().unwrap_or_default();
-        let (x, y) = cell(i, st.switch.len(), cols);
-        let r = rect(left + x * w, a.y + y * h, w, h).inset(4.0, 4.0);
-        let on = i == st.selected;
-        if on {
-            ui.out.ring = Some((r, 16.0));
+        let (x, y) = cell(i, n, cols);
+        let at = rect(PAD + x * (w + GAP), PAD + y * (height(w) + GAP), w, height(w));
+        let (chosen, f) = (i == st.selected, Face::of(st, i));
+        let s = ui.spot(at, f.as_ref().map_or("", |f| f.title), ROUND, Act::Window(*hwnd));
+        (s.role, s.glow) = (Role::Radio(chosen), None);
+        if chosen {
+            hand.ring = Some((at, ROUND));
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
-        s.role = Role::Radio(on);
-        s.glow = None;
-        let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
-        ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
-        t.cut_left(7.0);
-        if i < 9 {
-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
-        }
-        ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-        let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
-        if win.minimized {
-            // The window manager keeps the last picture of it, which covers this. One that was never open has none.
-            ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
-        }
-        ui.out.thumbs.push((*hwnd, shot));
+        hand.cards.push(Card { win: *hwnd, at, shot: shot(w), face: f.map_or(0, |f| f.mark(st)), chosen });
     }
+    // After all cards, whose places in the list count
+    for (i, c) in hand.cards.iter().enumerate() {
+        let label = format!("{} {}", tr("Close"), ui.out.spots[i].label);
+        ui.spot(button(w).offset(c.at.x, c.at.y), &label, ROUND, Act::CloseWindow(c.win)).glow = None;
+    }
+    if deck::works() {
+        ui.out.hand = Some(hand);
+        return;
+    }
+    for (i, c) in hand.cards.iter().enumerate() {
+        ui.p.inner(c.at, |p| face(p, st, i, false, if c.chosen { 1.0 } else { DIM }));
+        // Nothing of ours is above such a picture, so it leaves number and button free
+        let mut r = c.shot.offset(c.at.x, c.at.y);
+        r.cut_top(34.0);
+        ui.out.thumbs.push((c.win, r));
+    }
+    ui.out.ring = hand.ring;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn minimized_windows_have_a_picture_too() {
+    use smooth_platform::wins::Win;
+
+    fn state(n: isize) -> State {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        for hwnd in 1..=n {
+            st.wins.push(Win { hwnd, title: format!("Window {hwnd}"), aumid: String::new(), exe: String::new(), pid: 1, minimized: hwnd % 2 == 0, monitor: 0 });
+            st.switch.push(hwnd);
+        }
+        st
+    }
+    fn screen(w: f32, h: f32) -> Ctx {
+        Ctx { apps: 0, monitor: 0, w, h }
+    }
+    fn drawn(st: &State, ctx: Ctx) -> Out {
         use windows::Win32::System::WinRT::*;
         // The compositor wants one on its thread.
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
         let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        let mut st = State::new(Default::default(), look);
-        for (hwnd, minimized) in [(1, false), (2, true)] {
-            st.wins.push(smooth_platform::wins::Win { hwnd, title: "Files".into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 0 });
-            st.switch.push(hwnd);
-        }
-        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
-        let (w, h) = size(&st, ctx);
-        let mut shown = vec![];
         let gfx = smooth_compose::Gfx::new().unwrap();
+        let (w, h) = size(st, &gfx.shared, ctx);
+        let mut out = Out::default();
         gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
             p.inner(rect(0.0, 0.0, w, h), |p| {
-                let mut ui = Ui::new(p, &st, ctx);
+                let mut ui = Ui::new(p, st, ctx);
                 draw(&mut ui);
-                shown = ui.out.thumbs.iter().map(|t| t.0).collect();
+                out = ui.out;
             })
         })
         .unwrap();
-        assert_eq!(shown, [1, 2]);
+        out
+    }
+
+    #[test]
+    fn minimized_windows_have_a_picture_too() {
+        let out = drawn(&state(2), screen(1920.0, 1080.0));
+        assert_eq!(out.hand.unwrap().cards.iter().map(|c| c.win).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn buttons_to_close_come_after_all_cards() {
+        let out = drawn(&state(3), screen(1920.0, 1080.0));
+        let windows: Vec<_> = out.spots.iter().map(|s| matches!(s.act, Act::Window(_))).collect();
+        assert_eq!(windows, [true, true, true, false, false, false]);
+        // Pointing at the button is pointing at its card
+        assert!((0..3).all(|i| out.spots[i].r.contains(out.spots[i + 3].r.cx(), out.spots[i + 3].r.cy())));
+        assert_eq!(out.spots[4].label, "Close Window 2");
     }
 
     #[test]
     fn any_number_of_windows_fits_the_screen() {
-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (2560.0, 1440.0)] {
-            let ctx = Ctx { apps: 0, monitor: 0, w, h };
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (2560.0, 1440.0), (1454.0, 970.0)] {
             for n in 1..60 {
-                let (cols, tw, th) = grid(n, ctx);
-                assert!(cols as f32 * tw + 2.0 * PAD <= w && n.div_ceil(cols) as f32 * th + 2.0 * PAD <= h * 0.8, "{n} on {w}x{h}");
-                assert!(tw > 40.0, "{n} on {w}x{h}: {tw}");
+                let (cols, card) = grid(n, screen(w, h));
+                let s = size(&state(n as isize), &sh, screen(w, h));
+                assert!(s.0 <= w * 0.941 && s.1 <= h * 0.801, "{n} on {w}x{h}: {s:?}");
+                // Number and button are still next to each other
+                assert!(card > 80.0 && cols <= n, "{n} on {w}x{h}: {cols} of {card}");
             }
         }
     }
@@ -134,10 +295,37 @@ mod tests {
     }
 
     #[test]
-    fn wide_rather_than_tall() {
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-        let cols = |n| grid(n, ctx).0;
-        assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 2));
-        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(9)), (3, 3, 4, 4, 3));
+    fn one_row_while_there_is_something_to_see() {
+        let cols = |n| grid(n, screen(1920.0, 1080.0)).0;
+        assert_eq!([1, 2, 5, 6, 8].map(cols), [1, 2, 5, 6, 8]);
+        assert_eq!([9, 10, 12, 16, 17].map(cols), [5, 5, 6, 8, 6]);
+        assert_eq!(grid(5, screen(1920.0, 1080.0)).1, WIDE);
+    }
+
+    #[test]
+    fn few_windows_leave_room_for_the_keys() {
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let wide = |n| size(&state(n), &sh, screen(1920.0, 1080.0)).0;
+        assert_eq!((wide(0), wide(1)), (wide(2), wide(2)));
+        assert!(wide(3) > wide(2));
+        // And the panel keeps its height when nothing is left
+        assert_eq!(size(&state(0), &sh, screen(1920.0, 1080.0)).1, size(&state(5), &sh, screen(1920.0, 1080.0)).1);
+    }
+
+    #[test]
+    fn a_card_is_painted_again_when_it_looks_different() {
+        let mut st = state(2);
+        let mark = |st: &State| Face::of(st, 1).unwrap().mark(st);
+        let first = mark(&st);
+        assert_eq!(first, mark(&st));
+        st.selected = 1;
+        assert_eq!(first, mark(&st), "being chosen is up to the window manager");
+        st.hot = Some(1);
+        assert_eq!(first, mark(&st), "that is the other one");
+        st.hot = Some(2);
+        assert_ne!(first, mark(&st));
+        st.hot = None;
+        st.wins[1].title.push('!');
+        assert_ne!(first, mark(&st));
     }
 }

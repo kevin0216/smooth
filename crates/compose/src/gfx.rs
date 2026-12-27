@@ -63,6 +63,19 @@ impl Gfx {
     pub fn generation(&self) -> u64 {
         self.generation.get()
     }
+    pub(crate) fn device(&self) -> ID2D1Device {
+        self.device.borrow().clone()
+    }
+    /// Paint `w`×`h` DIPs at a point of a surface that the system has opened for that
+    pub(crate) fn draw(&self, dc: &ID2D1DeviceContext, at: POINT, scale: f32, size: (f32, f32), draw: impl FnOnce(&mut Painter)) {
+        unsafe {
+            dc.SetDpi(96.0, 96.0);
+            let base = Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: at.x as f32, M32: at.y as f32 };
+            dc.SetTransform(&base);
+            dc.Clear(None);
+            draw(&mut Painter::new(dc, self, base, scale, size));
+        }
+    }
     /// Call when the display changes or painting fails. Returns true when everything must be repainted.
     pub fn recover(&self) -> bool {
         unsafe {
@@ -164,11 +177,7 @@ impl Layer {
             self.visual.SetSize(Vector2 { X: px.0 as f32, Y: px.1 as f32 })?;
             let mut at = POINT::default();
             let dc: ID2D1DeviceContext = interop.BeginDraw(None, &mut at)?;
-            dc.SetDpi(96.0, 96.0);
-            let base = Matrix3x2 { M11: scale, M12: 0.0, M21: 0.0, M22: scale, M31: at.x as f32, M32: at.y as f32 };
-            dc.SetTransform(&base);
-            dc.Clear(None);
-            draw(&mut Painter::new(&dc, &self.gfx, base, scale, (w, h)));
+            self.gfx.draw(&dc, at, scale, (w, h), draw);
             interop.EndDraw()?;
             self.painted.set(self.gfx.generation());
             Ok(())

@@ -105,7 +105,9 @@ impl Animated {
         const STEP: f32 = 0.004;
         let steps = ((self.spring.settle(0.0005) - gone) / STEP).max(0.0) as u32;
         let far = |i: &u32| (self.spring.sample(self.from, self.velocity, self.target, gone + *i as f32 * STEP).0 - self.target).abs() > eps;
-        (0..=steps).rev().find(far).map_or(Duration::ZERO, |i| Duration::from_secs_f32((i + 1) as f32 * STEP))
+        let way = (0..=steps).rev().find(far).map_or(Duration::ZERO, |i| Duration::from_secs_f32((i + 1) as f32 * STEP));
+        // It may not have set out yet
+        self.start.saturating_duration_since(now) + way
     }
     pub fn settled(&self, now: Instant) -> bool {
         self.instant || now.saturating_duration_since(self.start).as_secs_f32() > self.spring.settle(0.0005)
@@ -182,6 +184,18 @@ impl Motion {
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
+    }
+    /// glass that rolls out of the bar, and up again
+    pub fn unroll(&self) -> Option<Spring> {
+        self.spring(34.0, 1.0)
+    }
+    /// what is on such glass (there before it, and gone before it)
+    pub fn fade(&self) -> Option<Spring> {
+        self.spring(55.0, 1.0)
+    }
+    /// frame that goes from window to window in the switcher (without a swing it sets out faster, to be there as soon)
+    pub fn stride(&self) -> Option<Spring> {
+        self.spring(if self.style == Style::Calm { 30.0 } else { 22.0 }, 0.72)
     }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
@@ -265,6 +279,10 @@ mod tests {
             }
             let later = a.left(t0 + there / 2, 1.0);
             assert!(later.abs_diff(there / 2) <= Duration::from_millis(5), "{z}: {later:?} of {there:?}");
+            let wait = Duration::from_millis(16);
+            let mut b = Animated::new(0.0);
+            b.go(t0 + wait, 300.0, Some(Spring::new(21.0, z)));
+            assert_eq!((b.value(t0 + wait / 2), b.left(t0, 1.0)), (0.0, wait + there), "{z}: it has not set out yet");
         }
     }
     #[test]
@@ -306,6 +324,12 @@ mod tests {
         assert!(m.wave(0.0).is_zero() && m.wave(-5.0).is_zero());
         assert!(m.wave(100.0) < m.wave(300.0) && m.wave(1e6) <= Duration::from_millis(121));
         assert!(m.emerge(1.0).unwrap().overshoot() > m.emerge(0.0).unwrap().overshoot());
+    }
+
+    #[test]
+    fn the_frame_is_as_fast_without_a_swing() {
+        let far = |style| Motion { style, ..Default::default() }.stride().unwrap().sample(0.0, 0.0, 1.0, 0.12).0;
+        assert!((far(Style::Calm) - far(Style::Springy)).abs() < 0.05, "{} and {}", far(Style::Calm), far(Style::Springy));
     }
 
     #[test]

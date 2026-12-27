@@ -3,6 +3,7 @@
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
+use smooth_compose::deck::{Hand, DIM};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bubble::About;
@@ -405,6 +406,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                         let mut ui = Ui::new(p, &st, ctx);
                         views::draw(&mut ui, &what);
                         out = ui.out;
+                        if let Some(h) = &out.hand {
+                            cards(p, &st, h, false);
+                        }
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
@@ -425,12 +429,14 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 os::image::save_png(&dir.join(&name), &Pixels { w, h, bgra })?;
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
+            let hand = out.hand.as_ref();
+            let shots = hand.iter().flat_map(|h| &h.cards).map(|c| (c.win, c.shot.offset(c.at.x, c.at.y)));
             let view = serde_json::json!({
                 "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
-                "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
+                "ring": out.ring.or(hand.and_then(|h| h.ring)).map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
-                "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
+                "windows": out.thumbs.iter().copied().chain(shots).map(|(h, r)| serde_json::json!({ "id": h, "at": four(r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
             });
             all.insert(key, view);
@@ -499,6 +505,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
+        if let Some(h) = &out.hand {
+            cards(p, st, h, true);
+            if let Some((r, q)) = h.ring {
+                p.stroke(r, q, 2.0, st.pal.text);
+            }
+        }
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y, r.w, h), |p| {
@@ -516,6 +528,19 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
     });
     out
+}
+/// The cards of the switcher, some with a made-up picture
+fn cards(p: &mut Painter, st: &State, h: &Hand, pictured: bool) {
+    for (i, c) in h.cards.iter().enumerate() {
+        let k = if c.chosen { 1.0 } else { DIM };
+        let pictured = pictured && !st.wins.iter().any(|w| w.hwnd == c.win && w.minimized);
+        p.inner(c.at, |p| {
+            if pictured {
+                p.fill_gradient(c.shot, h.round, &[(0.0, rgb(0x2b3350).alpha(k)), (1.0, rgb(0x10131f).alpha(k))], false);
+            }
+            views::switcher::face(p, st, i, pictured, k);
+        });
+    }
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;

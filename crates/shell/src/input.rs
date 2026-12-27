@@ -263,13 +263,20 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        // Pointing chooses in the switcher only after the cursor has moved.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if self.switch_cursor.is_none() {
-                if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
-                    self.st.selected = i;
-                    self.dirty |= topic::VIEW;
-                }
+        if self.panel() == Some(&What::Switcher) {
+            let (at, hot) = match spot.as_ref().map(|s| &s.act) {
+                Some(Act::Window(w)) => (Some(*w), None),
+                Some(Act::CloseWindow(w)) => (Some(*w), Some(*w)),
+                _ => (None, None),
+            };
+            if std::mem::replace(&mut self.st.hot, hot) != hot {
+                self.dirty |= topic::VIEW;
+            }
+            // Pointing chooses in the switcher only after the cursor has moved.
+            let chosen = at.filter(|_| self.switch_cursor.is_none()).and_then(|w| self.st.switch.iter().position(|x| *x == w));
+            if let Some(i) = chosen.filter(|i| *i != self.st.selected) {
+                self.st.selected = i;
+                self.dirty |= topic::VIEW;
             }
         }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
@@ -1202,6 +1209,7 @@ impl App {
         self.cancel(Tick::Switcher);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch.clear();
+        self.st.hot = None;
         self.switch_all.clear();
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
@@ -1223,7 +1231,8 @@ impl App {
                 return;
             }
             VK_RETURN => return self.key(keys::Key::SwitchDone),
-            VIRTUAL_KEY(0x31..=0x39) if !filter => {
+            // The number of a card, unless it goes on with the name of a window
+            VIRTUAL_KEY(0x31..=0x39) if !filter || self.found(&format!("{}{}", self.st.draft(Field::Filter), k.0 - VK_0.0)).is_empty() => {
                 let i = (k.0 - VK_1.0) as usize;
                 if i < self.st.switch.len() {
                     self.st.selected = i;
@@ -1244,8 +1253,10 @@ impl App {
     fn go_switcher(&mut self, dy: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
+        // The cards come first in the list
+        let cards = &s.page.out.spots[..self.st.switch.len().min(s.page.out.spots.len())];
+        let Some(here) = cards.get(self.st.selected).map(|s| s.r) else { return };
+        let best = cards.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
             let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
             d(&a.1.r).total_cmp(&d(&b.1.r))
         });
@@ -1254,17 +1265,23 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
-    fn filter_switcher(&mut self) {
-        let q = self.st.draft(Field::Filter).trim().to_string();
-        let st = &self.st;
+    /// windows of the switcher that go with a text
+    fn found(&self, q: &str) -> Vec<isize> {
+        let (st, q) = (&self.st, q.trim());
         let fits = |h: &isize| {
             let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) else { return false };
             let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default();
-            q.is_empty() || smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &w.title)).is_some()
+            q.is_empty() || smooth_core::search::score(q, &app).max(smooth_core::search::score(q, &w.title)).is_some()
         };
-        let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
-        self.st.switch = v;
+        self.switch_all.iter().filter(|h| fits(h)).copied().collect()
+    }
+    fn filter_switcher(&mut self) {
+        self.st.switch = self.found(self.st.draft(Field::Filter));
         self.st.selected = 0;
+        if self.panel() == Some(&What::Switcher) {
+            // Another card under a cursor at rest is not pointed at
+            self.switch_cursor = Some(self.pointer());
+        }
         self.dirty |= topic::VIEW | topic::EDIT;
         if self.waiting(Tick::Switcher) {
             self.later(Tick::Switcher, 0);

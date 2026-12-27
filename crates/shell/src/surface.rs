@@ -310,8 +310,13 @@ impl Page {
         let p = px(at, k);
         if (p.w, p.h) != (self.size.w, self.size.h) {
             self.size = p;
-            glass.pin(&self.root, p.w, p.h)?;
-            glass.pin(&self.above, p.w, p.h)?;
+            for v in [&self.root, &self.above] {
+                if *w == What::Switcher {
+                    glass.pin_left(v, p.w, p.h)?;
+                } else {
+                    glass.pin(v, p.w, p.h)?;
+                }
+            }
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
@@ -862,6 +867,11 @@ impl Surface {
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
+    }
+    /// Go back into the edge it came from; what is on it is gone before that
+    pub fn roll_up(&self, motion: Motion) -> Result<()> {
+        self.page.leave(motion.content_out())?;
+        self.glass.roll_up(motion.unroll())
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {

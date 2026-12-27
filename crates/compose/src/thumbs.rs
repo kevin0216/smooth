@@ -1,6 +1,10 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
+use crate::deck::Deck;
+use crate::gfx::Gfx;
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
+use std::rc::Rc;
+use std::time::Instant;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -12,24 +16,24 @@ type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PR
 
 /// Not in the documentation, but what the system's own window switcher is made of. Without it
 /// the pictures still work, only their corners are square.
-fn shared() -> Option<Shared> {
+pub(crate) fn shared() -> Option<Shared> {
     unsafe {
         let f = GetProcAddress(GetModuleHandleW(w!("dwmapi.dll")).ok()?, PCSTR(147 as _))?;
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, Shared>(f))
     }
 }
 
-struct Tree {
-    dev: IDCompositionDesktopDevice,
-    host: IDCompositionVisual2,
+pub(crate) struct Tree {
+    pub dev: IDCompositionDesktopDevice,
+    pub host: IDCompositionVisual2,
     _target: IDCompositionTarget,
 }
 
 impl Tree {
-    fn new(win: HWND) -> Option<Tree> {
+    fn new(win: HWND, gfx: &Gfx) -> Option<Tree> {
         unsafe {
             (|| -> Result<Tree> {
-                let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+                let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(&gfx.device())?;
                 let _target = dev.CreateTargetForHwnd(win, true)?;
                 let host = dev.CreateVisual()?;
                 _target.SetRoot(&host)?;
@@ -49,22 +53,28 @@ impl Tree {
 }
 
 pub struct Thumbs {
-    win: HWND,
-    tree: Option<Tree>,
+    pub(crate) win: HWND,
+    pub(crate) gfx: Rc<Gfx>,
+    pub(crate) tree: Option<Tree>,
     shown: Vec<Pic>,
     /// The last list applied on the current tree, including windows DWM refused to register.
     wanted: Vec<(isize, Rect)>,
+    /// cards of the window switcher, and those on their way out
+    pub(crate) deck: Option<Deck>,
+    pub(crate) folded: Vec<(Deck, Instant)>,
+    /// whether something about them is still to be handed over
+    pub(crate) due: bool,
 }
 
-struct Pic {
+pub(crate) struct Pic {
     source: isize,
     /// The place it was given, and the part of it that it fills.
     at: Rect,
     fills: Rect,
     k: f32,
     id: isize,
-    /// Only with rounded corners.
-    page: Option<IDCompositionVisual2>,
+    /// Only with rounded corners: what it is on, and its own.
+    page: Option<[IDCompositionVisual2; 2]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -92,19 +102,19 @@ fn settled(tree_valid: bool, wanted: &[(isize, Rect)], list: &[(isize, Rect)]) -
 }
 
 impl Thumbs {
-    pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![], wanted: vec![] }
+    pub fn new(win: isize, gfx: &Rc<Gfx>) -> Thumbs {
+        Thumbs { win: HWND(win as _), gfx: gfx.clone(), tree: None, shown: vec![], wanted: vec![], deck: None, folded: vec![], due: false }
     }
     /// Whether the composition device, if created, is still valid.
     pub fn healthy(&self) -> bool {
         self.tree.as_ref().is_none_or(Tree::valid)
     }
-    fn tree(&mut self) -> Option<&Tree> {
+    pub(crate) fn tree(&mut self) -> Option<&Tree> {
         if !self.healthy() {
             self.tree = None;
         }
         if self.tree.is_none() {
-            self.tree = Tree::new(self.win);
+            self.tree = Tree::new(self.win, &self.gfx);
         }
         self.tree.as_ref()
     }
@@ -115,6 +125,8 @@ impl Thumbs {
     /// Drop the composition device so the next preview builds a fresh one after a display or DWM reset.
     pub fn recover(&mut self) {
         self.clear();
+        self.deck = None;
+        self.folded.clear();
         self.tree = None;
     }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
@@ -158,9 +170,6 @@ impl Thumbs {
             };
             self.shown.extend(pic);
         }
-        for p in old {
-            self.drop_pic(p);
-        }
     }
     /// Whether any of these windows is on show.
     pub fn any(&self, list: &[(isize, Rect)]) -> bool {
@@ -174,68 +183,89 @@ impl Thumbs {
             }
             return;
         }
-        for p in std::mem::take(&mut self.shown) {
-            self.drop_pic(p);
-        }
-        if let Some(t) = &self.tree {
-            if !t.valid() || unsafe { t.dev.Commit() }.is_err() {
-                self.tree = None;
-            }
-        }
+        self.shown.clear();
+        self.commit();
     }
-    fn drop_pic(&self, p: Pic) {
-        unsafe {
-            let _ = DwmUnregisterThumbnail(p.id);
-            if let (Some(v), Some(t)) = (p.page, &self.tree) {
-                let _ = t.host.RemoveVisual(&v);
-            }
+    pub(crate) fn commit(&mut self) {
+        if self.tree.as_ref().is_some_and(|t| !t.valid() || unsafe { t.dev.Commit() }.is_err()) {
+            self.recover();
         }
     }
     fn add(&mut self, src: isize, at: Rect, radius: f32, rounded: bool) -> Option<Pic> {
         let win = self.win;
-        let source = HWND(src as _);
-        unsafe {
-            let plain = DwmRegisterThumbnail(win, source).ok()?;
-            let size = DwmQueryThumbnailSourceSize(plain).unwrap_or_default();
-            if size.cx <= 0 || size.cy <= 0 {
-                let _ = DwmUnregisterThumbnail(plain);
-                return None;
-            }
-            let (w, h) = (size.cx as f32, size.cy as f32);
-            let k = (at.w / w).min(at.h / h).min(1.0);
-            let q = at.center((w * k).round(), (h * k).round());
-            let q = rect(q.x.round(), q.y.round(), q.w, q.h);
-            let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
-            if rounded {
-                if let (Some(f), Some(t)) = (shared(), self.tree()) {
-                    const ENABLE_3D: u32 = 0x400_0000;
-                    let p = DWM_THUMBNAIL_PROPERTIES {
-                        dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
-                        rcDestination: whole,
-                        rcSource: whole,
-                        opacity: 255,
-                        fVisible: true.into(),
-                        ..Default::default()
-                    };
-                    let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
-                    if f(win, source, 2, &p, t.dev.as_raw(), &mut v, &mut id).is_ok() && !v.is_null() {
-                        let v = IUnknown::from_raw(v);
-                        if let Ok(page) = place(t, &v, q, k, (w, h), radius) {
-                            let _ = DwmUnregisterThumbnail(plain);
-                            return Some(Pic { source: src, at, fills: q, k, id, page: Some(page) });
-                        }
-                        let _ = DwmUnregisterThumbnail(id);
-                    }
-                }
-            }
-            let p = Pic { source: src, at, fills: q, k, id: plain, page: None };
+        let round = rounded.then(|| self.tree()).flatten().and_then(|t| Pic::round(t, &t.host, win, src, at, radius, 0.0));
+        round.or_else(|| {
+            let p = Pic::plain(win, src, at, 0.0)?.0;
             p.put();
             Some(p)
+        })
+    }
+}
+
+impl Drop for Pic {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DwmUnregisterThumbnail(self.id);
+            if let Some([on, v]) = &self.page {
+                let _ = on.RemoveVisual(v);
+            }
         }
     }
 }
 
+/// Scale of a window of this size at a place, and how much of it can be seen there. It fills the place if that cuts off
+/// no more than the share `cut` of it, on the right or at the bottom, and is never enlarged
+fn fit((w, h): (f32, f32), at: Rect, cut: f32) -> (f32, (f32, f32)) {
+    let (x, y) = (at.w / w, at.h / h);
+    let k = (x.min(y) / (1.0 - cut)).min(x.max(y)).min(1.0);
+    (k, (w.min(at.w / k), h.min(at.h / k)))
+}
+
 impl Pic {
+    /// Not on show yet. Also says how large the window is, and how much of it to show; none if it has no picture
+    fn plain(win: HWND, src: isize, at: Rect, cut: f32) -> Option<(Pic, SIZE, (f32, f32))> {
+        unsafe {
+            let id = DwmRegisterThumbnail(win, HWND(src as _)).ok()?;
+            let size = DwmQueryThumbnailSourceSize(id).unwrap_or_default();
+            if size.cx <= 0 || size.cy <= 0 {
+                let _ = DwmUnregisterThumbnail(id);
+                return None;
+            }
+            let (k, seen) = fit((size.cx as f32, size.cy as f32), at, cut);
+            let q = at.center((seen.0 * k).round(), (seen.1 * k).round());
+            let q = rect(q.x.round(), q.y.round(), q.w, q.h);
+            Some((Pic { source: src, at, fills: q, k, id, page: None }, size, seen))
+        }
+    }
+    /// With rounded corners, on something of ours. To fill its place it may lose the share `cut` of the window
+    pub(crate) fn round(t: &Tree, on: &IDCompositionVisual2, win: HWND, src: isize, at: Rect, radius: f32, cut: f32) -> Option<Pic> {
+        const ENABLE_3D: u32 = 0x400_0000;
+        let f = shared()?;
+        let (p, size, seen) = Pic::plain(win, src, at, cut)?;
+        let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
+        let how = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
+            rcDestination: whole,
+            rcSource: whole,
+            opacity: 255,
+            fVisible: true.into(),
+            ..Default::default()
+        };
+        unsafe {
+            let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
+            if f(win, HWND(src as _), 2, &how, t.dev.as_raw(), &mut v, &mut id).is_err() || v.is_null() {
+                return None;
+            }
+            let v = IUnknown::from_raw(v);
+            match place(t, on, &v, p.fills, p.k, seen, radius) {
+                Ok(page) => Some(Pic { source: src, at, fills: p.fills, k: p.k, id, page: Some([on.clone(), page]) }),
+                Err(_) => {
+                    let _ = DwmUnregisterThumbnail(id);
+                    None
+                }
+            }
+        }
+    }
     fn moved(mut self, at: Rect) -> Pic {
         self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
         self.at = at;
@@ -246,7 +276,7 @@ impl Pic {
         let q = self.fills;
         unsafe {
             let _ = match &self.page {
-                Some(v) => v.SetTransform2(&Matrix3x2 { M11: self.k, M12: 0.0, M21: 0.0, M22: self.k, M31: q.x, M32: q.y }),
+                Some([_, v]) => v.SetTransform2(&Matrix3x2 { M11: self.k, M12: 0.0, M21: 0.0, M22: self.k, M31: q.x, M32: q.y }),
                 None => {
                     let to = RECT { left: q.x as i32, top: q.y as i32, right: q.right() as i32, bottom: q.bottom() as i32 };
                     let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION, rcDestination: to, fVisible: true.into(), ..Default::default() };
@@ -257,7 +287,7 @@ impl Pic {
     }
 }
 
-fn place(t: &Tree, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32) -> Result<IDCompositionVisual2> {
+fn place(t: &Tree, on: &IDCompositionVisual2, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32) -> Result<IDCompositionVisual2> {
     unsafe {
         let v: IDCompositionVisual2 = v.cast()?;
         let clip = t.dev.CreateRectangleClip()?;
@@ -278,7 +308,7 @@ fn place(t: &Tree, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32
         page.SetTransform2(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: at.x, M32: at.y })?;
         page.SetClip(&clip)?;
         page.AddVisual(&v, false, None)?;
-        t.host.AddVisual(&page, false, None)?;
+        on.AddVisual(&page, false, None)?;
         Ok(page)
     }
 }
@@ -299,6 +329,23 @@ mod tests {
         assert_eq!(after_commit(true, true), Recovery::Done);
         assert_eq!(after_commit(false, false), Recovery::Rebuild);
         assert_eq!(after_commit(false, true), Recovery::Plain);
+    }
+
+    #[test]
+    fn a_picture_fills_its_place_unless_too_much_is_lost() {
+        let at = rect(0.0, 0.0, 320.0, 200.0);
+        let shown = |w: f32, h: f32, cut: f32| {
+            let (k, seen) = fit((w, h), at, cut);
+            ((seen.0 * k).round(), (seen.1 * k).round(), (100.0 * seen.0 * seen.1 / (w * h)).round())
+        };
+        // Without cutting, the longer side decides
+        assert_eq!([shown(1920.0, 1200.0, 0.0), shown(1000.0, 1000.0, 0.0), shown(3000.0, 1000.0, 0.0)], [(320.0, 200.0, 100.0), (200.0, 200.0, 100.0), (320.0, 107.0, 100.0)]);
+        // A little less of the window, and nothing is left free
+        assert_eq!([shown(1920.0, 1140.0, 0.25), shown(1200.0, 900.0, 0.25), shown(2000.0, 1000.0, 0.25)], [(320.0, 200.0, 95.0), (320.0, 200.0, 83.0), (320.0, 200.0, 80.0)]);
+        // Of a tall or a very wide one most stays
+        assert_eq!([shown(960.0, 1200.0, 0.25), shown(3600.0, 1000.0, 0.25)], [(213.0, 200.0, 75.0), (320.0, 119.0, 75.0)]);
+        // And a small one is not enlarged
+        assert_eq!([shown(200.0, 100.0, 0.25), shown(300.0, 220.0, 0.25)], [(200.0, 100.0, 100.0), (300.0, 200.0, 91.0)]);
     }
 
     #[test]
