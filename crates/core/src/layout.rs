@@ -53,6 +53,43 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
+/// what to hold (see `grow`) so that the neighbours worth most stay, as near to `hold` as it gets
+pub fn hold_for<K: Copy + PartialEq>(row: &[Placed<K>], who: Item<K>, hold: f32, worth: impl Fn(K) -> u32, width: f32, gap: f32, margin: f32) -> f32 {
+    let Some(at) = row.iter().position(|p| p.kind == who.kind) else { return hold };
+    let (old, more) = (row[at].x, row[at].w - who.w);
+    if more.abs() < 1.0 {
+        return hold;
+    }
+    // Room for the nearest of one side, from none to all, and their worth
+    let side = |all: &mut dyn Iterator<Item = &Placed<K>>| {
+        let mut out = vec![(0.0, 0)];
+        out.extend(all.scan((0.0, 0), |s, p| {
+            *s = (s.0 + p.w + gap, s.1 + worth(p.kind));
+            Some(*s)
+        }));
+        out
+    };
+    let (left, right) = (side(&mut row[..at].iter().rev()), side(&mut row[at + 1..].iter()));
+    let want = old + more * hold;
+    let mut best = (0, f32::MAX, hold);
+    for (l, a) in &left {
+        for (r, b) in &right {
+            // It still covers the place it came from
+            let first = (margin + l).ceil().max(old + more.min(0.0));
+            let last = (width - margin - r - who.w).floor().min(old + more.max(0.0));
+            if first > last {
+                continue;
+            }
+            let x = want.clamp(first, last);
+            let off = (x - want).abs();
+            if a + b > best.0 || a + b == best.0 && off < best.1 {
+                best = (a + b, off, ((x - old) / more).clamp(0.0, 1.0));
+            }
+        }
+    }
+    best.2
+}
+
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     let slots = ((room - pad) / slot).floor().max(1.0) as usize;
@@ -185,6 +222,23 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    }
+    #[test]
+    fn what_grows_gives_way_as_long_as_it_covers_its_place() {
+        let r = row(&[it('c', 100.0), it('p', 200.0), it('a', 300.0), it('s', 200.0)], 1200.0, 8.0);
+        let open = |w: f32, hold: f32, dear: char| {
+            let hold = hold_for(&r, it('a', w), hold, |k| if k == dear { 10 } else { 1 }, 1200.0, 8.0, 8.0);
+            let p = grow(&r, 'a', w, hold, 1200.0, 8.0, 8.0);
+            assert!(even(&p) && p[0].x >= 8.0 && p.last().unwrap().x + p.last().unwrap().w <= 1192.0, "{p:?}");
+            let a = p.iter().find(|p| p.kind == 'a').unwrap();
+            assert!(a.x <= r[2].x && a.x + a.w >= r[2].x + r[2].w, "{a:?} over {:?}", r[2]);
+            (p.iter().map(|p| p.kind).collect::<String>(), a.x)
+        };
+        assert_eq!(open(400.0, 0.0, 's'), ("cpas".into(), r[2].x), "there is room, so it stays");
+        assert_eq!(open(640.0, 0.0, 's'), ("cpas".into(), 1192.0 - 208.0 - 640.0), "no further than it has to");
+        assert_eq!(open(640.0, 1.0, 's'), ("cpas".into(), 8.0 + 316.0), "the other way round");
+        // Too much for all of them
+        assert_eq!((open(740.0, 0.0, 's').0, open(740.0, 0.0, 'c').0), ("pas".into(), "cpa".into()));
     }
     #[test]
     fn overflow_keeps_room_for_more() {

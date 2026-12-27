@@ -33,6 +33,19 @@ const BOLT_SIZE: (f32, f32) = (9.0, 13.4);
 /// battery that is being saved (for a text on a light ground it would be too bright, unlike `warn`)
 const SAVING: Color = smooth_core::color::rgb(0xfac80a);
 
+/// how much processor, memory and disk say about themselves
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Full,
+    /// a ring and the number that counts
+    Number,
+    /// the ring with its sign in it
+    Ring,
+}
+pub fn shrinks(i: Island) -> bool {
+    matches!(i, Island::Cpu | Island::Memory | Island::Disk)
+}
+
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
@@ -72,10 +85,27 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
-    island(&mut f, st, ctx, i);
-    (f.x.ceil(), h)
+    (width(st, sh, ctx, i, Form::Full), height(st, i))
+}
+fn height(st: &State, i: Island) -> f32 {
+    if i == Island::Pill {
+        pill_height(st)
+    } else {
+        H
+    }
+}
+pub fn width(st: &State, sh: &Shared, ctx: Ctx, i: Island, form: Form) -> f32 {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: height(st, i) };
+    island(&mut f, st, ctx, i, form);
+    f.x.ceil()
+}
+/// what an island says in the space it was given
+pub fn form(st: &State, sh: &Shared, ctx: Ctx, i: Island, w: f32) -> Form {
+    if !shrinks(i) {
+        return Form::Full;
+    }
+    // Whole pixels may be a little less than what was asked for
+    [Form::Full, Form::Number].into_iter().find(|f| width(st, sh, ctx, i, *f) <= w + 1.0).unwrap_or(Form::Ring)
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
@@ -85,9 +115,9 @@ pub fn pill_height(st: &State) -> f32 {
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
-    let sh = ui.p.shared();
+    let (sh, a) = (ui.p.shared(), ui.p.area());
+    let form = form(st, sh, ctx, i, a.w);
     if let Some(whole) = whole(st, i) {
-        let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
@@ -95,13 +125,25 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            _ if form == Form::Ring => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i, form);
 }
 
+/// how busy or full it is, and the sign for it
+fn load(st: &State, i: Island) -> (f32, char) {
+    let s = &st.stats;
+    let part = |used: u64, all: u64| if all > 0 { used as f32 / all as f32 } else { 0.0 };
+    match (i, s.disks.first()) {
+        (Island::Memory, _) => (part(s.mem_used, s.mem_total), g::MEMORY),
+        (Island::Disk, Some(d)) if st.cfg.bar.disk == DiskShows::Activity => (d.busy, g::DISK),
+        (Island::Disk, d) => (d.map_or(0.0, |d| part(d.total.saturating_sub(d.free), d.total)), g::DISK),
+        _ => (s.cpu, g::CPU),
+    }
+}
 /// What an island says, in words.
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
@@ -199,11 +241,11 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
-fn gauge(f: &mut Flow, v: f32, glyph: char) {
+fn gauge(f: &mut Flow, v: f32, glyph: char, round: f32) {
     let c = f.c;
-    f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
+    f.add(round * 2.0 + 2.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), round, 2.4, v, load_color(&c, v), c.track);
+        ui.p.icon(glyph, r, round - 1.0, c.dim);
     });
 }
 
@@ -342,7 +384,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
@@ -440,20 +482,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
+    let (v, glyph) = load(st, i);
+    if form == Form::Ring {
+        // As the sign says it all, both are larger
+        f.gap(6.0);
+        gauge(f, v, glyph, 13.0);
+        return f.gap(6.0);
+    }
     f.gap(10.0);
     match i {
         Island::Memory => {
             let s = &st.stats;
-            let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            gauge(f, v, g::MEMORY);
+            gauge(f, v, glyph, 11.0);
             f.gap(8.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            if form == Form::Full {
+                f.gap(6.0);
+                f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            }
+        }
+        Island::Cpu if form == Form::Number => {
+            gauge(f, v, glyph, 11.0);
+            f.gap(8.0);
+            f.sized(&percent(v), "88%", 13.0, 600, c.text);
         }
         Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
+            f.icon(glyph, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             f.gap(8.0);
@@ -466,21 +520,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
         }
         Island::Disk => {
-            let d = st.stats.disks.first().cloned().unwrap_or_default();
+            gauge(f, v, glyph, 11.0);
+            f.gap(8.0);
             match st.cfg.bar.disk {
                 DiskShows::Free => {
-                    let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
-                    f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
+                    f.text(&bytes(st.stats.disks.first().map_or(0, |d| d.free)), 13.0, 600, c.text);
+                    if form == Form::Full {
+                        f.gap(5.0);
+                        f.text(tr("free"), 12.5, 400, c.dim);
+                    }
                 }
-                DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
-                    f.gap(8.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
-                }
+                DiskShows::Activity => f.sized(&percent(v), "88%", 13.0, 600, c.text),
             }
         }
         Island::Network => {

@@ -98,6 +98,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-apps" => {
+            // So many that the gauges have to make room
+            let n = value.parse().unwrap_or(18);
+            st.tasks.extend(('A'..='Z').skip(st.tasks.len()).map(|c| Task { id: format!("{c}…"), windows: vec![], pinned: true }));
+            st.tasks.truncate(n);
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;

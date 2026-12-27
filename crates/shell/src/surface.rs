@@ -866,6 +866,12 @@ impl Surface {
         }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
+        if let (What::Island(i), views::Change::InPlace, true) = (what, change, sized) {
+            let form = |w| views::bar::form(cx.st, &cx.gfx.shared, cx.ctx, *i, w);
+            if form(self.rect.w) != form(r.w) {
+                change = views::Change::Page;
+            }
+        }
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
             self.key = key;

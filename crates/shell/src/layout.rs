@@ -1,12 +1,12 @@
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
-use crate::views::bar;
+use crate::views::bar::{self, Form};
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, hold_for, row, Item, Placed};
 use smooth_core::{rect, Rect};
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
@@ -30,18 +30,29 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> 
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    let far = |i: Island| order.iter().position(|o| *o == i).unwrap_or(mid).abs_diff(mid);
+    // Who can say it in less space, step by step, those furthest from the pill first
+    let mut gauges: Vec<_> = order.iter().copied().filter(|i| bar::shrinks(*i)).collect();
+    gauges.sort_by_key(|i| Reverse(far(*i)));
+    let mut steps = [Form::Number, Form::Ring].into_iter().flat_map(|f| gauges.iter().map(move |i| (*i, f)));
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        if ctx.apps >= n && room >= least {
+            break;
+        }
+        if let Some((i, form)) = steps.next() {
+            items.iter_mut().filter(|x| x.kind == i).for_each(|x| x.w = bar::width(st, sh, *ctx, i, form));
+            continue;
+        }
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i.kind)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -68,7 +79,26 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> 
         };
         let old = placed.iter().find(|p| g.middle && p.kind == g.island && p.w < g.size.0);
         let hold = old.map_or(hold, |p| ((p.x - (ctx.w - g.size.0) / 2.0) / (g.size.0 - p.w)).clamp(0.0, 1.0));
-        placed = grow(&placed, g.island, g.size.0, hold, ctx.w, GAP, MARGIN);
+        let worth = |i: Island| if i.fixed() { 100 } else { 1 };
+        let open = |row: &[Placed<Island>]| {
+            let who = Item { kind: g.island, w: g.size.0 };
+            let hold = if g.middle { hold } else { hold_for(row, who, hold, worth, ctx.w, GAP, MARGIN) };
+            let all = grow(row, g.island, g.size.0, hold, ctx.w, GAP, MARGIN);
+            (all.iter().map(|p| worth(p.kind)).sum::<u32>(), all)
+        };
+        // The gauges make room before anybody has to go
+        let mut best = open(&placed);
+        for (i, form) in steps.filter(|s| s.0 != g.island) {
+            if best.1.len() == placed.len() {
+                break;
+            }
+            placed.iter_mut().filter(|p| p.kind == i).for_each(|p| p.w = bar::width(st, sh, *ctx, i, form));
+            let next = open(&placed);
+            if next.0 > best.0 {
+                best = next;
+            }
+        }
+        placed = best.1;
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -132,6 +162,7 @@ mod tests {
     use smooth_compose::Gfx;
     use smooth_core::config::Clock;
     use smooth_core::date::Date;
+    use smooth_core::tasks::Task;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
@@ -331,6 +362,67 @@ mod tests {
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+        }
+    }
+    #[test]
+    fn the_gauges_make_room_for_the_apps() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1454.0, 970.0);
+        let gauges = [Island::Disk, Island::Memory, Island::Cpu];
+        st.cfg.bar.order = gauges.into_iter().chain([Island::Pill, Island::Apps, Island::Status]).collect();
+        let mut seen = vec![];
+        for n in 0..=30 {
+            st.tasks = (0..n).map(|i| Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(v.len(), 6, "nobody goes");
+            let (first, last) = (v[0].1, v[5].1);
+            assert!(first.x >= MARGIN && last.right() <= ctx.w - MARGIN, "{first:?} {last:?} with {n}");
+            let forms = [0, 1, 2].map(|i| bar::form(&st, &sh, ctx, gauges[i], v[i].1.w));
+            assert!(ctx.apps == n || forms == [Form::Ring; 3], "{forms:?} with {n}");
+            if seen.last() != Some(&forms) {
+                seen.push(forms);
+            }
+        }
+        assert_eq!((seen[0], seen[1], seen[seen.len() - 1]), ([Form::Full; 3], [Form::Number, Form::Full, Form::Full], [Form::Ring; 3]));
+        assert_eq!(bar::width(&st, &sh, ctx, Island::Cpu, Form::Ring), bar::H, "a circle");
+    }
+    #[test]
+    fn the_gauges_make_room_next_to_a_panel() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Memory, Island::Disk];
+        for (who, size) in [(Island::Pill, 456.0), (Island::Apps, 640.0), (Island::Status, 384.0), (Island::Disk, 340.0)] {
+            let (mut gone, mut short) = (0, 0);
+            for w in (600..2000).step_by(10) {
+                let mut ctx = screen(w as f32, 900.0).0;
+                let rest = islands(&st, &sh, &mut ctx, None);
+                let open = islands(&st, &sh, &mut ctx, Some(grown(who, (size, 500.0))));
+                let find = |i| open.iter().find(|x| x.0 == i).map(|x| x.1);
+                let (from, to) = (rest.iter().find(|x| x.0 == who).unwrap().1, find(who).unwrap());
+                assert!(to.x <= from.x + 1.0 && to.right() >= from.right() - 1.0, "it covers its place: {to:?} over {from:?}");
+                // It has given way as far as it can, or there is no room for all of them
+                let end = to.right() <= from.right() + 1.0 || who == Island::Pill && to.x >= from.x - 1.0;
+                let fits = |some: &[(Island, Rect)], small: bool| {
+                    let width = |i: Island, r: Rect| match i {
+                        _ if i == who => size,
+                        _ if small && bar::shrinks(i) => bar::H,
+                        _ => r.w,
+                    };
+                    some.iter().map(|(i, r)| width(*i, *r) + GAP).sum::<f32>() - GAP <= ctx.w - 2.0 * MARGIN - 1.0
+                };
+                if open.len() < rest.len() {
+                    assert!(end || !fits(&rest, true), "{who:?} on {w}: there was room for all");
+                    let at = |i| rest.iter().position(|x| x.0 == i).unwrap();
+                    let (a, b) = (at(who).min(at(Island::Status)), at(who).max(at(Island::Status)));
+                    let pill = who != Island::Pill && find(Island::Pill).is_some();
+                    assert!(find(Island::Status).is_some() || pill || end || !fits(&rest[a..=b], true), "{who:?} on {w}: a ring stays, but not the clock");
+                    gone += 1;
+                } else if rest.iter().any(|(i, r)| *i != who && find(*i).unwrap().w < r.w) {
+                    assert!(end || !fits(&rest, false), "{who:?} on {w}: nobody had to shrink");
+                    short += 1;
+                }
+            }
+            assert!(gone > 0 && short > 0, "{who:?}: {gone} {short}");
         }
     }
     #[test]
