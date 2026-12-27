@@ -141,6 +141,7 @@ pub struct Services {
     pub badges: Option<Sender<()>>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
+    pub charge: Sender<()>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
     pub startup: Sender<Option<bool>>,
@@ -292,6 +293,7 @@ impl App {
             badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
+            charge: os::charge::start(link.post(Msg::Charge)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             startup: jobs::startup(&link, run.trial),
@@ -701,6 +703,10 @@ impl App {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     Some(What::Quick(Quick::Mobile)) => net::Cmd::Refresh,
+                    Some(What::Quick(Quick::Battery)) => {
+                        let _ = self.to.charge.send(());
+                        return self.after(Tick::Rescan, 2000);
+                    }
                     _ => return,
                 };
                 let _ = self.to.net.send(cmd);
@@ -1070,6 +1076,12 @@ impl App {
             Msg::Schemes((mode, plans)) => {
                 if (st.mode, &st.plans) != (mode, &plans) {
                     (st.mode, st.plans) = (mode, plans);
+                    self.dirty |= topic::POWER;
+                }
+            }
+            Msg::Charge(c) => {
+                if st.charge != c {
+                    st.charge = c;
                     self.dirty |= topic::POWER;
                 }
             }
@@ -1753,6 +1765,9 @@ impl App {
         if b != before {
             self.st.battery = b;
             self.dirty |= topic::POWER;
+            if matches!(self.panel(), Some(What::Quick(_))) {
+                let _ = self.to.charge.send(());
+            }
         }
         power_source_changed(before, b)
     }
@@ -1851,6 +1866,9 @@ impl App {
         });
         self.over_game(monitor, true);
         let fresh = self.panel() != Some(&what);
+        if let Some(What::Quick(q @ (Quick::Main | Quick::Power))) = self.panel() {
+            self.st.back = *q;
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1918,11 +1936,14 @@ impl App {
             What::Quick(q) => {
                 let _ = self.to.power.send(power::Pick::Refresh);
                 let _ = self.to.light.send(power::Cmd::Refresh);
+                // Known before its page is opened, which would change its size otherwise
+                let _ = self.to.charge.send(());
                 match q {
                     Quick::Wifi | Quick::Bluetooth | Quick::Mobile => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
                     }
+                    Quick::Battery => self.after(Tick::Rescan, 2000),
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         let _ = self.to.input.send(ime::Cmd::List);

@@ -34,6 +34,7 @@ pub enum Msg {
     Input(smooth_core::ime::Input),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
+    Charge(smooth_core::charge::Charge),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),

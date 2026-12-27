@@ -60,6 +60,7 @@ pub enum Quick {
     Bluetooth,
     Sound,
     Power,
+    Battery,
     Input,
     Mobile,
 }
@@ -472,6 +473,10 @@ pub struct State {
     /// method marked in the list of Win+Space
     pub method: Option<smooth_core::ime::Id>,
     pub battery: Option<os::power::Battery>,
+    /// what batteries and chargers tell, once somebody has looked
+    pub charge: smooth_core::charge::Charge,
+    /// page that led to the one about the battery
+    pub back: Quick,
     pub screens: Vec<os::power::Screen>,
     /// brightness of the panel, 0–1, once Windows has told it
     pub light: Option<f32>,
@@ -578,6 +583,8 @@ impl State {
             input: Default::default(),
             method: None,
             battery: None,
+            charge: Default::default(),
+            back: Quick::Main,
             screens: vec![],
             light: None,
             mode: None,

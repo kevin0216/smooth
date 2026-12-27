@@ -500,6 +500,20 @@ pub fn draw_badge(p: &Painter, b: &Badge, r: Rect) {
     }
 }
 
+/// a number given in thousandths, with so many digits after the point at most: `2.08`, `3`
+pub fn thousandth(n: u32, digits: i32) -> String {
+    let k = 10f64.powi(digits);
+    let s = smooth_core::calc::show((n as f64 / 1000.0 * k).round() / k);
+    if smooth_core::i18n::decimal_comma() {
+        s.replace('.', ",")
+    } else {
+        s
+    }
+}
+/// the same with its unit
+pub fn amount(n: u32, digits: i32, unit: &'static str) -> String {
+    format!("{} {}", thousandth(n, digits), smooth_core::i18n::tr(unit))
+}
 /// `1,5 GB` style, short.
 pub fn bytes(n: u64) -> String {
     let n = n as f64;
