@@ -312,6 +312,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            if cfg.search.all_apps {
+                l.toggle(tr("Keep apps in their folders"), tr("As in the Start menu of Windows"), cfg.search.app_folders, |c| c.search.app_folders ^= true);
+            }
             l.section(tr("Beside the power button"));
             let shown = super::start::folders(st);
             for f in Folder::ALL {

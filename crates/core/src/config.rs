@@ -261,6 +261,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// apps stay in the folders the Start menu of Windows has for them
+    pub app_folders: bool,
     /// beside the power button of Start (`None` until the first change: then it shows those of Windows)
     pub folders: Option<Vec<Folder>>,
 }
@@ -383,7 +385,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, folders: None }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, app_folders: false, folders: None }
     }
 }
 impl Default for Alerts {

@@ -106,6 +106,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.search.folders = Some(Folder::ALL.to_vec());
             What::Start
         }
+        "start-apps" => {
+            // Few pins, so that the list begins further up
+            (st.cfg.search.recent, st.cfg.search.app_folders) = (false, true);
+            st.cfg.bar.start_pins = Some(st.taskbar_pins.clone());
+            for (i, folder) in [(1, "Windows Tools"), (3, "Windows Tools"), (4, "Windows Tools"), (0, "Office"), (5, "Office")] {
+                st.apps[i].folder = folder.into();
+            }
+            st.unfolded = Some("Windows Tools".into());
+            What::Start
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);

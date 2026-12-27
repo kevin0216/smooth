@@ -28,6 +28,8 @@ pub struct App {
     pub target: String,
     /// The folder of a package or a game.
     pub place: String,
+    /// its folder in the Start menu, if there is one
+    pub folder: String,
     pub remove: Remove,
 }
 
@@ -41,6 +43,8 @@ const fn package(pid: u32) -> PROPERTYKEY {
 }
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
+/// `System.Tile.SuiteDisplayName`, in the language of Windows
+const FOLDER: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86D40B4D_9069_443C_819A_2A54090DCCEC), pid: 16 };
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
 /// not claim every window of that program. The flag says whether the shortcut has arguments.
@@ -76,7 +80,7 @@ pub fn installed() -> Vec<App> {
                 let Ok(name) = i.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
                 let i = i.cast::<IShellItem2>().ok();
                 let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
-                let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
+                let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), folder: get(&FOLDER), ..Default::default() };
                 if a.id.contains('!') {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));

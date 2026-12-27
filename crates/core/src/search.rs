@@ -1,5 +1,9 @@
 //! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
 
+/// what names are sorted by: case and accents do not count
+pub fn key(name: &str) -> String {
+    name.chars().flat_map(|c| fold(c).to_lowercase()).collect()
+}
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
         'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' => 'a',

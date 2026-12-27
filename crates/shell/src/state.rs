@@ -229,6 +229,8 @@ pub enum Act {
     Native(bool),
     Output(String),
     Drawer(Drawer),
+    /// open or close a folder of apps in Start
+    Unfold(String),
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -395,6 +397,8 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub drawer: Option<Drawer>,
+    /// folder of apps that is open in Start
+    pub unfolded: Option<String>,
     pub net: os::net::Net,
     pub input: smooth_core::ime::Input,
     /// method marked in the list of Win+Space
@@ -492,6 +496,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             drawer: None,
+            unfolded: None,
             net: Default::default(),
             input: Default::default(),
             method: None,

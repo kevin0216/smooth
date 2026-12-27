@@ -2,12 +2,16 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::folders::{shown, Folder};
+use smooth_core::groups::{grouped, Entry};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
+use std::rc::Rc;
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
+/// space around the apps of an open folder
+const EDGE: f32 = 5.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
@@ -46,6 +50,22 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
+/// the same with folders among them, where that is wanted
+fn entries(st: &State) -> Vec<Entry<'_>> {
+    let apps = listed(st);
+    if st.cfg.search.app_folders {
+        grouped(&apps.iter().map(|a| (a.name.as_str(), a.folder.as_str())).collect::<Vec<_>>())
+    } else {
+        (0..apps.len()).map(Entry::App).collect()
+    }
+}
+fn is_open(st: &State, folder: &str) -> bool {
+    st.unfolded.as_deref() == Some(folder)
+}
+/// height of what an open folder has in it
+fn inside(apps: &[usize]) -> f32 {
+    apps.len().div_ceil(COLS) as f32 * TILE + 4.0 * EDGE
+}
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
@@ -76,10 +96,15 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
+    let all = entries(st);
+    let open = all.iter().find_map(|e| match e {
+        Entry::Folder(f, apps) if is_open(st, f) => Some(inside(apps)),
+        _ => None,
+    });
     let list = 30.0
         + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+        + if all.is_empty() { 0.0 } else { 34.0 + all.len().div_ceil(COLS) as f32 * TILE + open.unwrap_or(0.0) };
     ui.out.body = Some((a, list));
 
     let mut buttons = vec![
@@ -114,13 +139,31 @@ fn recent(st: &State) -> usize {
     }
 }
 
+fn icon(st: &State, id: &str) -> IconRef {
+    IconRef::App(st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str()).into())
+}
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
-    let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    ui.picture(&icon(ui.st, id), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+}
+/// the first apps in it are its picture
+fn folder_tile(ui: &mut Ui, r: Rect, name: &str, apps: &[usize]) {
+    let (st, c, open) = (ui.st, ui.c, is_open(ui.st, name));
+    let q = r.inset(4.0, 3.0);
+    if open {
+        ui.p.fill(q, 16.0, c.card);
+    }
+    ui.spot(q, name, 16.0, Act::Unfold(name.into())).role = Role::Toggle(open);
+    let b = rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0);
+    ui.p.fill(b, 11.0, c.track);
+    for (n, i) in apps.iter().take(4).enumerate() {
+        let (x, y) = ((n % 2) as f32, (n / 2) as f32);
+        ui.picture(&icon(st, &st.apps[*i].id), rect(b.x + 5.0 + x * 16.0, b.y + 5.0 + y * 16.0, 14.0, 14.0));
+    }
+    ui.center(name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, c.text);
 }
 
 pub fn body(ui: &mut Ui) {
@@ -149,13 +192,40 @@ pub fn body(ui: &mut Ui) {
             }
         }
     }
+    let all = entries(st);
     // The list takes a moment after the start.
-    if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    if !all.is_empty() {
+        let mut head = a.cut_top(34.0);
+        if st.apps.iter().any(|a| !a.folder.is_empty()) {
+            let (on, label) = (st.cfg.search.app_folders, tr("Keep apps in their folders"));
+            let b = head.cut_right(40.0).center(32.0, 32.0);
+            ui.p.icon(g::FOLDER, b, 15.0, if on { c.accent } else { c.dim });
+            let s = ui.spot(b, label, 16.0, Act::Set(Rc::new(|c| c.search.app_folders ^= true)));
+            (s.role, s.tip) = (Role::Toggle(on), Some(label.into()));
+        }
+        ui.text(tr("All apps"), head.inset(6.0, 0.0), 13.0, 600, c.dim);
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
+    for row in all.chunks(COLS) {
+        let mut open = None;
+        for (e, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            match e {
+                Entry::App(i) => tile(ui, r, &st.apps[*i].id),
+                Entry::Folder(name, apps) => {
+                    folder_tile(ui, r, name, apps);
+                    open = open.or(is_open(st, name).then_some((r, apps)));
+                }
+            }
+        }
+        let Some((from, apps)) = open else { continue };
+        let r = a.cut_top(inside(apps)).inset(0.0, EDGE);
+        ui.out.open = Some(rect(r.x, from.y, r.w, r.bottom() - from.y));
+        ui.card(r);
+        ui.p.shape(&[(from.cx() - 7.0, r.y), (from.cx(), r.y - 6.0), (from.cx() + 7.0, r.y)], c.card);
+        let mut r = r.inset(0.0, EDGE);
+        for row in apps.chunks(COLS) {
+            for (i, r) in row.iter().zip(r.cut_top(TILE).columns(COLS, 0.0)) {
+                tile(ui, r, &st.apps[*i].id);
+            }
         }
     }
 }
