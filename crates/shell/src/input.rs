@@ -836,7 +836,7 @@ impl App {
         let menu = self.shown.menu.is_some();
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
-            VK_ESCAPE if menu => return self.close_menu(),
+            VK_ESCAPE if menu => return self.leave_menu(),
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
@@ -1091,10 +1091,12 @@ impl App {
                 let monitor = self.here();
                 let menu = What::Menu(Menu::System);
                 if self.shown.menu.as_ref().is_some_and(|p| p.what == menu && p.monitor == monitor) {
-                    self.close_menu();
-                    return;
+                    return self.leave_menu();
                 }
+                // The keyboard goes back to the same window as before.
+                let before = self.before;
                 self.close(false);
+                self.before = before;
                 if let Some(bar) = self.screen(monitor).and_then(|s| s.surface(Slot::Bar(Island::Apps))) {
                     let x = bar.page.out.spots.iter().find(|s| matches!(s.act, Act::Toggle(What::Start))).map_or(0.0, |s| s.r.cx());
                     self.open_menu(menu, monitor, bar.rect.x + x, bar.rect.cy());

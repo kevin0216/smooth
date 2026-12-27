@@ -1439,19 +1439,21 @@ impl App {
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
+        // Only the bar would answer these, and a game covers it
+        let bar = on && !self.game;
         keys::WIN_ONLY.store(false, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
         let alt_tab = on && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
+        keys::VOLUME.store(bar && g.media_keys, Relaxed);
         bubble::SPEAKS.store(!self.game && g.bubbles, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let methods = g.input_key && self.st.input.methods.len() > 1;
-        keys::METHODS.store(on && methods, Relaxed);
-        if alt_tab || on && (g.win_key || g.media_keys || clips || methods) {
+        keys::METHODS.store(bar && methods, Relaxed);
+        if alt_tab || on && (g.win_key || clips) || bar && (g.media_keys || methods) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1610,7 +1612,8 @@ impl App {
     pub fn look_around(&mut self) {
         let foreground = wins::foreground();
         // Start takes focus from the game. Keep checking the window it will return to.
-        let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
+        let open = self.shown.panel.is_some() || self.shown.menu.is_some();
+        let front = if self.game && open && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
@@ -1835,11 +1838,7 @@ impl App {
             let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
             self.button(monitor, island, target)
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
-            if let Some(screen) = self.screen(monitor) {
-                screen.vanish(false);
-            }
-        }
+        self.over_game(monitor, true);
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
@@ -1968,19 +1967,27 @@ impl App {
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
+        if back {
+            self.give_back();
+        }
+        self.before = 0;
+        self.over_game(p.monitor, false);
+    }
+    /// the keyboard, to the window that had it before
+    fn give_back(&self) {
         let mine = wins::foreground();
-        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
+        if self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
             // The window that was in front may be the one that was just closed.
             let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd)).map(|w| w.hwnd));
             if let Some(w) = next {
                 wins::activate(w);
             }
         }
-        self.before = 0;
-        if self.game {
-            if let Some(screen) = self.screen(p.monitor) {
-                screen.vanish(true);
-            }
+    }
+    /// nothing of ours is above a game until something is opened there
+    fn over_game(&self, monitor: isize, on: bool) {
+        if let Some(screen) = self.screen(monitor).filter(|_| self.game) {
+            screen.vanish(!on);
         }
     }
     pub fn forget_password(&mut self) {
@@ -1988,9 +1995,20 @@ impl App {
         self.st.drafts.remove(&Field::WifiPassword);
     }
     pub fn close_menu(&mut self) {
-        if self.shown.menu.take().is_some() {
+        if let Some(p) = self.shown.menu.take() {
             self.focus = None;
             self.dirty |= topic::VIEW;
+            if self.shown.panel.is_none() {
+                self.over_game(p.monitor, false);
+            }
+        }
+    }
+    /// close it without choosing anything
+    pub fn leave_menu(&mut self) {
+        self.close_menu();
+        if self.shown.panel.is_none() {
+            self.give_back();
+            self.before = 0;
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
@@ -2000,6 +2018,7 @@ impl App {
         self.focus = None;
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
+        self.over_game(monitor, true);
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 if wins::foreground() != h {
