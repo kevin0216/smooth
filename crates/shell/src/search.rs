@@ -100,14 +100,22 @@ pub fn file_hit(query: &str, f: &smooth_platform::files::Hit) -> Hit {
 }
 
 /// Apps, commands and pages of settings by their names. `rank` is told how much less than another one a name is worth
-fn named(st: &State, rank: impl Fn(&str, i32) -> Option<i32>) -> Vec<Hit> {
+fn named(st: &State, q: &str, rank: impl Fn(&str, i32) -> Option<i32>) -> Vec<Hit> {
     let mut v = vec![];
     for a in &st.apps {
         // Something already open or pinned is more likely to be meant.
         let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-        if let Some(s) = rank(&a.name, -known) {
-            v.push(app_hit(st, &a.id, s));
+        let own = rank(&a.name, -known);
+        let other = a.also.iter().filter_map(|n| Some((rank(n, 20 - known)?, n.as_str()))).max();
+        // Programs have strange names, which count only from the beginning
+        let program = search::score(q, a.program()).filter(|s| *s > 700).map(|s| (s - 20 + known, a.program()));
+        let other = other.max(program);
+        let Some(s) = own.max(other.map(|o| o.0)) else { continue };
+        let mut h = app_hit(st, &a.id, s);
+        if own.is_none() {
+            h.sub = other.map(|o| o.1.to_string()).unwrap_or_default();
         }
+        v.push(h);
     }
     let commands: [(&'static str, char, Act); 13] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
@@ -163,10 +171,10 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     let typed = |name: &str, less: i32| search::score(q, name).map(|s| s - less);
-    let mut known = named(st, typed);
+    let mut known = named(st, q, typed);
     if !found(&v) && !found(&known) {
         // Perhaps a letter is wrong. This is worth more than the web, but less than files that are called so
-        known = named(st, |name, less| typed(name, less).or_else(|| search::typos(q, name).map(|n| (58 - 4 * n - less / 15).max(41))));
+        known = named(st, q, |name, less| typed(name, less).or_else(|| search::typos(q, name).map(|n| (58 - 4 * n - less / 15).max(41))));
     }
     v.extend(known);
     for w in &st.wins {
@@ -232,6 +240,19 @@ mod tests {
         // What is called so is enough
         assert!(!titles("notion").iter().any(|t| t == "Notepad"));
         assert_eq!(titles("eiffel tower"), ["eiffel tower"]);
+    }
+    #[test]
+    fn apps_are_found_by_their_names_in_english() {
+        let mut st = state();
+        st.apps.push(smooth_platform::apps::App { id: "e".into(), name: "エクスプローラー".into(), also: vec!["File Explorer".into()], ..Default::default() });
+        st.apps.push(smooth_platform::apps::App { id: "r".into(), name: "レジストリ エディター".into(), target: r"C:\Windows\regedit.exe".into(), ..Default::default() });
+        for (typed, meant, as_well) in
+            [("explorer", "エクスプローラー", "File Explorer"), ("exploerr", "エクスプローラー", "File Explorer"), ("エクスプ", "エクスプローラー", ""), ("rege", "レジストリ エディター", "regedit")]
+        {
+            let h = &results(&st, typed)[0];
+            assert_eq!((h.title.as_str(), h.sub.as_str()), (meant, as_well), "{typed}");
+        }
+        assert!(!matches!(results(&st, "edit")[0].act, Act::Launch(_)));
     }
     #[test]
     fn files_with_other_letters_come_later() {

@@ -1,9 +1,10 @@
 //! Installed apps, their icons, and what is pinned to the Windows taskbar.
 use crate::image::{self, Pixels};
-use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
+use crate::util::{file_stem, reg_bytes, reg_keys, reg_text, reg_u32, take, text};
 use crate::Post;
 use smooth_core::folders::{self, Folder};
 use smooth_core::removal::{self, Entries, Entry, Remove};
+use smooth_core::search::inner_names;
 use smooth_core::tasks::Shortcut;
 use std::path::{Path, PathBuf};
 use windows::core::*;
@@ -16,6 +17,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_NAME};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
+use windows::Win32::System::Variant::{VT_UI1, VT_VECTOR};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -30,7 +32,16 @@ pub struct App {
     pub place: String,
     /// its folder in the Start menu, if there is one
     pub folder: String,
+    /// other names it is found by: the one in English, if Windows is in another language, and how a Japanese one is read
+    pub also: Vec<String>,
     pub remove: Remove,
+}
+impl App {
+    /// `chrome` for Google Chrome, and nothing for an app without a program of its own
+    pub fn program(&self) -> &str {
+        let file = if self.target.contains(":\\") { self.target.rsplit('\\').next().unwrap_or_default() } else { "" };
+        file.rsplit_once('.').map_or(file, |f| f.0)
+    }
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -41,10 +52,23 @@ fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
 const fn package(pid: u32) -> PROPERTYKEY {
     PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid }
 }
+/// `System.AppUserModel.BestShortcut`, the shortcut an app is in the list for
+const SHORTCUT: PROPERTYKEY = package(10);
 const PACKAGE_PLACE: PROPERTYKEY = package(15);
 const PACKAGE_NAME: PROPERTYKEY = package(21);
 /// `System.Tile.SuiteDisplayName`, in the language of Windows
 const FOLDER: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x86D40B4D_9069_443C_819A_2A54090DCCEC), pid: 16 };
+
+/// what the file of the shortcut is called: Windows shows its own ones in the language of the user, but all are in English
+fn shortcut(i: &IShellItem2) -> Option<String> {
+    unsafe {
+        let v = i.GetProperty(&SHORTCUT).ok()?;
+        let v = &v.Anonymous.Anonymous;
+        let (list, mut b) = (v.Anonymous.caub, [0; 260]);
+        let known = v.vt.0 == VT_VECTOR.0 | VT_UI1.0 && list.cElems > 2 && SHGetPathFromIDListW(list.pElems as _, &mut b).as_bool();
+        known.then(|| file_stem(&text(&b)))
+    }
+}
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
 /// not claim every window of that program. The flag says whether the shortcut has arguments.
@@ -81,6 +105,8 @@ pub fn installed() -> Vec<App> {
                 let i = i.cast::<IShellItem2>().ok();
                 let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
                 let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), folder: get(&FOLDER), ..Default::default() };
+                a.also.extend(i.as_ref().and_then(shortcut));
+                a.also.push(get(&PKEY_ItemNameSortOverride));
                 if a.id.contains('!') {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
@@ -96,6 +122,10 @@ pub fn installed() -> Vec<App> {
         let t = a.target.to_lowercase();
         !(t.starts_with("http") || a.id.starts_with("http") || [".url", ".chm", ".txt", ".pdf", ".html", ".htm", ".rtf"].iter().any(|e| t.ends_with(e)))
     });
+    for a in &mut v {
+        a.also.extend(inner_names(&a.id));
+        a.also.retain(|n| !n.is_empty() && *n != a.name);
+    }
     let entries = Entries::new(entries());
     let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase() + "\\";
     for a in v.iter_mut().filter(|a| !a.id.contains('!')) {

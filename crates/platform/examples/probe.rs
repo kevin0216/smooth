@@ -41,7 +41,7 @@ fn main() {
                     println!("{order:?} in {:?}: {}", t.elapsed(), groups.iter().map(|g| format!("{} {}", g.heading, g.entries.len())).collect::<Vec<_>>().join(", "));
                 }
                 for a in v.iter().step_by((v.len() / 12).max(1)) {
-                    println!("{a:?}");
+                    println!("{a:?}, program {:?}", a.program());
                 }
                 for a in v.iter().filter(|a| std::env::args().skip(2).any(|n| a.name.to_lowercase().contains(&n.to_lowercase()) || a.target.to_lowercase().contains(&n.to_lowercase()))) {
                     println!("asked for {a:?}");

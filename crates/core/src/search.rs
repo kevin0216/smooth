@@ -165,6 +165,45 @@ pub fn patterns(word: &str) -> Vec<String> {
     v
 }
 
+/// Apps of Windows whose package has a name from long ago
+const RENAMED: [(&str, &str); 9] = [
+    ("Getstarted", "Tips"),
+    ("ScreenSketch", "Snipping Tool"),
+    ("SecHealthUI", "Windows Security"),
+    ("WebExperienceHost", "Get Started"),
+    ("WindowsAlarms", "Clock"),
+    ("YourPhone", "Phone Link"),
+    ("ZuneMusic", "Media Player"),
+    ("ZuneVideo", "Movies & TV"),
+    ("immersivecontrolpanel", "Settings"),
+];
+/// the names an app from the Store has in its id, which are English in every language of Windows
+pub fn inner_names(id: &str) -> Vec<String> {
+    let Some((family, app)) = id.split_once('!') else { return vec![] };
+    let package = family.rsplit_once('_').map_or(family, |f| f.0);
+    // The name of the package begins with the publisher
+    let own = [package.split_once('.').map_or(package, |p| p.1), app];
+    let mut v: Vec<String> = vec![];
+    // Windows keeps several of its own apps in a "Client"
+    for name in own.into_iter().filter(|n| *n != "App" && !n.starts_with("Client.")) {
+        let new = RENAMED.iter().find(|r| name.ends_with(r.0)).map(|r| r.1.to_string());
+        let mut words = String::new();
+        for c in name.chars() {
+            if c == '.' || c.is_uppercase() && words.ends_with(char::is_lowercase) {
+                words.push(' ');
+            }
+            words.extend((c != '.').then_some(c));
+        }
+        let short = ["Windows ", "Microsoft ", "Bing "].iter().find_map(|p| words.strip_prefix(p)).map(String::from);
+        for n in new.into_iter().chain(short).chain([words]) {
+            if !v.contains(&n) {
+                v.push(n);
+            }
+        }
+    }
+    v
+}
+
 /// `yt lofi` and friends. Returns the label and the address.
 pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
     let (key, rest) = query.trim().split_once(' ')?;
@@ -273,6 +312,17 @@ mod tests {
         }
         assert!(!found("report", "repeat.txt") && patterns("abc").is_empty());
         assert!((4..30).all(|n| patterns(&"abcdefghijklmnopqrstuvwxyzabcd"[..n]).len() < 2 * n + 10));
+    }
+    #[test]
+    fn apps_from_the_store_have_english_names_too() {
+        assert_eq!(inner_names("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"), ["Notepad", "Windows Notepad"]);
+        assert_eq!(inner_names("Microsoft.YourPhone_8wekyb3d8bbwe!App"), ["Phone Link", "Your Phone"]);
+        assert_eq!(inner_names("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), ["Media Player", "Zune Music", "Microsoft Zune Music"]);
+        assert_eq!(inner_names("Microsoft.BingNews_8wekyb3d8bbwe!AppexNews"), ["News", "Bing News", "Appex News"]);
+        assert_eq!(inner_names("MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup"), ["Backup", "Windows Backup"]);
+        assert_eq!(inner_names("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel")[0], "Settings");
+        assert_eq!(inner_names("MSTeams_8wekyb3d8bbwe!MSTeams"), ["MSTeams"]);
+        assert!(inner_names("Microsoft.Windows.Explorer").is_empty());
     }
     #[test]
     fn kana_and_wide_letters_are_all_the_same() {
