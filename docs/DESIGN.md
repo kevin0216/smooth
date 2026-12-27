@@ -123,14 +123,18 @@ run, even minimised, Windows takes no keys from other programs. That is tried ou
 that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only Win on its own and Alt+Tab
 are taken, everything else stays with Windows.
 
-Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
-appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
-somebody else's business, such as a program that sets the volume by itself.
+Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. The keys for the
+brightness never reach a program either. So the pill speaks instead of that window, which is hidden (`platform/bubble.rs`).
 
-The keys for the brightness never reach a program, so it goes the same way. Windows tells every new value as a power setting, and shows the same
-window. The light sensor and the charger change the brightness without that window, and the pill says nothing. At the end of the scale a key changes
-nothing any more. Then only the message for the key itself can tell what the window is about (55 for shell windows, not documented, and maybe not sent
-by every version of Windows).
+Hiding it is not enough. Explorer has one window for all its bubbles and shows it again at every key. The first time it takes 30 ms to come up, but
+from the second one on it is on the screen before anybody hears of it. So it is see-through as well (alpha 0), until Explorer has been done with it
+for a while. What it is about can be read the way a screen reader does, from its slider, but only while it is shown. If it is about something else,
+such as the camera, it is given back, 10 to 20 ms late. After a crash the watcher of the taskbar gives it back, or the next start.
+
+A window that cannot be read is judged by the time (`core/bubble.rs`): it is about what changes at the moment it appears. One without the other is
+somebody else's business, such as a program that sets the volume by itself. Windows tells every new brightness as a power setting. The light sensor
+and the charger change it without that window, and the pill says nothing. At the end of the scale a key changes nothing any more. Then only the
+message for the key itself can tell (55 for shell windows, not documented, and maybe not sent by every version of Windows).
 
 ## Input methods
 
@@ -155,6 +159,12 @@ but takes that right back at the next key, and the release of Enter is one. A br
 lie on top without the keyboard. So whoever starts something says so (`App::expect`), and the first window that is new, or that flashes because it may
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
+
+## The order of names
+
+Windows sorts the names of the apps, because it knows the strokes and the sounds of Chinese characters: letters come first, then kana, then those
+(`apps::sort_key`). Every region has its own order for them, so a choice in the settings is the name of a region: `zh-TW` goes by strokes, `zh-CN` by
+Pinyin, `zh-TW_pronun` by Zhuyin. The folders among the apps go by the same keys (`core/groups.rs`).
 
 ## What was copied
 

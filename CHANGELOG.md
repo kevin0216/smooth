@@ -31,10 +31,14 @@ those who use Smooth: what they will notice, in plain words.
   yellow while Windows saves energy, plugged in or not.
 - Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows
   takes its time with those. If Smooth started with Windows before, there is nothing you have to do.
+- "All apps" in Start is sorted the way Windows sorts names: from A to Z, then kana, then Chinese characters. How those are sorted depends on
+  the region set in Windows. You can also have them by strokes, Pinyin, Zhuyin or in the Japanese order, with "Order of Chinese characters"
+  under Settings → Start and search.
 
 ### Fixed
 
 - The islands can be dragged again while the settings are open.
+- The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
 
 ## 0.6.0
 
