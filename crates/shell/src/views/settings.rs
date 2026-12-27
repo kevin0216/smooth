@@ -282,6 +282,9 @@ fn rows(l: &mut List, p: Page) {
             }
             if st.battery.is_some() {
                 l.toggle(tr("Show battery percentage"), "", cfg.bar.battery_percent, |c| c.bar.battery_percent ^= true);
+                if cfg.bar.battery_percent {
+                    l.toggle(tr("Percentage below the battery icon"), tr("Instead of next to it"), cfg.bar.battery_percent_below, |c| c.bar.battery_percent_below ^= true);
+                }
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

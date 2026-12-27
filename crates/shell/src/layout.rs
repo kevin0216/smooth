@@ -153,8 +153,11 @@ mod tests {
         let none = width(&st);
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: false, saver: false, minutes: None });
         let full = width(&st);
+        st.cfg.bar.battery_percent_below = true;
+        let below = width(&st);
+        assert!(below < full, "no space beside the icon");
         st.cfg.bar.battery_percent = false;
-        assert!(none < width(&st) && width(&st) < full, "the icon stays, its number goes");
+        assert!(none < width(&st) && width(&st) <= below, "the icon stays, its number goes");
     }
 
     #[test]

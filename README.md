@@ -115,7 +115,8 @@ whether you write signs of the language or letters, such as `あ` or `A`. Click 
 With a modem for mobile data, the bar shows its signal: dim while something else is in use, and with the kind of network, such as `LTE`,
 while you are online with it. *Mobile data* in quick settings switches it on and off.
 
-If the icon of the battery is enough for you, turn off *Settings → Bar → Show battery percentage*.
+If the icon of the battery is enough for you, turn off *Settings → Bar → Show battery percentage*. The switch after it puts the
+percentage below the icon.
 
 ## Your taskbar always comes back
 

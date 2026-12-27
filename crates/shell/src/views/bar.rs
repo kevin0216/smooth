@@ -299,6 +299,23 @@ pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
         draw();
     }
 }
+/// the battery and its number, where that is wanted
+fn charge(f: &mut Flow, st: &State, b: &Battery) {
+    let (c, number) = (f.c, smooth_core::i18n::percent(b.percent));
+    if st.cfg.bar.battery_percent && st.cfg.bar.battery_percent_below {
+        let w = ["88%", &number].iter().map(|s| f.sh.measure(s, 10.0, 600, None).0).fold(BATTERY.0, f32::max).ceil();
+        return f.add(w, |ui, r| {
+            // Both together stand in the middle, with room for the bolt between them
+            battery(ui, b, r.offset(0.0, -5.2));
+            ui.center(&number, r.offset(0.0, 6.4), 10.0, 600, c.dim);
+        });
+    }
+    f.add(BATTERY.0, |ui, r| battery(ui, b, r));
+    if st.cfg.bar.battery_percent {
+        f.gap(5.0);
+        f.sized(&number, "88%", 12.5, 400, c.dim);
+    }
+}
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
@@ -402,11 +419,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
-                    f.add(BATTERY.0, |ui, r| battery(ui, b, r));
-                    if st.cfg.bar.battery_percent {
-                        f.gap(5.0);
-                        f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
-                    }
+                    charge(f, st, b);
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));

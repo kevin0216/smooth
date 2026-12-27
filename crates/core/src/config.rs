@@ -210,6 +210,8 @@ pub struct Bar {
     pub disk: DiskShows,
     /// the number beside the battery (its icon stays)
     pub battery_percent: bool,
+    /// the same number, but under the battery
+    pub battery_percent_below: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -371,6 +373,7 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             battery_percent: true,
+            battery_percent_below: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -516,6 +519,13 @@ mod tests {
         assert!(c.bar.battery_percent, "settings from before the option");
         c.bar.battery_percent = false;
         assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.battery_percent);
+    }
+    #[test]
+    fn the_number_stays_beside_the_battery_until_it_goes_below() {
+        let mut c = Config::parse("[bar]\nbattery_percent = true");
+        assert!(!c.bar.battery_percent_below, "settings from before the option");
+        c.bar.battery_percent_below = true;
+        assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.battery_percent_below);
     }
 
     #[test]
