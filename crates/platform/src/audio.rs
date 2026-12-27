@@ -2,8 +2,9 @@
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
 use crate::Post;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
@@ -91,7 +92,10 @@ impl IMMNotificationClient_Impl for Listener_Impl {
         self.0();
         Ok(())
     }
-    fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, key: &PROPERTYKEY) -> Result<()> {
+        if key.fmtid == NAME.fmtid {
+            self.0();
+        }
         Ok(())
     }
 }
@@ -130,6 +134,8 @@ impl IAudioSessionEvents_Impl for Listener_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
+/// the name of a device, which can be changed in the settings of Windows
+const NAME: PROPERTYKEY = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
 fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
     unsafe {
         let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
@@ -137,9 +143,8 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
             let p = d.OpenPropertyStore(STGM_READ)?;
-            let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
             let form = p.GetValue(&PKEY_AudioEndpoint_FormFactor).ok().and_then(|v| u32::try_from(&v).ok()).unwrap_or(1);
-            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
+            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&NAME)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
         }
         Ok(out)
     }
@@ -228,13 +233,17 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
     let own = tx.clone();
     crate::util::thread("sound", move || unsafe {
         let Ok(e) = enumerator() else { return };
-        let refresh = || {
-            let own = own.clone();
-            Listener(Box::new(move || drop(own.send(Cmd::Refresh))))
-        };
-        let on_volume: IAudioEndpointVolumeCallback = refresh().into();
-        let on_device: IMMNotificationClient = refresh().into();
+        // Asking for the list takes longer than all the rest, so only when it may be another one
+        let stale = Arc::new(AtomicBool::new(true));
+        let (send, listed) = (own.clone(), stale.clone());
+        let on_volume: IAudioEndpointVolumeCallback = Listener(Box::new(move || drop(own.send(Cmd::Refresh)))).into();
+        let on_device: IMMNotificationClient = Listener(Box::new(move || {
+            listed.store(true, Relaxed);
+            let _ = send.send(Cmd::Refresh);
+        }))
+        .into();
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let mut all = vec![];
         let mut silences = 0;
         let mut last = Sound::default();
         let mut watch = false;
@@ -258,6 +267,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 // A sound service that has started again does not know who wanted to hear of it
                 let _ = e.UnregisterEndpointNotificationCallback(&on_device);
                 let _ = e.RegisterEndpointNotificationCallback(&on_device);
+                stale.store(true, Relaxed);
                 if let Some(d) = current {
                     if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let _ = v.RegisterControlChangeNotify(&on_volume);
@@ -307,7 +317,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            if stale.swap(false, Relaxed) {
+                all = devices(&e).unwrap_or_default();
+                stale.fetch_or(all.is_empty(), Relaxed);
+            }
+            let mut now = Sound { device: id, devices: all.clone(), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
