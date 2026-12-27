@@ -213,6 +213,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// The numbers programs put on their icons, such as unread messages.
+    pub badges: bool,
     pub disk: DiskShows,
     /// the number beside the battery (its icon stays)
     pub battery_percent: bool,
@@ -379,6 +381,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            badges: true,
             disk: DiskShows::Free,
             battery_percent: true,
             battery_percent_below: false,
@@ -548,6 +551,13 @@ mod tests {
         assert!(c.bar.greeting);
         c.bar.greeting = false;
         assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.greeting);
+    }
+    #[test]
+    fn badges_are_there_until_somebody_switches_them_off() {
+        let mut c = Config::parse("[bar]\nlabels = false");
+        assert!(c.bar.badges, "also in a file from an older version");
+        c.bar.badges = false;
+        assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.badges);
     }
 
     #[test]
