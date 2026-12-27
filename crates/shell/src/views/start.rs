@@ -179,8 +179,23 @@ fn recent(st: &State) -> usize {
     }
 }
 
+/// the icon of an app may be one the user has chosen
+fn key<'a>(st: &'a State, id: &'a str) -> &'a str {
+    st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str())
+}
 fn icon(st: &State, id: &str) -> IconRef {
-    IconRef::App(st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str()).into())
+    IconRef::App(key(st, id).into())
+}
+/// Ask for the pictures on the first page, so that they are there when it is opened. Some more than can be seen are painted.
+pub fn ahead(st: &State) {
+    let many = if st.cfg.search.apps_as == AppsAs::Grid { 5 * COLS } else { 16 };
+    let below = listed(st).iter().flat_map(|g| &g.entries).take(many).flat_map(|e| match e {
+        Entry::App(id) => std::slice::from_ref(id),
+        Entry::Folder(_, apps) => &apps[..apps.len().min(4)],
+    });
+    for id in pinned(st).iter().chain(below) {
+        st.icon(key(st, id));
+    }
 }
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
@@ -493,4 +508,26 @@ fn entry(ui: &mut Ui, mut a: Rect, m: &Meaning, h: &Hit) {
         ui.p.fill(rect(a.x, a.y + 1.0, 3.0, used), 1.5, c.track);
     }
     ui.p.unclip();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_page_is_asked_for_before_it_opens() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let app = |n: usize| format!("app {n:02}");
+        st.cfg.search.all_apps = true;
+        st.cfg.bar.start_pins = Some(vec!["pinned".into(), app(0)]);
+        st.cfg.bar.icons.insert("pinned".into(), "own.png".into());
+        let tools = Entry::Folder("Tools".into(), (1..9).map(app).collect());
+        st.groups = vec![Group { heading: "A".into(), entries: vec![Entry::App(app(0)), tools] }, Group { heading: "B".into(), entries: (9..60).map(|n| Entry::App(app(n))).collect() }];
+        ahead(&st);
+        let mut wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
+        wanted.sort();
+        // Four in the picture of the folder, and only the beginning of the list
+        assert_eq!(wanted, (0..5).chain(9..23).map(app).chain(["own.png".into()]).collect::<Vec<_>>());
+    }
 }

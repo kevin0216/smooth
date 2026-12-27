@@ -71,6 +71,8 @@ pub enum Tick {
     /// the list of input methods could be read
     Methods,
     Apps,
+    /// have the first page of Start ready before anybody opens it
+    Ahead,
     Files,
     /// show the pictures that have come in
     Pictures,
@@ -739,6 +741,11 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Ahead => {
+                crate::views::start::ahead(&self.st);
+                self.look_up_start();
+                self.dirty |= topic::SEARCH;
+            }
             Tick::Files if self.panel() != Some(&What::Start) => {}
             Tick::Files => {
                 let text = self.st.draft(Field::Search).to_string();
@@ -1279,6 +1286,8 @@ impl App {
                     self.dirty |= topic::ICONS;
                 }
                 (st.apps, st.groups) = (v, groups);
+                // Soon, but not while everything else is starting as well
+                self.later(Tick::Ahead, 5000);
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -1321,6 +1330,7 @@ impl App {
             }
             Msg::Recent(v) if st.recent == v => {}
             Msg::Recent(v) => {
+                v.iter().for_each(|f| drop(st.icon(&f.1)));
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
@@ -2053,6 +2063,13 @@ impl App {
         self.dirty |= topic::VIEW;
     }
     /// Have ready what a panel is going to show.
+    /// what Start finds or lists besides apps
+    fn look_up_start(&self) {
+        jobs::programs(&self.link);
+        if self.st.cfg.search.recent {
+            jobs::recent(&self.link);
+        }
+    }
     fn prepare(&mut self, w: &What) {
         jobs::stop_looking();
         (self.st.drawer, self.st.unfolded) = (None, None);
@@ -2067,10 +2084,7 @@ impl App {
                 self.st.folders = os::apps::start_folders();
                 self.look_at_user();
                 self.refresh_apps();
-                jobs::programs(&self.link);
-                if self.st.cfg.search.recent {
-                    jobs::recent(&self.link);
-                }
+                self.look_up_start();
             }
             What::Clips => self.open_clips(),
             What::Home => {
