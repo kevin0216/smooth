@@ -20,6 +20,8 @@ pub struct Battery {
     pub saver: bool,
     pub minutes: Option<u32>,
 }
+/// energy saver of Windows, which can be on at the mains too (the host window hears of it)
+pub static SAVING: AtomicBool = AtomicBool::new(false);
 pub fn battery() -> Option<Battery> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()? };
@@ -28,7 +30,7 @@ pub fn battery() -> Option<Battery> {
         percent: s.BatteryLifePercent,
         charging: s.BatteryFlag & 8 != 0,
         plugged: s.ACLineStatus == 1,
-        saver: s.SystemStatusFlag == 1,
+        saver: s.SystemStatusFlag == 1 || SAVING.load(Ordering::Relaxed),
         minutes: (s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime / 60),
     })
 }
