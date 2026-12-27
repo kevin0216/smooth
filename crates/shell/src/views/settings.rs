@@ -326,6 +326,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             if cfg.search.all_apps {
+                l.pick(tr("Show all apps as"), "", picks!(cfg.search.apps_as, search.apps_as; tr("List") => AppsAs::List, tr("Grid") => AppsAs::Grid));
                 l.toggle(tr("Keep apps in their folders"), tr("As in the Start menu of Windows"), cfg.search.app_folders, |c| c.search.app_folders ^= true);
                 if st.apps.iter().any(|a| a.name.contains(chinese)) {
                     let widest = Order::ALL.iter().map(|o| l.ui.p.measure(order_name(*o), 13.0, 600)).fold(0.0, f32::max);

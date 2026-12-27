@@ -7,7 +7,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bubble::About;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island, Order};
+use smooth_core::config::{Agents, AppsAs, Config, Island, Order};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -106,7 +106,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.search.folders = Some(Folder::ALL.to_vec());
             What::Start
         }
-        "start-apps" | "start-letters" => {
+        "start-apps" | "start-grid" | "start-letters" => {
             // Few pins, so that the list begins further up
             (st.cfg.search.recent, st.cfg.search.app_folders, st.cfg.search.order) = (false, true, Order::Japanese);
             st.cfg.bar.start_pins = Some(st.taskbar_pins.clone());
@@ -114,11 +114,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.apps[i].folder = folder.into();
             }
             let names = ["3D Viewer", "Почта", "カメラ", "メモ", "設定"].map(String::from);
-            for name in names.into_iter().chain(('B'..='Z').map(|c| format!("{c}…"))) {
+            let grid = name == "start-grid";
+            // Tiles are higher: the open folder is in the picture only when it comes first
+            for name in names.into_iter().skip(grid as usize).chain(('B'..='Z').map(|c| format!("{c}…"))) {
                 st.apps.push(os::apps::App { id: name.clone(), name, ..Default::default() });
             }
             st.arrange();
-            st.unfolded = Some(if name == "start-apps" { Unfolded::Folder("Accessories".into()) } else { Unfolded::Headings });
+            st.unfolded = Some(if name == "start-letters" { Unfolded::Headings } else { Unfolded::Folder("Accessories".into()) });
+            if grid {
+                st.cfg.search.apps_as = AppsAs::Grid;
+            }
             What::Start
         }
         "settings-search" => {

@@ -59,6 +59,10 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 choice!(
+    /// how Start shows all apps: in rows, or as tiles like the pins
+    AppsAs { List, Grid }
+);
+choice!(
     /// how names in Chinese characters are sorted (Windows: by the region set there)
     Order { Windows, Strokes, Pinyin, Zhuyin, Japanese }
 );
@@ -267,6 +271,7 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    pub apps_as: AppsAs,
     /// apps stay in the folders the Start menu of Windows has for them
     pub app_folders: bool,
     /// of Chinese characters in the list of all apps
@@ -394,7 +399,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, app_folders: false, order: Order::Windows, folders: None }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, apps_as: AppsAs::List, app_folders: false, order: Order::Windows, folders: None }
     }
 }
 impl Default for Alerts {
@@ -526,6 +531,13 @@ mod tests {
         assert!(!c.bar.battery_percent_below, "settings from before the option");
         c.bar.battery_percent_below = true;
         assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.battery_percent_below);
+    }
+    #[test]
+    fn all_apps_are_a_list_until_they_become_a_grid() {
+        let mut c = Config::parse("[search]\nall_apps = true");
+        assert_eq!(c.search.apps_as, AppsAs::List, "settings from before the option");
+        c.search.apps_as = AppsAs::Grid;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).search.apps_as, AppsAs::Grid);
     }
 
     #[test]

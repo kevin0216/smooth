@@ -1,6 +1,7 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::AppsAs;
 use smooth_core::folders::{shown, Folder};
 use smooth_core::groups::{Entry, Group};
 use smooth_core::i18n::tr;
@@ -13,6 +14,8 @@ const TILE: f32 = 92.0;
 /// a row in the list of all apps, and a heading above some of them
 const APP: f32 = 36.0;
 const HEAD: f32 = 32.0;
+/// space around the apps of an open folder in the grid
+const EDGE: f32 = 5.0;
 /// the headings by themselves, to choose one: how many in a row, and how high
 const LETTERS: usize = 10;
 const LETTER: f32 = 44.0;
@@ -57,19 +60,30 @@ fn listed(st: &State) -> &[Group] {
 fn is_open(st: &State, folder: &str) -> bool {
     matches!(&st.unfolded, Some(Unfolded::Folder(f)) if f == folder)
 }
-/// height of one entry, with what is open in it
+/// height of one entry in the list, with what is open in it
 fn rows(st: &State, e: &Entry) -> f32 {
     match e {
         Entry::Folder(name, apps) if is_open(st, name) => APP * (1 + apps.len()) as f32 + 6.0,
         _ => APP,
     }
 }
-/// height of the list, or of the headings by themselves
+/// height of what the grid has below an open folder
+fn below(st: &State, e: &Entry) -> f32 {
+    match e {
+        Entry::Folder(name, apps) if is_open(st, name) => apps.len().div_ceil(COLS) as f32 * TILE + 4.0 * EDGE,
+        _ => 0.0,
+    }
+}
+/// height of all apps, or of the headings by themselves
 fn height(st: &State) -> f32 {
     if st.unfolded == Some(Unfolded::Headings) {
         return listed(st).len().div_ceil(LETTERS) as f32 * LETTER;
     }
-    listed(st).iter().map(|g| HEAD + g.entries.iter().map(|e| rows(st, e)).sum::<f32>()).sum()
+    let group = |g: &Group| match st.cfg.search.apps_as {
+        AppsAs::List => g.entries.iter().map(|e| rows(st, e)).sum::<f32>(),
+        AppsAs::Grid => g.entries.len().div_ceil(COLS) as f32 * TILE + g.entries.iter().map(|e| below(st, e)).sum::<f32>(),
+    };
+    listed(st).iter().map(|g| HEAD + group(g)).sum()
 }
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
@@ -149,6 +163,31 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     ui.picture(&icon(ui.st, id), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
 }
+fn tiles(ui: &mut Ui, a: &mut Rect, ids: &[String]) {
+    for row in ids.chunks(COLS) {
+        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            tile(ui, r, id);
+        }
+    }
+}
+/// the first apps in a folder are its picture
+fn folder_picture(ui: &mut Ui, b: Rect, apps: &[String]) {
+    ui.p.fill(b, 0.27 * b.w, ui.c.track);
+    for (n, id) in apps.iter().take(4).enumerate() {
+        let (x, y) = (0.12 + (n % 2) as f32 * 0.4, 0.12 + (n / 2) as f32 * 0.4);
+        ui.picture(&icon(ui.st, id), rect(b.x + x * b.w, b.y + y * b.w, 0.36 * b.w, 0.36 * b.w));
+    }
+}
+fn folder_tile(ui: &mut Ui, r: Rect, name: &str, apps: &[String]) {
+    let (c, open) = (ui.c, is_open(ui.st, name));
+    let q = r.inset(4.0, 3.0);
+    if open {
+        ui.p.fill(q, 16.0, c.card);
+    }
+    ui.spot(q, name, 16.0, Act::Unfold(Unfolded::Folder(name.into()))).role = Role::Toggle(open);
+    folder_picture(ui, rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0), apps);
+    ui.center(name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, c.text);
+}
 /// one app in the list
 fn app(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
@@ -159,21 +198,58 @@ fn app(ui: &mut Ui, r: Rect, id: &str) {
     r.cut_left(10.0);
     ui.text(&name, r, 13.0, 400, ui.c.text);
 }
-/// the first apps in it are its picture
 fn app_folder(ui: &mut Ui, r: Rect, name: &str, apps: &[String]) {
-    let (st, c, open) = (ui.st, ui.c, is_open(ui.st, name));
+    let (c, open) = (ui.c, is_open(ui.st, name));
     let mut r = r.inset(2.0, 1.0);
     ui.spot(r, name, 12.0, Act::Unfold(Unfolded::Folder(name.into()))).role = Role::Toggle(open);
     r.cut_left(8.0);
-    let b = r.cut_left(28.0).center(26.0, 26.0);
-    ui.p.fill(b, 7.0, c.track);
-    for (n, id) in apps.iter().take(4).enumerate() {
-        let (x, y) = ((n % 2) as f32, (n / 2) as f32);
-        ui.picture(&icon(st, id), rect(b.x + 3.0 + x * 10.5, b.y + 3.0 + y * 10.5, 9.5, 9.5));
-    }
+    folder_picture(ui, r.cut_left(28.0).center(26.0, 26.0), apps);
     r.cut_left(10.0);
     ui.p.icon(if open { g::UP } else { g::DOWN }, r.cut_right(34.0), 11.0, c.dim);
     ui.text(name, r, 13.0, 400, c.text);
+}
+/// what stands under one heading, in rows
+fn list(ui: &mut Ui, a: &mut Rect, entries: &[Entry]) {
+    for e in entries {
+        let mut r = a.cut_top(rows(ui.st, e));
+        match e {
+            Entry::App(id) => app(ui, r, id),
+            Entry::Folder(name, apps) => {
+                let open = is_open(ui.st, name);
+                if open {
+                    ui.p.fill(r, 14.0, ui.c.card);
+                    ui.out.open = Some(r);
+                }
+                app_folder(ui, r.cut_top(APP), name, apps);
+                r.cut_left(36.0);
+                for id in apps.iter().filter(|_| open) {
+                    app(ui, r.cut_top(APP), id);
+                }
+            }
+        }
+    }
+}
+/// the same as tiles, with a card for the apps of an open folder below its row
+fn grid(ui: &mut Ui, a: &mut Rect, entries: &[Entry]) {
+    for row in entries.chunks(COLS) {
+        let mut open = None;
+        for (e, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            match e {
+                Entry::App(id) => tile(ui, r, id),
+                Entry::Folder(name, apps) => {
+                    folder_tile(ui, r, name, apps);
+                    open = open.or(is_open(ui.st, name).then_some((r, e, apps)));
+                }
+            }
+        }
+        let Some((from, e, apps)) = open else { continue };
+        let mut r = a.cut_top(below(ui.st, e)).inset(0.0, EDGE);
+        ui.out.open = Some(rect(r.x, from.y, r.w, r.bottom() - from.y));
+        ui.card(r);
+        ui.p.shape(&[(from.cx() - 7.0, r.y), (from.cx(), r.y - 6.0), (from.cx() + 7.0, r.y)], ui.c.card);
+        r.cut_top(EDGE);
+        tiles(ui, &mut r, apps);
+    }
 }
 
 pub fn body(ui: &mut Ui) {
@@ -184,11 +260,7 @@ pub fn body(ui: &mut Ui) {
     if pins.is_empty() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
-    for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, id);
-        }
-    }
+    tiles(ui, &mut a, &pins);
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
@@ -232,29 +304,17 @@ pub fn body(ui: &mut Ui) {
         if matches!(&st.unfolded, Some(Unfolded::Heading(h)) if *h == g.heading) {
             ui.out.open = Some(a);
         }
-        // As wide as the apps, so that the arrow keys come by
-        let mut r = a.cut_top(HEAD).inset(2.0, 1.0);
-        ui.spot(r, &g.heading, 12.0, Act::Unfold(Unfolded::Headings));
         // A letter stands above the middle of the pictures, anything longer begins with them
-        let w = ui.p.measure(&g.heading, 13.0, 600) + 18.0;
-        ui.center(&g.heading, r.cut_left(w.max(44.0)), 13.0, 600, c.dim);
-        for e in &g.entries {
-            let mut r = a.cut_top(rows(st, e));
-            match e {
-                Entry::App(id) => app(ui, r, id),
-                Entry::Folder(name, apps) => {
-                    let open = is_open(st, name);
-                    if open {
-                        ui.p.fill(r, 14.0, c.card);
-                        ui.out.open = Some(r);
-                    }
-                    app_folder(ui, r.cut_top(APP), name, apps);
-                    r.cut_left(36.0);
-                    for id in apps.iter().filter(|_| open) {
-                        app(ui, r.cut_top(APP), id);
-                    }
-                }
-            }
+        let (as_grid, w) = (st.cfg.search.apps_as == AppsAs::Grid, ui.p.measure(&g.heading, 13.0, 600) + 18.0);
+        let mut r = a.cut_top(HEAD);
+        // As wide as an app, so that the arrow keys come by
+        r = if as_grid { r.cut_left(w.max(a.w / COLS as f32)).inset(4.0, 1.0) } else { r.inset(2.0, 1.0) };
+        ui.spot(r, &g.heading, 12.0, Act::Unfold(Unfolded::Headings));
+        ui.center(&g.heading, if as_grid { r } else { r.cut_left(w.max(44.0)) }, 13.0, 600, c.dim);
+        if as_grid {
+            grid(ui, &mut a, &g.entries);
+        } else {
+            list(ui, &mut a, &g.entries);
         }
     }
 }

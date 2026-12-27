@@ -52,9 +52,9 @@ its file is, or uninstalls it. The folders you chose for the Start of Windows ar
 *Settings → Start and search* has a switch for each, and one to follow Windows again.
 
 *All apps* are listed under their letters, as in the Start menu of Windows; a click on a letter shows all letters, to jump to
-another one. The button beside *All apps* keeps the apps in the folders they have in the Start menu of Windows; a click opens one
-in place. Names in Chinese characters come after those from A to Z, in the order Windows has for them or one you choose
-in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
+another one. The settings can turn the list into a grid. The button beside *All apps* keeps the apps in the folders they have in
+the Start menu of Windows; a click opens one in place. Names in Chinese characters come after those from A to Z, in the order
+Windows has for them or one you choose in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 
