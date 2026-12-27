@@ -125,7 +125,12 @@ are taken, everything else stays with Windows.
 
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
 appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
-somebody else's business: a program that sets the volume by itself, or the brightness, which has the same window.
+somebody else's business, such as a program that sets the volume by itself.
+
+The keys for the brightness never reach a program, so it goes the same way. Windows tells every new value as a power setting, and shows the same
+window. The light sensor and the charger change the brightness without that window, and the pill says nothing. At the end of the scale a key changes
+nothing any more. Then only the message for the key itself can tell what the window is about (55 for shell windows, not documented, and maybe not sent
+by every version of Windows).
 
 ## Input methods
 
@@ -243,11 +248,15 @@ The layout of those requests is not documented by Microsoft; the notes of the [M
 (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
-## Mobile data
+## Mobile data and airplane mode
 
 Windows lists several connections for one modem, and the one in use is often the one without a name. `core/mobile.rs` sums them up. The name is that of
 the provider: Windows may name the connection after the number of the SIM, which should not be on a bar that others see. Nothing announces a
 change of the signal, so it is read once a minute while the bar is on screen, and whenever quick settings open.
+
+Airplane mode is a value in the registry, which is watched. It only changes when somebody wants it to, so the pill speaks without waiting for a window
+of Windows. There is no public switch. `platform/net.rs` uses the one behind the quick settings of Windows, which is not documented. If a
+version of Windows should not have it, the tile goes back to what the registry says.
 
 ## Limits and faces
 
@@ -324,7 +333,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

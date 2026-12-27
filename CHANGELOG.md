@@ -13,16 +13,22 @@ those who use Smooth: what they will notice, in plain words.
   To leave these keys to Windows, turn them off under Settings → Shortcuts.
 - Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
   whether it is roaming.
+- The pill shows the brightness when you press its keys, as it does for the volume, and the bubble of Windows stays away. To have that one
+  back, turn off "Brightness and airplane mode" under Settings → Shortcuts.
+- Quick settings have a switch for airplane mode, and the pill says when a key has turned it on or off. "Accessibility", which was in that
+  place, is now one of the buttons at the lower edge.
 - Quick settings have a button beside the volume that changes where the sound goes. It shows the headphones or speakers in use, and a click
   lists the others.
 - Start has folders beside its power button, such as Documents, Downloads or Pictures. At first they are the ones you chose for the Start of
-  Windows. There is a switch for each under Settings → Start and search.
+  Windows. There is a switch for each under Settings → Start and search, and one to follow Windows again.
+- Start can keep the apps in the folders they have in the Start menu of Windows, such as Windows Tools. A click opens a folder in place.
+  Turn it on with the button beside "All apps" or under Settings → Start and search.
 - The percentage beside the battery can be hidden. Turn off "Show battery percentage" under Settings → Bar.
 
 ### Better
 
-- The battery on the bar is larger and easier to read. It is green with a bolt while it charges, red when it is almost empty, and amber
-  while Windows saves energy.
+- The battery on the bar is larger and easier to read. It is green with a large bolt while it charges, red when it is almost empty, and
+  yellow while Windows saves energy, plugged in or not.
 - Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows
   takes its time with those. If Smooth started with Windows before, there is nothing you have to do.
 
