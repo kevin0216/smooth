@@ -24,6 +24,10 @@ those who use Smooth: what they will notice, in plain words.
 - Start can keep the apps in the folders they have in the Start menu of Windows, such as Windows Tools. A click opens a folder in place.
   Turn it on with the button beside "All apps" or under Settings → Start and search.
 - The percentage beside the battery can be hidden, or go below the icon. There is a switch for each under Settings → Bar.
+- Search has a calculator, a dictionary and a file finder. Click their buttons at the end of the search field, or begin with `=`, `define` or
+  `?`: `= 1250*(12+3)`, `define harbour`, `? *.pdf`. The calculator shows the result while you type. The dictionary is Wiktionary, which explains
+  words of many languages in English, and is only asked when you look a word up. The file finder goes through all drives, also where Windows
+  keeps no index, and shows what it finds as it goes.
 - Search runs commands and opens paths, like the Run box of Windows. Try `explorer.exe`, `notepad.exe`, `C:\Users`, `%temp%` or `shell:startup`.
   A folder opens in Explorer, and a file is shown in its folder.
 
@@ -43,6 +47,9 @@ those who use Smooth: what they will notice, in plain words.
   characters" under Settings → Start and search.
 - Search forgives typing errors: "notpead" finds Notepad, and files are found despite a wrong or missing letter too.
 - If Windows is not in English, search finds its apps by their English names as well: "explorer" finds エクスプローラー.
+- Search finds files on memory cards and USB drives too, if Windows keeps an index of them.
+- `80 + 15%` is 92, as on a pocket calculator, and a sum has a result before its last bracket is closed.
+- The results of a search are a list that scrolls, so more of them fit. Page Up and Page Down go through it faster.
 - Start shows the picture of your Windows account beside your name. It shows a letter only if you have no picture.
 
 ### Fixed

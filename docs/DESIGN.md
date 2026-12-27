@@ -203,6 +203,18 @@ They are read each time Start opens, on another thread, so that no key has to wa
 A path has to be there at once, or a quick Enter would send it to the web. But only the disks in this computer are looked at: a server that does not
 answer would keep the whole bar waiting. A path that leads there is offered without a look.
 
+A text can also say which tool it is for: `=`, `define` or `?` at its beginning, the name of the tool, or one of the buttons in the field, which only
+put these in front (`core/tools.rs`). Then nothing else is looked through.
+
+- What is calculated may be unfinished, so that the result does not come and go while somebody types: `core/calc.rs` closes the brackets and leaves out
+  a sign at the end.
+- Wiktionary is asked 0.4 seconds after the last key, and never by a search without the tool. `core/dictionary.rs` puts the languages of the user first.
+  Often an entry only says that a word is the plural or another spelling of a second one. Then that one is looked up too, as nobody wants to know
+  just that.
+- The index of Windows covers little more than the folder of the user. It answers first, and `platform/files.rs` goes through everything else by hand:
+  other drives, the rest of the one with Windows, programs and what they keep, and Windows itself at last. With a million files that takes about ten
+  seconds and half of the processors, and ends at once with the next key or when Start closes.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
@@ -383,7 +395,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

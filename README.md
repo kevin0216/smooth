@@ -51,6 +51,10 @@ of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. Apps and files ar
 English names too if Windows is in another language. A command such as `notepad.exe` runs as in the Run box of Windows, and a path
 opens in Explorer.
 
+Three buttons at the end of the search field are tools, and so is a text that begins like this: `= 1250*(12+3)` calculates while you
+type, `define harbour` looks a word of any language up in Wiktionary, which explains it in English, and `? report` or `? *.pdf` finds
+files on all drives, also where Windows keeps no index.
+
 A right click on an app pins it, runs it as administrator, shows where its file is, or uninstalls it. The folders you chose for
 the Start of Windows are beside the power button here too, and *Settings → Start and search* has a switch for each, and one to
 follow Windows again.
@@ -177,12 +181,13 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
 day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+else talks to the network only once you switch it on or ask for it:
 
 | | |
 |---|---|
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
@@ -238,6 +243,7 @@ The film and the banner above are code too: see [`film`](film).
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Meanings of words by
+[Wiktionary](https://en.wiktionary.org), CC BY-SA 4.0.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
