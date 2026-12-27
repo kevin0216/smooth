@@ -23,7 +23,7 @@ those who use Smooth: what they will notice, in plain words.
   Windows. There is a switch for each under Settings → Start and search, and one to follow Windows again.
 - Start can keep the apps in the folders they have in the Start menu of Windows, such as Windows Tools. A click opens a folder in place.
   Turn it on with the button beside "All apps" or under Settings → Start and search.
-- The percentage beside the battery can be hidden. Turn off "Show battery percentage" under Settings → Bar.
+- The percentage beside the battery can be hidden, or go below the icon. There is a switch for each under Settings → Bar.
 
 ### Better
 
@@ -31,9 +31,10 @@ those who use Smooth: what they will notice, in plain words.
   yellow while Windows saves energy, plugged in or not.
 - Smooth starts with Windows much earlier, as soon as you sign in. It is no longer one of the startup apps in Task Manager, because Windows
   takes its time with those. If Smooth started with Windows before, there is nothing you have to do.
-- "All apps" in Start is sorted the way Windows sorts names: from A to Z, then kana, then Chinese characters. How those are sorted depends on
-  the region set in Windows. You can also have them by strokes, Pinyin, Zhuyin or in the Japanese order, with "Order of Chinese characters"
-  under Settings → Start and search.
+- "All apps" in Start is a list under letters, as in the Start menu of Windows. Click a letter to see all letters and jump to another one.
+- The apps are sorted the way Windows sorts names: from A to Z, then kana, then Chinese characters. The order of those and their headings
+  depend on the region set in Windows. You can also have them by strokes, Pinyin, Zhuyin or in the Japanese order, with "Order of Chinese
+  characters" under Settings → Start and search.
 
 ### Fixed
 

@@ -162,9 +162,15 @@ goes back to where it was before Start.
 
 ## The order of names
 
-Windows sorts the names of the apps, because it knows the strokes and the sounds of Chinese characters: letters come first, then kana, then those
-(`apps::sort_key`). Every region has its own order for them, so a choice in the settings is the name of a region: `zh-TW` goes by strokes, `zh-CN` by
-Pinyin, `zh-TW_pronun` by Zhuyin. The folders among the apps go by the same keys (`core/groups.rs`).
+Windows sorts the names of the apps, because it knows the strokes and the sounds of Chinese characters (`names::arrange`). Every region has its own
+order for those, so a choice in the settings is the name of a region: `zh-TW` goes by strokes, `zh-CN` by Pinyin, `zh-TW_pronun` by Zhuyin. It counts
+only for names that begin with such a character, and those come last. All others are sorted as in the region of the user.
+
+The headings are those of Windows too (`CharacterGroupings`), for the region of that order. It has a table for Zhuyin as well, but does not hand it
+out, so there is one in `platform/names.rs`: each sign with the first character under it. Some orders have Korean names among the Chinese characters;
+they are kept apart and have the headings of `ko-KR`. What stands under a heading, folders included, is decided in `core/groups.rs`.
+
+All of this is worked out when the apps, their folders, the order or the region change, and not each time Start opens.
 
 ## What was copied
 
@@ -343,7 +349,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-letters`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
