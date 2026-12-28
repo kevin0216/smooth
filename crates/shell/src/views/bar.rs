@@ -394,19 +394,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
-                let from = f.x;
-                // The clickable area goes under what is drawn, so reserve it first.
-                f.gap(9.0);
-                draw(f);
-                f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
-                if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
-                    s.detail = detail;
-                }
-            };
+            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| part(f, [9.0; 2], label, detail, act, draw);
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
@@ -417,9 +405,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
             if st.input.matters() {
                 let (language, mode) = st.input.signs();
                 let mode = mode.zip(st.input.modes());
+                // Two signs are a pair: 5 apart, and a click counts for the nearer one
+                let between = if language.is_some() && mode.is_some() { 2.5 } else { 9.0 };
                 if language.is_some() || mode.is_none() {
                     let name = st.input.method().map_or(String::new(), |m| m.name.clone());
-                    chunk(f, tr("Input method"), name, Act::Toggle(What::Quick(Quick::Input)), &mut |f| match &language {
+                    part(f, [9.0, between], tr("Input method"), name, Act::Toggle(What::Quick(Quick::Input)), &mut |f| match &language {
                         Some(l) => {
                             let all: Vec<_> = st.input.methods.iter().map(|m| smooth_core::ime::language(m.id.lang, &m.tag)).collect();
                             f.sign(l, &all, if mode.is_some() { 400 } else { 600 }, if mode.is_some() { c.dim } else { c.text });
@@ -429,7 +419,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
                 }
                 if let Some((sign, both)) = mode {
                     let native = both[0].1;
-                    chunk(f, tr("Input mode"), sign.into(), Act::Native(!native), &mut |f| f.sign(sign, &both.map(|b| b.0.into()), 600, c.text));
+                    part(f, [between, 9.0], tr("Input mode"), sign.into(), Act::Native(!native), &mut |f| f.sign(sign, &both.map(|b| b.0.into()), 600, c.text));
                     if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
                         s.role = Role::Toggle(native);
                     }
@@ -612,6 +602,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
         _ => {}
     }
     f.gap(14.0);
+}
+
+/// one of the things to click on an island, with this much room on its left and right
+fn part(f: &mut Flow, [left, right]: [f32; 2], label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)) {
+    let from = f.x;
+    // The clickable area goes under what is drawn, so reserve it first.
+    f.gap(left);
+    draw(f);
+    f.gap(right);
+    let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+    if let Some(ui) = &mut f.ui {
+        let s = ui.spot(r, label, 16.0, act);
+        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.detail = detail;
+        if left != right {
+            // The light goes around what is drawn, as that is not in the middle
+            s.lit = rect(from + left - 5.0, r.y, r.w - left - right + 10.0, r.h);
+        }
+    }
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -978,6 +987,23 @@ mod tests {
         assert_eq!(width(&st), PILL_H);
         st.bubble = Some((About::Volume, std::time::Instant::now() + std::time::Duration::from_secs(60)));
         assert!(width(&st) > PILL_H * 2.0);
+    }
+
+    #[test]
+    fn the_signs_of_language_and_mode_stand_close_together() {
+        use super::*;
+        use smooth_core::ime::{language, Id, Input, Method, Mode};
+        let fonts = smooth_compose::Gfx::fonts().unwrap();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let width = |st: &State| size(st, &fonts, Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 }, Island::Status).0;
+        let japanese = Method { id: Id { lang: 0x411, ..Default::default() }, tag: "ja-JP".into(), ..Default::default() };
+        // A method alone has only the sign of its mode
+        st.input = Input { methods: vec![japanese.clone()], current: Some(0), mode: Some(Mode { open: true, conversion: 9 }) };
+        let alone = width(&st);
+        st.input.methods.push(japanese);
+        let sign = fonts.measure(&language(0x411, "ja-JP"), 13.0, 400, None).0.ceil() + 1.0;
+        assert_eq!(width(&st), alone + sign + 5.0);
     }
 
     #[test]

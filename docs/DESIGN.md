@@ -193,7 +193,8 @@ Win+Space marks a method in a list, and letting go of Win switches. This list ne
 method is marked the hook passes on the arrows and Esc (`Key::Method`). Win can also be let go of where the hook does not see it, such as on the lock
 screen. So the list looks whether Win is still down before it closes, and switches by itself if it is not.
 
-`core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch.
+`core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch. Language and mode stand
+close together as a pair. A click counts for the nearer sign, and what lights up under the pointer (`Spot::lit`) goes around that one alone.
 
 ## The row
 
