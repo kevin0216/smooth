@@ -24,6 +24,8 @@ pub enum Key {
     Search,
     /// Win+V: what was copied.
     Clips,
+    /// Win+R: the Run box
+    Run,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
     /// Alt+Tab pressed; true goes backwards.
@@ -51,6 +53,7 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+pub static RUN: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// report `Key::Typing`
 pub static INPUT: AtomicBool = AtomicBool::new(false);
@@ -128,6 +131,7 @@ struct On {
     alt_tab: bool,
     volume: bool,
     clips: bool,
+    run: bool,
     notes: bool,
     methods: bool,
     switching: bool,
@@ -293,6 +297,7 @@ impl Machine {
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
+                    0x52 if on.run && !self.shift => Some(Key::Run),
                     _ if v == VK_SPACE && on.methods => Some(Key::Method(self.shift)),
                     // Otherwise these belong to the window in front
                     _ if self.choosing && matches!(v, VK_UP | VK_DOWN) => Some(Key::Method(v == VK_UP)),
@@ -403,6 +408,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     alt_tab: takes(&ALT_TAB),
                     volume: takes(&VOLUME),
                     clips: takes(&CLIPS),
+                    run: takes(&RUN),
                     notes: takes(&NOTES),
                     methods: takes(&METHODS),
                     switching: takes(&SWITCHING),
@@ -512,7 +518,8 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, methods: true, switching: false, deaf: false };
+    const NONE: On = On { win_only: false, win: false, alt_tab: false, volume: false, clips: false, run: false, notes: false, methods: false, switching: false, deaf: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, run: true, notes: true, methods: true, ..NONE };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -545,11 +552,11 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, methods: false, switching: false, deaf: false };
+        let on = On { win_only: true, ..NONE };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
-            for key in [VK_A.0, VK_S.0, VK_V.0, VK_E.0, VK_X.0, VK_1.0] {
+            for key in [VK_A.0, VK_S.0, VK_V.0, VK_R.0, VK_E.0, VK_X.0, VK_1.0] {
                 let chord = [(win, true), (key, true), (key, false), (win, false)];
                 assert!(run(&mut Machine::default(), &on, &chord).iter().all(|v| *v == Verdict::default()));
             }
@@ -594,7 +601,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, methods: false, switching: false, deaf: false };
+            let on = On { win_only, alt_tab: true, ..NONE };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -651,6 +658,27 @@ mod tests {
         // Nothing else is touched when only this is on.
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn win_r_opens_the_run_box() {
+        const R: u16 = VK_R.0;
+        let press = [(LWIN, true), (R, true), (R, true), (R, false), (LWIN, false)];
+        // With and without the Windows key itself
+        for on in [ALL, On { win: false, ..ALL }] {
+            let v = run(&mut Machine::default(), &on, &press);
+            assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::Run) });
+            assert_eq!((v[2].key, v[2].swallow, v[3].swallow), (None, true, true), "holding the key does not repeat");
+            assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
+        }
+        // Handed back it opens the box of Windows, and with another key it is somebody else's
+        let with = |k: u16| [(LWIN, true), (k, true), (R, true), (R, false), (k, false), (LWIN, false)];
+        for (on, keys) in [(On { run: false, ..ALL }, &press[..]), (ALL, &with(VK_LSHIFT.0)), (ALL, &with(VK_LCONTROL.0)), (ALL, &with(ALT))] {
+            assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
+        }
+        // Also where Windows hears nothing of Win. Then the shell has to open the box of Windows, if that is wanted
+        for (ours, key) in [(true, Key::Run), (false, Key::Native(R, false))] {
+            assert_eq!(run(&mut Machine::default(), &On { deaf: true, run: ours, ..ALL }, &press)[1].key, Some(key));
+        }
     }
     #[test]
     fn win_space_goes_through_the_input_methods() {

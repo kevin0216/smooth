@@ -153,6 +153,7 @@ pub fn publish(a: &App) {
             None => crate::search::note(&a.st).map(|(_, title, more)| if more.is_empty() { title } else { format!("{title}. {more}") }),
         },
         Some(What::Clips) => a.st.clips.get(a.st.selected).and_then(|id| a.st.stash.get(*id)).map(crate::views::clips::title),
+        Some(What::Run) => a.st.run.trouble.clone().or_else(|| a.st.run.on().and_then(|i| a.st.run.rows.get(i)).map(|l| l.text.clone())),
         Some(What::Switcher) => a.st.switch.get(a.st.selected).and_then(|h| a.st.wins.iter().find(|w| w.hwnd == *h)).map(|w| w.title.clone()),
         _ => None,
     });

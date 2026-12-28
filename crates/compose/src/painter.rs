@@ -518,6 +518,13 @@ impl<'a> Painter<'a> {
         let to = r(a.center(b.w as f32 * k, b.h as f32 * k));
         unsafe { self.dc.DrawBitmap(&img, Some(&to), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
     }
+    /// draw something that leans to the right, so many units for each one it is high. At `y` everything keeps its place
+    pub fn leaning(&self, by: f32, y: f32, draw: impl FnOnce()) {
+        let b = self.base;
+        unsafe { self.dc.SetTransform(&Matrix3x2 { M21: b.M21 - by * b.M11, M31: b.M31 + by * y * b.M11, ..b }) }
+        draw();
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
     /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {
         let base = Matrix3x2 { M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };

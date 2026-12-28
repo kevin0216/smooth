@@ -1061,6 +1061,11 @@ impl App {
         self.later(Tick::Passing, if ours { 15_000 } else { 5000 });
         wins::let_forward();
     }
+    /// nothing is started after all
+    pub fn expect_nothing(&mut self) {
+        self.passing = None;
+        self.cancel(Tick::Passing);
+    }
     /// This is the window that was started, or one that wants to come forward and may not.
     fn pass_to(&mut self, h: isize) -> bool {
         let Some(p) = self.passing.take() else { return false };
@@ -1361,8 +1366,16 @@ impl App {
             Msg::Programs(v) => {
                 st.programs = v;
                 self.refresh_search();
+                self.offer_again();
                 self.dirty |= topic::SEARCH;
             }
+            Msg::Folder(folder, all) => {
+                if st.run.folder.0 == folder {
+                    st.run.folder.1 = all;
+                    self.offer_again();
+                }
+            }
+            Msg::Ran(line, how) => self.ran(line, how),
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !crate::search::late(h));
@@ -1664,10 +1677,11 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
+        keys::RUN.store(on && g.run_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let methods = g.input_key && self.st.input.methods.len() > 1;
         keys::METHODS.store(bar && methods, Relaxed);
-        if alt_tab || on && (g.win_key || clips) || bar && (g.media_keys || methods) {
+        if alt_tab || on && (g.win_key || g.run_key || clips) || bar && (g.media_keys || methods) {
             keys::start(self.link.post(|k| Msg::Key(k, Instant::now())));
         } else {
             keys::stop();
@@ -2145,6 +2159,7 @@ impl App {
                 self.look_up_start();
             }
             What::Clips => self.open_clips(),
+            What::Run => self.open_run(),
             What::Home => {
                 let _ = self.to.media.send(media::Cmd::Check);
                 self.st.day = self.st.today();
@@ -2618,7 +2633,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.bubbles, g.clips_key && c.feeds.clipboard, g.input_key, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.bubbles, g.clips_key && c.feeds.clipboard, g.run_key, g.input_key, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

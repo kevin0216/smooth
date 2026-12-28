@@ -3,7 +3,7 @@
 use crate::state::{Field, State, What};
 use crate::ui::{draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, remove, zoom};
+use smooth_compose::glass::{fade, remove, ui_color, zoom};
 use smooth_compose::parts::{soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
@@ -259,6 +259,7 @@ pub struct Page {
     /// Where the two are along the edge, if that is not up to the glass.
     poses: [Pose; 2],
     chrome: Layer,
+    lighter: Option<SpriteVisual>,
     size: Rect,
     /// where along the edge it is or is heading, if that is not up to the glass
     x: Option<f32>,
@@ -289,6 +290,7 @@ impl Page {
             root,
             above,
             chrome,
+            lighter: None,
             size: Rect::default(),
             x: None,
             body: None,
@@ -357,6 +359,7 @@ impl Page {
             out = ui.out;
         })?;
         self.out = out;
+        self.lighten(cx, w, at)?;
         self.parts(cx)?;
         self.sprites(cx)?;
         match self.out.body {
@@ -373,8 +376,11 @@ impl Page {
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
-                        b.way.glide(0.0, -(b.scroll * k).round(), None)?;
                     }
+                    if self.out.upwards {
+                        b.scroll = b.limit();
+                    }
+                    b.way.glide(0.0, -(b.scroll * k).round(), None)?;
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
                     self.body = Some(b);
@@ -402,6 +408,21 @@ impl Page {
             self.focus(cx, w, None)?;
         }
         Ok(())
+    }
+
+    /// The glass cuts it, so it is as large as that even while that moves
+    fn lighten(&mut self, cx: &Cx, w: &What, at: Rect) -> Result<()> {
+        let Some(r) = views::lighter(cx.st, w, rect(0.0, 0.0, at.w, at.h)) else { return Ok(()) };
+        let (r, c) = (px(r, cx.scale), &cx.gfx.compositor);
+        if self.lighter.is_none() {
+            let v = c.CreateSpriteVisual()?;
+            self.root.Children()?.InsertAtBottom(&v)?;
+            self.lighter = Some(v);
+        }
+        let v = self.lighter.as_ref().unwrap();
+        v.SetBrush(&c.CreateColorBrushWithColor(ui_color(cx.st.pal.card))?)?;
+        v.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+        v.SetSize(Vector2 { X: r.w, Y: r.h })
     }
 
     fn parts(&mut self, cx: &Cx) -> Result<()> {

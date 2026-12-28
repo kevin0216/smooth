@@ -384,6 +384,7 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.toggle("Win+R", tr("Runs what you type, and offers what you ran before"), cfg.general.run_key, |c| c.general.run_key ^= true);
             let several = st.input.methods.len() > 1;
             if several {
                 l.toggle("Win+Space", tr("Switches the input method; Shift goes back, Esc cancels"), cfg.general.input_key, |c| c.general.input_key ^= true);
@@ -398,6 +399,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + N", tr("Notifications")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
+                ("Win + R", tr("Run")),
                 ("Win + Space", tr("Input method")),
                 ("Win + Ctrl + V", tr("Sound")),
                 ("Alt + Tab", tr("Switch windows")),

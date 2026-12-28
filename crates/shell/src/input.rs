@@ -735,6 +735,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Run => Some(Field::Run),
             _ => None,
         }
     }
@@ -870,6 +871,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Run => self.line_typed(),
             _ => {}
         }
     }
@@ -906,7 +908,7 @@ impl App {
                 }
                 return;
             }
-            _ if self.clips_key(k, ctrl) => return,
+            _ if self.clips_key(k, ctrl) || self.run_key(k, shift) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if searching && self.focus.is_none() => {
@@ -1162,6 +1164,7 @@ impl App {
             }
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Run => toggle(self, What::Run, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {

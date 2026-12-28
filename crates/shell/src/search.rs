@@ -107,14 +107,18 @@ pub fn late(h: &Hit) -> bool {
     matches!(h.icon, IconRef::File(_)) && h.score <= 60
 }
 
+/// the program that a command starts, if there is one
+pub fn program(st: &State, c: &run::Command) -> Option<String> {
+    match run::path(&c.program) {
+        Some(p) if c.named() => os::run::at(&p).map(|f| f.path),
+        Some(_) => None,
+        None => c.files().iter().find_map(|name| st.programs.get(name)).cloned(),
+    }
+}
 /// A program and what it is given, as in the Run box of Windows. `known`: there is something else that is called so
 fn command(st: &State, q: &str, known: bool) -> Option<Hit> {
     let c = run::command(q)?;
-    let program = match run::path(&c.program) {
-        Some(p) if c.named() => os::run::at(&p)?.path,
-        Some(_) => return None,
-        None => c.files().iter().find_map(|name| st.programs.get(name))?.clone(),
-    };
+    let program = program(st, &c)?;
     let near = os::run::near(&program);
     let score = match c.plausible() {
         true if c.named() || !c.args.is_empty() => 1100,

@@ -5,6 +5,7 @@ pub mod details;
 pub mod home;
 pub mod menu;
 pub mod quick;
+pub mod run;
 pub mod settings;
 pub mod start;
 pub mod switcher;
@@ -15,6 +16,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::Rect;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -55,6 +57,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
+        What::Run => tr("Run").into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
         What::Quick(_) => tr("Quick settings").into(),
@@ -92,6 +95,7 @@ pub fn topics(w: &What) -> u32 {
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
+        What::Run => SEARCH | ICONS | EDIT,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => APPS | VIEW | ICONS | EDIT,
@@ -167,6 +171,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
+        What::Run => run::size(st, ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, sh, ctx),
@@ -198,10 +203,16 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Methods => 20.0,
+        What::Run => run::RADIUS,
         What::Switcher => switcher::RADIUS,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
+}
+
+/// The part of a panel that is lighter than its glass. It goes on beyond the panel, up to where the glass happens to end
+pub fn lighter(st: &State, w: &What, a: Rect) -> Option<Rect> {
+    (*w == What::Run).then(|| run::lighter(st, a))
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
@@ -211,6 +222,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
+        What::Run => run::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
@@ -237,6 +249,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Home => home::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
+        What::Run => run::body(ui),
         What::Methods => quick::methods_body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),

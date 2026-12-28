@@ -8,6 +8,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
+use smooth_core::run::{Command, Entry};
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
@@ -68,6 +69,10 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// what can be started by its name
     Programs(HashMap<String, String>),
+    /// what is in a folder that was typed
+    Folder(String, Vec<Entry>),
+    /// Windows has run a line, or it could not
+    Ran(String, Result<(), os::run::Trouble>),
     Files(String, Vec<os::files::Hit>),
     /// some more files for these words, and whether this was all
     Walked(String, Vec<os::files::Hit>, bool),
@@ -473,6 +478,18 @@ pub fn programs(link: &Link) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     let link = link.clone();
     once(&BUSY, "programs", move || link.send(Msg::Programs(os::run::programs())));
+}
+pub fn folder(link: &Link, folder: String) {
+    let link = link.clone();
+    thread("folder", move || {
+        let all = os::run::entries(&folder);
+        link.send(Msg::Folder(folder, all))
+    });
+}
+/// have Windows run a line
+pub fn ask(link: &Link, line: String, c: Command, admin: bool) {
+    let link = link.clone();
+    thread("run", move || link.send(Msg::Ran(line, os::run::ask(&c, admin))));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

@@ -11,6 +11,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::run::{Entry, Origin};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -32,6 +33,8 @@ pub enum What {
     Code,
     /// What was copied, to choose from.
     Clips,
+    /// the box that runs what is typed
+    Run,
     /// The screenshot that was just taken.
     Shot,
     /// A new version, and what is new in it.
@@ -135,6 +138,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// the line of the Run box
+    Run,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +298,8 @@ pub enum Act {
     Url(String),
     /// start a program, with these arguments, as administrator or not
     Run(String, String, bool),
+    /// what the Run box offers in this place
+    Line(usize),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -356,6 +363,37 @@ pub enum Reply {
     /// nothing when there is no such word
     Is(Vec<Meaning>),
     Failed,
+}
+/// something the line of the Run box may be going to say
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub text: String,
+    pub icon: IconRef,
+    pub origin: Origin,
+}
+/// The Run box
+#[derive(Default)]
+pub struct RunBox {
+    /// what was run before, the last one first
+    pub before: Vec<String>,
+    /// What was typed. With something chosen from the list, the line itself says that
+    pub typed: String,
+    pub rows: Vec<Line>,
+    /// the row that was chosen
+    pub chosen: Option<usize>,
+    /// the row that Enter takes as long as none is chosen, unless it takes what was typed
+    pub likely: Option<usize>,
+    /// what went wrong
+    pub trouble: Option<String>,
+    /// Windows is busy running this
+    pub asked: Option<String>,
+    /// the folder that was typed, and what is in it
+    pub folder: (String, Vec<Entry>),
+}
+impl RunBox {
+    pub fn on(&self) -> Option<usize> {
+        self.chosen.or(self.likely)
+    }
 }
 /// Files that were looked for on all drives
 #[derive(Default)]
@@ -575,6 +613,7 @@ pub struct State {
     pub results: Vec<Hit>,
     pub lookup: Lookup,
     pub walk: Walk,
+    pub run: RunBox,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -678,6 +717,7 @@ impl State {
             results: vec![],
             lookup: Default::default(),
             walk: Default::default(),
+            run: Default::default(),
             clips: vec![],
             sort: Sort::All,
             selected: 0,

@@ -403,6 +403,7 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::RunDialog if self.st.cfg.general.run_key => self.act(Act::Open(What::Run), at),
             Act::RunDialog => self.run_dialog(),
             Act::Terminal(admin) => {
                 self.expect();
@@ -435,6 +436,7 @@ impl App {
                     let _ = util::run_typed(&program, &args, admin, false);
                 });
             }
+            Act::Line(i) => self.run_row(i),
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
@@ -599,6 +601,7 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Run => self.run_line(),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

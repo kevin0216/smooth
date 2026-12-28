@@ -168,6 +168,8 @@ pub struct General {
     pub bubbles: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
+    /// Win+R opens our Run box
+    pub run_key: bool,
     /// Win+Space goes through our list of input methods
     pub input_key: bool,
     pub clock: Clock,
@@ -346,6 +348,7 @@ impl Default for General {
             media_keys: true,
             bubbles: true,
             clips_key: true,
+            run_key: true,
             input_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,

@@ -191,6 +191,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "run" | "run-chosen" | "run-missing" => {
+            ran(st, value);
+            match name {
+                "run-chosen" => {
+                    st.run.chosen = Some(1);
+                    st.drafts.insert(Field::Run, TextBox::new(&st.run.rows.get(1)?.text));
+                }
+                "run-missing" => st.run.trouble = Some(tr("“{}” was not found").replace("{}", value)),
+                _ => {}
+            }
+            What::Run
+        }
         "google" | "google-home" => {
             st.google = match value {
                 "key" => Google::Key,
@@ -406,6 +418,19 @@ fn walked(words: &str) -> Walk {
     Walk { words: words.into(), files: folders.into_iter().flat_map(|d| names.map(|n| file((d, n)))).collect(), done: false }
 }
 
+/// The Run box of somebody who has run a few things, and is typing the next one
+fn ran(st: &mut State, typed: &str) {
+    let entry = |name: &str| smooth_core::run::Entry { name: name.into(), folder: !name.contains('.'), hidden: false };
+    st.run = RunBox {
+        before: ["cmd", "notepad", "control", r"C:\Users\Public", "ms-settings:display", "shell:startup", "example.com"].map(String::from).to_vec(),
+        typed: typed.into(),
+        folder: (String::new(), ["PerfLogs", "Program Files", "Program Files (x86)", "Users", "Windows", "Packing list.txt"].map(entry).to_vec()),
+        ..Default::default()
+    };
+    st.drafts.insert(Field::Run, TextBox::new(typed));
+    st.field = Some(Field::Run);
+    crate::run::offer(st);
+}
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
 fn copy(st: &mut State) {
     let utc = os::util::now();
@@ -492,6 +517,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 let (w, h) = ((r.w * scale).ceil() as u32, (r.h * scale).ceil() as u32);
                 let bgra = gfx.offscreen(w, h, scale, |p| {
                     p.inner(rect(0.0, 0.0, r.w, r.h), |p| {
+                        lighten(p, &st, &what);
                         let mut ui = Ui::new(p, &st, ctx);
                         views::draw(&mut ui, &what);
                         out = ui.out;
@@ -501,7 +527,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, begins(&out, a, h), a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
                         p.unclip();
                     }
                 })?;
@@ -570,6 +596,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
+        lighten(p, st, w);
         let mut ui = Ui::new(p, st, ctx);
         views::draw(&mut ui, w);
         out = ui.out;
@@ -605,7 +632,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            p.inner(rect(r.x, begins(&out, r, h), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -620,6 +647,23 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
     });
     out
+}
+/// The lighter part of a panel, cut as the glass would do it
+fn lighten(p: &mut Painter, st: &State, w: &What) {
+    let a = p.area();
+    if let Some(g) = views::lighter(st, w, a) {
+        p.clip(g);
+        p.fill(a, views::radius(w, a.h), st.pal.card);
+        p.unclip();
+    }
+}
+/// how high a list is on its page, before anybody scrolls
+fn begins(out: &Out, a: Rect, h: f32) -> f32 {
+    if out.upwards {
+        a.y.min(a.bottom() - h)
+    } else {
+        a.y
+    }
 }
 /// The cards of the switcher, some with a made-up picture
 fn cards(p: &mut Painter, st: &State, h: &Hand, pictured: bool) {
