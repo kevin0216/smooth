@@ -367,24 +367,27 @@ mod tests {
     #[test]
     fn the_gauges_make_room_for_the_apps() {
         let sh = shared();
-        let (mut ctx, mut st) = screen(1454.0, 970.0);
+        let mut st = screen(0.0, 0.0).1;
         let gauges = [Island::Disk, Island::Memory, Island::Cpu];
         st.cfg.bar.order = gauges.into_iter().chain([Island::Pill, Island::Apps, Island::Status]).collect();
+        st.tasks = (0..12).map(|i| Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
         let mut seen = vec![];
-        for n in 0..=30 {
-            st.tasks = (0..n).map(|i| Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+        for w in (1000..2400).rev() {
+            let mut ctx = screen(w as f32, 970.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
-            assert_eq!(v.len(), 6, "nobody goes");
+            assert_eq!(v.len(), 6, "nobody goes on {w}");
             let (first, last) = (v[0].1, v[5].1);
-            assert!(first.x >= MARGIN && last.right() <= ctx.w - MARGIN, "{first:?} {last:?} with {n}");
+            assert!(first.x >= MARGIN && last.right() <= ctx.w - MARGIN, "{first:?} {last:?} on {w}");
             let forms = [0, 1, 2].map(|i| bar::form(&st, &sh, ctx, gauges[i], v[i].1.w));
-            assert!(ctx.apps == n || forms == [Form::Ring; 3], "{forms:?} with {n}");
+            assert!(ctx.apps == 12 || forms == [Form::Ring; 3], "{forms:?} on {w}");
             if seen.last() != Some(&forms) {
                 seen.push(forms);
             }
         }
-        assert_eq!((seen[0], seen[1], seen[seen.len() - 1]), ([Form::Full; 3], [Form::Number, Form::Full, Form::Full], [Form::Ring; 3]));
-        assert_eq!(bar::width(&st, &sh, ctx, Island::Cpu, Form::Ring), bar::H, "a circle");
+        // One after the other, and the one furthest from the pill begins
+        use Form::{Full as F, Number as N, Ring as R};
+        assert_eq!(seen, [[F, F, F], [N, F, F], [N, N, F], [N, N, N], [R, N, N], [R, R, N], [R, R, R]]);
+        assert_eq!(bar::width(&st, &sh, screen(1000.0, 970.0).0, Island::Cpu, Form::Ring), bar::H, "a circle");
     }
     #[test]
     fn the_gauges_make_room_next_to_a_panel() {
