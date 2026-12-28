@@ -7,6 +7,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- The calendar in Home fills itself: with what is in the calendar of Windows, and with the calendars of your Google account. For Google you need
+  a key of your own, which takes a few minutes, once. The steps are under Settings → Weather and accounts. Smooth can only read your calendars.
 - The bar shows the input method you type with, and whether it writes signs of the language or letters, such as あ or A. A click on that
   sign switches between the two, and a click on the language lists your input methods. It is there if you have more than one input method
   or keyboard layout, or write Japanese, Chinese or Korean.

@@ -424,6 +424,29 @@ is, and so is the icon.
 When something is plugged in, Windows only says that the devices have changed. The list is read then if quick settings are open. While one of the two
 pages is open, it is read every two seconds, because speeds and voltages change without a word.
 
+## Calendars
+
+Events come from three places, one after the other: the calendar of Windows, a Google account, and addresses. Each sends its own list, and
+`State::events_from` makes one of them. The same event in two of them is shown once.
+
+The calendar of Windows (`platform/calendar.rs`) is open to programs that are not from the Store without a question. If it does not open, the settings
+lead to the page of Windows that may be the reason.
+
+Google wants every program to have a key. One for everybody would have to be checked by Google, and anybody could read it out of the program. So
+everybody makes one, which is for one account and needs no check. `core/google.rs` knows what to ask for and what the answers mean, and
+`shell/google.rs` does it, the way Google describes for programs on a computer:
+
+- The page to sign in on opens in the browser of the user. It leads back to a port of this computer that is open until then, for five minutes at
+  most. Only what comes with the right `state` is listened to, and the code that it brings is of no use to anybody who does not know the number behind
+  its sum (PKCE).
+- Smooth asks for `calendar.readonly` and nothing else.
+- `google.key` holds the key and the sign-in, locked up by Windows (DPAPI), so that a copy of the file is worth nothing on another computer or to
+  another user.
+- If the sign-in has ended, Home says so, and what was known stays. If Google cannot be reached, only the latter happens.
+- Whoever signs in, stops or disconnects takes a new number (`TURN`). An answer that was asked for under an older one is dropped.
+
+Requests to Google carry a pass, so they are not redirected (`web::ask`).
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
@@ -490,6 +513,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
+| `calendars` | what was in each calendar the last time |
+| `google.key` | the key for Google and the sign-in, locked up by Windows |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |

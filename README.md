@@ -36,7 +36,8 @@ becomes the home panel:
 
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event, and those from Windows and from your Google account
+  come by themselves.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
@@ -198,6 +199,7 @@ else talks to the network only once you switch it on or ask for it:
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
 | GitHub activity | your public contributions page, once you enter a user name |
+| Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 
@@ -223,6 +225,22 @@ can put a limit on the bar:
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
 may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again every few minutes.
 
+## Calendars
+
+Home shows what is in your calendars, and the pill counts down to the next event. *Settings → Weather and accounts → Calendars* knows three kinds:
+
+- **The calendar of Windows** is on from the start. In it is what programs and the accounts of Windows have put there. The new Outlook does not seem
+  to use it, so on many computers there is nothing in it.
+- **Your Google account.** Google lets a program in only if it has checked it, or with a key of your own. That takes a few minutes, once:
+  1. Press *Get a key*. On that page of Google, choose *Desktop app*, continue, and download the key as JSON. Google shows it only once.
+  2. Press *Choose* and take that file. Your browser opens: sign in with the account you made the key with, and let Smooth see your calendars.
+  3. The first time, Smooth will say that the Google Calendar API is switched off for the key. Press *Switch it on*, and *Enable* on the page
+     that opens.
+- **An address** that ends in `.ics`, as Google, Outlook and Apple have for each calendar.
+
+Of your Google account, Smooth shows the calendars that are ticked in Google Calendar. It looks every half hour, and when you open Home. It can only
+read them. *Disconnect* ends the sign-in at Google too. What is in two calendars is shown once.
+
 ## Known limits
 
 - Virtual desktops and Win+Tab stay with Windows.
@@ -233,7 +251,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
   battery, laptop brightness, joining a Wi-Fi network.
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
-  is connected through Thunderbolt have only been tested with made-up data.
+  is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part.
 - Not tried at all: touch screens, games in exclusive full screen, ARM64.
 
 ## The code
