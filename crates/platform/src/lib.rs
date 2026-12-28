@@ -7,6 +7,7 @@ pub mod apps;
 pub mod audio;
 pub mod badges;
 pub mod bubble;
+pub mod calendar;
 pub mod charge;
 pub mod clipboard;
 pub mod devices;
