@@ -413,10 +413,39 @@ pub fn process_path(pid: u32) -> Option<String> {
 }
 /// SHA-256 in small hexadecimal letters; empty if Windows cannot say.
 pub fn sha256(b: &[u8]) -> String {
+    digest(b).iter().flatten().map(|b| format!("{b:02x}")).collect()
+}
+/// the bytes of the same
+pub fn digest(b: &[u8]) -> Option<[u8; 32]> {
     use windows::Win32::Security::Cryptography::*;
     let mut sum = [0u8; 32];
-    let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
-    sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
+    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok().then_some(sum)
+}
+/// bytes nobody can guess
+pub fn random() -> Result<[u8; 32]> {
+    use windows::Win32::Security::Cryptography::*;
+    let mut b = [0u8; 32];
+    unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok()?;
+    Ok(b)
+}
+/// lock something up, so that only the same account of Windows can read it again
+pub fn seal(b: &[u8]) -> Result<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    boxed(b, |from, to| unsafe { CryptProtectData(from, w!("Smooth"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, to) })
+}
+pub fn unseal(b: &[u8]) -> Result<Vec<u8>> {
+    use windows::Win32::Security::Cryptography::*;
+    boxed(b, |from, to| unsafe { CryptUnprotectData(from, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, to) })
+}
+type Blob = windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB;
+fn boxed(b: &[u8], f: impl FnOnce(&Blob, &mut Blob) -> Result<()>) -> Result<Vec<u8>> {
+    let mut to = Blob::default();
+    f(&Blob { cbData: b.len() as u32, pbData: b.as_ptr() as _ }, &mut to)?;
+    unsafe {
+        let out = if to.cbData == 0 { vec![] } else { std::slice::from_raw_parts(to.pbData, to.cbData as usize).to_vec() };
+        LocalFree(Some(HLOCAL(to.pbData as _)));
+        Ok(out)
+    }
 }
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
@@ -554,5 +583,16 @@ mod tests {
     #[test]
     fn sums() {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+    #[test]
+    fn what_is_locked_up_can_only_be_read_with_the_lock() {
+        let (secret, sealed) = (b"nobody should read this", super::seal(b"nobody should read this").unwrap());
+        assert!(!sealed.windows(6).any(|w| w == &secret[..6]));
+        assert_eq!(super::unseal(&sealed).unwrap(), secret);
+        assert_eq!(super::unseal(&super::seal(b"").unwrap()).unwrap(), b"");
+        let mut broken = sealed.clone();
+        *broken.last_mut().unwrap() ^= 1;
+        assert!(super::unseal(&broken).is_err() && super::unseal(secret).is_err() && super::unseal(b"").is_err());
+        assert_ne!(super::random().unwrap(), super::random().unwrap());
     }
 }

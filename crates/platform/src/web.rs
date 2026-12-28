@@ -1,4 +1,4 @@
-//! Fetching documents, and new versions of the program.
+//! Fetching documents, and new versions of the program, and talking to services one has signed in with.
 use std::ffi::c_void;
 use windows::core::*;
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -36,41 +36,78 @@ fn status(code: u32) -> HRESULT {
 }
 
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
-    unsafe {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    let r = Request::new(url, w!("GET"))?;
+    match r.send("", "")? {
+        200 => r.read(limit, so_far),
+        code => Err(Error::new(status(code), format!("HTTP {code}"))),
+    }
+}
+/// What a server says, whatever that is: its status and the text. With a `form` it is told something first. A `pass` is meant for this
+/// server alone, so nobody is followed to another one
+pub fn ask(url: &str, pass: Option<&str>, form: Option<&str>) -> Result<(u32, String)> {
+    if pass.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_graphic())) {
+        return Err(E_INVALIDARG.into());
+    }
+    let r = Request::new(url, if form.is_some() { w!("POST") } else { w!("GET") })?;
+    unsafe { WinHttpSetOption(Some(r.request.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))? };
+    let headers = [pass.map(|p| format!("Authorization: Bearer {p}\r\n")), form.map(|_| "Content-Type: application/x-www-form-urlencoded\r\n".into())];
+    let code = r.send(&headers.into_iter().flatten().collect::<String>(), form.unwrap_or_default())?;
+    Ok((code, String::from_utf8_lossy(&r.read(LIMIT, |_| {})?).into_owned()))
+}
+
+/// closed in this order
+struct Request {
+    request: Handle,
+    _server: Handle,
+    _session: Handle,
+}
+impl Request {
+    fn new(url: &str, verb: PCWSTR) -> Result<Request> {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
         if wide.is_empty() {
             return Err(E_INVALIDARG.into());
         }
         let mut u = URL_COMPONENTS { dwStructSize: size_of::<URL_COMPONENTS>() as u32, dwHostNameLength: u32::MAX, dwUrlPathLength: u32::MAX, ..Default::default() };
-        WinHttpCrackUrl(&wide, 0, &mut u)?;
+        unsafe { WinHttpCrackUrl(&wide, 0, &mut u)? };
         // Nothing the shell fetches has a reason to travel unencrypted.
         if u.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
             return Err(E_INVALIDARG.into());
         }
-        let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
         // SAFETY: the host pointer lies inside wide, which outlives this block.
-        let after = u.lpszHostName.0.offset_from(wide.as_ptr()) as usize + u.dwHostNameLength as usize;
+        let (host, after) = unsafe {
+            let after = u.lpszHostName.0.offset_from(wide.as_ptr()) as usize + u.dwHostNameLength as usize;
+            (HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize)), after)
+        };
         let path = HSTRING::from_wide(&request_path(&wide[after..]));
         let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
-        let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
-        WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
-        // No compression: with it, reading fails on some machines, and the documents are small.
-        let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
-        WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
-        let (mut code, mut n) = (0u32, 4u32);
-        WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
-        if code != 200 {
-            return Err(Error::new(status(code), format!("HTTP {code}")));
+        unsafe {
+            let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+            WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
+            // No compression: with it, reading fails on some machines, and the documents are small.
+            let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
+            let r = Handle::new(WinHttpOpenRequest(c.0, verb, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+            Ok(Request { request: r, _server: c, _session: s })
         }
+    }
+    /// what it is answered with
+    fn send(&self, headers: &str, body: &str) -> Result<u32> {
+        let (r, headers) = (self.request.0, headers.encode_utf16().collect::<Vec<_>>());
+        let (mut code, mut n) = (0u32, 4u32);
+        unsafe {
+            WinHttpSendRequest(r, (!headers.is_empty()).then_some(&headers[..]), (!body.is_empty()).then_some(body.as_ptr() as _), body.len() as u32, body.len() as u32, 0)?;
+            WinHttpReceiveResponse(r, std::ptr::null_mut())?;
+            WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
+        }
+        Ok(code)
+    }
+    fn read(&self, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
             let mut n = 0;
-            WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
+            unsafe { WinHttpReadData(self.request.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)? };
             if n == 0 || out.len() > limit {
                 break;
             }
@@ -119,5 +156,15 @@ mod tests {
     fn only_https_is_fetched() {
         assert!(fetch("http://example.com/a", 10, |_| {}).is_err());
         assert!(fetch("", 10, |_| {}).is_err());
+        assert!(ask("http://example.com/a", Some("a"), None).is_err());
+        assert!(ask("https://example.com/a", Some("a\r\nCookie: b"), None).is_err(), "nothing else gets in with a pass");
+    }
+    #[test]
+    #[ignore = "goes online"]
+    fn a_refusal_is_an_answer_too() {
+        let (code, text) = ask("https://oauth2.googleapis.com/token", None, Some("client_id=a&client_secret=b&grant_type=refresh_token&refresh_token=c")).unwrap();
+        assert!(code == 401 && text.contains("invalid_client"), "{code} {text}");
+        let (code, text) = ask("https://www.googleapis.com/calendar/v3/users/me/calendarList", Some("a"), None).unwrap();
+        assert!(code == 401 && text.contains("authError"), "{code} {text}");
     }
 }
