@@ -662,6 +662,7 @@ What you copied = Cronologia appunti
 What you copied, with pictures and a search = Contenuti copiati con immagini e ricerca
 Runs what you type, and offers what you ran before = Esegue ciò che scrivi e propone ciò che hai già eseguito
 Switches the input method; Shift goes back, Esc cancels = Cambia il metodo di digitazione; Maiusc torna indietro, Esc annulla
+Does the same as Win+Space instead of opening search = Fa lo stesso di Win+Space invece di aprire la ricerca
 What you copy is not remembered = Ciò che copi non viene salvato
 You decide that in the settings, under Privacy = Modificabile in Impostazioni → Privacy
 Needs “Remember what I copy”, under Privacy = Richiede «Ricorda ciò che copio» in Privacy

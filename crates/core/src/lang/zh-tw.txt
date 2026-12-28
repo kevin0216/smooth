@@ -665,6 +665,7 @@ What you copied = 複製過的內容
 What you copied, with pictures and a search = 查看複製過的內容，包含圖片與搜尋功能
 Runs what you type, and offers what you ran before = 執行你輸入的內容，並列出先前執行過的項目
 Switches the input method; Shift goes back, Esc cancels = 切換輸入法；按住 Shift 可反向切換，按 Esc 可取消
+Does the same as Win+Space instead of opening search = 與 Win+Space 的作用相同，不再開啟搜尋
 What you copy is not remembered = 目前不會記住你複製的內容
 You decide that in the settings, under Privacy = 你可以在設定的「隱私權」中開啟
 Needs “Remember what I copy”, under Privacy = 需要開啟「隱私權」中的「記住我複製的內容」

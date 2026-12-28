@@ -662,6 +662,7 @@ What you copied = Скопированное
 What you copied, with pictures and a search = История буфера обмена с изображениями и поиском
 Runs what you type, and offers what you ran before = Выполняет введённое и предлагает то, что запускалось раньше
 Switches the input method; Shift goes back, Esc cancels = Смена метода ввода: Shift — назад, Esc — отмена
+Does the same as Win+Space instead of opening search = Делает то же, что и Win+Space, вместо открытия поиска
 What you copy is not remembered = История буфера обмена отключена
 You decide that in the settings, under Privacy = Включите её в настройках конфиденциальности
 Needs “Remember what I copy”, under Privacy = Включите «Сохранять скопированное» в разделе «Конфиденциальность»

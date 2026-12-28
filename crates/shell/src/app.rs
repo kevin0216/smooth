@@ -1679,9 +1679,12 @@ impl App {
         keys::CLIPS.store(on && clips, Relaxed);
         keys::RUN.store(on && g.run_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        let methods = g.input_key && self.st.input.methods.len() > 1;
+        let several = self.st.input.methods.len() > 1;
+        let methods = g.input_key && several;
         keys::METHODS.store(bar && methods, Relaxed);
-        if alt_tab || on && (g.win_key || g.run_key || clips) || bar && (g.media_keys || methods) {
+        let s = g.s_as_space && several;
+        keys::S_AS_SPACE.store(on && s, Relaxed);
+        if alt_tab || on && (g.win_key || g.run_key || clips || s) || bar && (g.media_keys || methods) {
             keys::start(self.link.post(|k| Msg::Key(k, Instant::now())));
         } else {
             keys::stop();
@@ -2633,7 +2636,20 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.bubbles, g.clips_key && c.feeds.clipboard, g.run_key, g.input_key, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (
+                g.replace_taskbar,
+                g.win_key,
+                g.alt_tab,
+                g.media_keys,
+                g.bubbles,
+                g.clips_key && c.feeds.clipboard,
+                g.run_key,
+                g.input_key,
+                g.s_as_space,
+                c.home.notifications,
+                c.bar.reserve_space,
+                c.bar.hide,
+            )
         };
         if g(&was) != g(&now) {
             self.take_over();

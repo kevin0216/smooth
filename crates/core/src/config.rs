@@ -172,6 +172,8 @@ pub struct General {
     pub run_key: bool,
     /// Win+Space goes through our list of input methods
     pub input_key: bool,
+    /// Win+S does the same as Win+Space, whoever answers to that
+    pub s_as_space: bool,
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
@@ -350,6 +352,7 @@ impl Default for General {
             clips_key: true,
             run_key: true,
             input_key: true,
+            s_as_space: false,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,

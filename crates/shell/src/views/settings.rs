@@ -388,6 +388,7 @@ fn rows(l: &mut List, p: Page) {
             let several = st.input.methods.len() > 1;
             if several {
                 l.toggle("Win+Space", tr("Switches the input method; Shift goes back, Esc cancels"), cfg.general.input_key, |c| c.general.input_key ^= true);
+                l.toggle("Win+S", tr("Does the same as Win+Space instead of opening search"), cfg.general.s_as_space, |c| c.general.s_as_space ^= true);
             }
             l.section(tr("All shortcuts"));
             for (k, t) in [
@@ -401,12 +402,13 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + V", tr("What you copied")),
                 ("Win + R", tr("Run")),
                 ("Win + Space", tr("Input method")),
+                ("Win + S", tr("Input method")),
                 ("Win + Ctrl + V", tr("Sound")),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {
-                if k == "Win + Space" && !several {
+                if k == "Win + Space" && !several || k == "Win + S" && !(several && cfg.general.s_as_space) {
                     continue;
                 }
                 if let Some(q) = l.row(t, "", 190.0) {

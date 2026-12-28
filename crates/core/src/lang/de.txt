@@ -663,6 +663,7 @@ What you copied = Zwischenablage-Verlauf
 What you copied, with pictures and a search = Kopierte Inhalte mit Bildern und Suche
 Runs what you type, and offers what you ran before = Führt aus, was du eingibst, und schlägt vor, was du schon ausgeführt hast
 Switches the input method; Shift goes back, Esc cancels = Wechselt die Eingabe; Umschalt geht zurück, Esc bricht ab
+Does the same as Win+Space instead of opening search = Macht dasselbe wie Win+Space, statt die Suche zu öffnen
 What you copy is not remembered = Kopiertes wird nicht gespeichert
 You decide that in the settings, under Privacy = Änderbar unter Einstellungen → Datenschutz
 Needs “Remember what I copy”, under Privacy = Benötigt „Kopiertes merken“ unter Datenschutz

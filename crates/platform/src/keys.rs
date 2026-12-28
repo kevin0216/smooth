@@ -59,6 +59,8 @@ pub static NOTES: AtomicBool = AtomicBool::new(false);
 pub static INPUT: AtomicBool = AtomicBool::new(false);
 /// take Win+Space
 pub static METHODS: AtomicBool = AtomicBool::new(false);
+/// Win+S stands for Win+Space, whoever answers to that
+pub static S_AS_SPACE: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -94,6 +96,8 @@ struct Machine {
     hidden: bool,
     /// an input method is marked, until Win is let go of
     choosing: bool,
+    /// Windows is to see Space instead of this key
+    space: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
@@ -113,6 +117,7 @@ impl Default for Machine {
             alt_kept: false,
             hidden: false,
             choosing: false,
+            space: false,
             down: [false; 256],
             eaten: [false; 256],
         }
@@ -134,6 +139,7 @@ struct On {
     run: bool,
     notes: bool,
     methods: bool,
+    s_as_space: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
@@ -199,6 +205,7 @@ impl Machine {
             }
         }
         let was = std::mem::replace(&mut self.down[i], down);
+        self.space = false;
         let mut out = self.decide(vk, down, was, on, now);
         if !down {
             out.swallow = std::mem::take(&mut self.eaten[i]);
@@ -295,10 +302,17 @@ impl Machine {
                 return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Sound) };
             }
             if !self.alt && !ctrl {
+                // Win+Shift+S is a screenshot, but in our list Shift goes back
+                let s = on.s_as_space && v == VK_S && (!self.shift || self.choosing);
+                if s && !on.methods && self.win_async && !self.choosing {
+                    (self.used, self.space) = (true, down);
+                    return Verdict { swallow: true, ..Default::default() };
+                }
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
                     0x52 if on.run && !self.shift => Some(Key::Run),
-                    _ if v == VK_SPACE && on.methods => Some(Key::Method(self.shift)),
+                    // Without Win a space would only be typed: then it is up to us
+                    _ if s || v == VK_SPACE && on.methods => Some(Key::Method(self.shift)),
                     // Otherwise these belong to the window in front
                     _ if self.choosing && matches!(v, VK_UP | VK_DOWN) => Some(Key::Method(v == VK_UP)),
                     _ if self.choosing && v == VK_ESCAPE => Some(Key::MethodDone(false)),
@@ -368,6 +382,11 @@ fn mask_key() -> bool {
     unsafe { SendInput(&[press(NOTHING, false), press(NOTHING, true)], size_of::<INPUT>() as i32) == 2 }
 }
 
+/// Win+Space for Windows, which has seen Win already
+fn space() {
+    unsafe { SendInput(&[press(VK_SPACE, false), press(VK_SPACE, true)], size_of::<INPUT>() as i32) };
+}
+
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
@@ -411,6 +430,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     run: takes(&RUN),
                     notes: takes(&NOTES),
                     methods: takes(&METHODS),
+                    s_as_space: takes(&S_AS_SPACE),
                     switching: takes(&SWITCHING),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: win && !mask_key(),
@@ -418,7 +438,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
-                    if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
+                    let back = on.s_as_space && m.choosing;
+                    if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) && !back {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
@@ -430,6 +451,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         }
                     }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    if m.space {
+                        space();
+                    }
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
@@ -518,7 +542,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const NONE: On = On { win_only: false, win: false, alt_tab: false, volume: false, clips: false, run: false, notes: false, methods: false, switching: false, deaf: false };
+    const NONE: On = On { win_only: false, win: false, alt_tab: false, volume: false, clips: false, run: false, notes: false, methods: false, s_as_space: false, switching: false, deaf: false };
     const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, run: true, notes: true, methods: true, ..NONE };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
@@ -705,6 +729,53 @@ mod tests {
             let v = run(&mut Machine::default(), &on, &[(LWIN, true), (with, true), (SPACE, true), (SPACE, false), (with, false), (LWIN, false)]);
             assert!(v.iter().all(|v| *v == Verdict::default()));
         }
+    }
+    #[test]
+    fn win_s_stands_for_win_space_if_that_is_wanted() {
+        const S: u16 = VK_S.0;
+        const SHIFT: u16 = VK_LSHIFT.0;
+        let press = [(LWIN, true), (S, true), (S, false), (SHIFT, true), (S, true), (S, false), (SHIFT, false), (LWIN, false)];
+        // Whether Win is ours or not
+        for win in [true, false] {
+            let on = On { win, s_as_space: true, ..ALL };
+            let v = run(&mut Machine::default(), &on, &press);
+            assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::Method(false)) });
+            assert_eq!((v[4].key, v[7].key), (Some(Key::Method(true)), Some(Key::MethodDone(true))));
+            // Otherwise it is what it always was
+            let was = run(&mut Machine::default(), &On { win, ..ALL }, &press[..3]);
+            assert_eq!(was[1].key, win.then_some(Key::Search));
+            // A screenshot, search with the other key, and other shortcuts with S
+            let with = |k: u16| [(LWIN, true), (k, true), (S, true), (S, false), (k, false), (LWIN, false)];
+            for keys in [with(SHIFT), with(VK_LCONTROL.0), with(ALT)] {
+                assert!(run(&mut Machine::default(), &on, &keys).iter().all(|v| *v == Verdict::default()));
+            }
+            assert_eq!(run(&mut Machine::default(), &on, &[(LWIN, true), (VK_Q.0, true)])[1].key, win.then_some(Key::Search));
+        }
+        assert!(run(&mut Machine::default(), &On { s_as_space: true, ..ALL }, &[(S, true), (S, false)]).iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn windows_gets_win_space_where_it_answers_to_that() {
+        const S: u16 = VK_S.0;
+        let on = On { s_as_space: true, methods: false, ..ALL };
+        let mut m = Machine::default();
+        // The verdict, and whether Windows sees Space instead
+        let mut at = |vk: u16, down: bool, win: bool| {
+            m.agree(vk, Held { win, alt: false, shift: false, ctrl: false }, 0);
+            (m.step(vk, down, &on, 0, false), m.space)
+        };
+        let kept = || Verdict { swallow: true, ..Default::default() };
+        assert_eq!(at(LWIN, true, false), (Verdict::default(), false));
+        // It goes on for as long as the key is held
+        assert_eq!([at(S, true, true), at(S, true, true), at(S, false, true)], [(kept(), true), (kept(), true), (kept(), false)]);
+        assert_eq!(at(LWIN, false, true), (Verdict::default(), false), "nobody pressed Win alone");
+        // Where Windows does not know of Win, it would only type a space
+        at(LWIN, true, false);
+        assert_eq!(at(S, true, false), (Verdict { swallow: true, mask: true, key: Some(Key::Method(false)) }, false));
+        assert_eq!(at(S, false, true), (kept(), false));
+        let (v, space) = at(S, true, true);
+        assert_eq!((v.key, space), (Some(Key::Method(false)), false), "our list is there already");
+        assert!(at(S, false, true).0.swallow);
+        assert_eq!(at(LWIN, false, true).0.key, Some(Key::MethodDone(true)));
     }
     #[test]
     fn a_marked_input_method_takes_the_arrows_and_esc() {

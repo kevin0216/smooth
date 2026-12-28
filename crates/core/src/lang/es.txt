@@ -665,6 +665,7 @@ What you copied = Lo que copiaste
 What you copied, with pictures and a search = Lo copiado, con imágenes y búsqueda
 Runs what you type, and offers what you ran before = Ejecuta lo que escribes y sugiere lo que ya has ejecutado
 Switches the input method; Shift goes back, Esc cancels = Cambia el método de escritura; Mayús retrocede, Esc cancela
+Does the same as Win+Space instead of opening search = Hace lo mismo que Win+Space en lugar de abrir la búsqueda
 What you copy is not remembered = Lo que copias no se recuerda
 You decide that in the settings, under Privacy = Lo decides en la configuración, en Privacidad
 Needs “Remember what I copy”, under Privacy = Requiere «Recordar lo que copio», en Privacidad

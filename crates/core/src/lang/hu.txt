@@ -663,6 +663,7 @@ What you copied = Amit másoltál
 What you copied, with pictures and a search = Amit másoltál, képekkel és kereséssel
 Runs what you type, and offers what you ran before = Futtatja, amit beírsz, és felajánlja, amit már futtattál
 Switches the input method; Shift goes back, Esc cancels = Beviteli módot vált; a Shift visszafelé lép, az Esc megszakít
+Does the same as Win+Space instead of opening search = Ugyanazt teszi, mint a Win+Space, a keresés megnyitása helyett
 What you copy is not remembered = Amit másolsz, arra nem emlékszik
 You decide that in the settings, under Privacy = Ezt a beállításokban döntöd el, az Adatvédelem alatt
 Needs “Remember what I copy”, under Privacy = Szükséges hozzá az „Emlékezzen arra, amit másolok” az Adatvédelem alatt
