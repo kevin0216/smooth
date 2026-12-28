@@ -5,8 +5,8 @@ use std::collections::HashSet;
 /// More than anybody has, but a file from the internet can say anything: that ten thousand things happen every day,
 /// say, with a novel for a title.
 const EVENTS: usize = 20_000;
-const TITLE: usize = 300;
-const PLACE: usize = 1000;
+pub(crate) const TITLE: usize = 300;
+pub(crate) const PLACE: usize = 1000;
 /// How many times all the rules of a calendar may be asked for their next day.
 const STEPS: u32 = 2_000_000;
 const ZONE_STEPS: u32 = 400_000;

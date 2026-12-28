@@ -55,6 +55,19 @@ fn calendars() {
         ],
         |t| drop(ics::events(t, from, to, &|x| x + 3600)),
     );
+    feed(
+        &[
+            r#"{"nextPageToken":"a","items":[{"id":"a@b.c","primary":true,"selected":true,"summary":"x","start":{"dateTime":"2026-12-28T10:00:00+08:00"},"end":{"dateTime":"2026-12-28T11:30:00Z"},"attendees":[{"self":true,"responseStatus":"declined"}]},{"start":{"date":"2026-12-28"},"end":{"date":"2026-12-31"}}]}"#,
+            r#"{"error":{"code":403,"message":"off","errors":[{"reason":"accessNotConfigured"}],"details":[{"reason":"SERVICE_DISABLED"}]}}"#,
+            r#"{"access_token":"a","refresh_token":"b","error":"invalid_grant","installed":{"client_id":"a","client_secret":"b","project_id":"c"}}"#,
+            "GET /?state=s&code=4%2F0A%C5%BB+x&scope=https://www.googleapis.com/auth/calendar.readonly HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        ],
+        |t| {
+            let v = serde_json::from_str(t).unwrap_or_default();
+            drop((google::events(&v, &|x| x + 3600), google::shown(&v), google::account(&v), google::next(&v)));
+            drop((google::Key::read(t), google::back(t, "s"), google::trouble(403, t), google::reason(t), google::pass(t)));
+        },
+    );
 }
 
 #[test]

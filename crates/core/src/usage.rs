@@ -1,6 +1,6 @@
 //! How much of an AI plan is used up, read from what the tools leave on this PC.
 use crate::config::{Ai, Number, Seat};
-use crate::date::{Date, DAY};
+use crate::date::{self, DAY};
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -136,20 +136,7 @@ fn moment(v: &Value) -> Option<i64> {
         // Some count in thousandths.
         return Some(secs(if n > 1e11 { n / 1000.0 } else { n }));
     }
-    let s = v.as_str()?;
-    let day = Date::parse(s.get(..10)?)?;
-    let part = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
-    let mut t = day.days() * DAY;
-    if s.len() > 10 {
-        t += part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19).unwrap_or(0);
-    }
-    // `+02:00` at the end.
-    let zone = s.len().checked_sub(6).and_then(|i| s.get(i..)).filter(|z| s.len() > 19 && z.starts_with(['+', '-']) && z.as_bytes()[3] == b':');
-    if let Some(z) = zone {
-        let away = z.get(1..3)?.parse::<i64>().ok()? * 3600 + z.get(4..6)?.parse::<i64>().ok()? * 60;
-        t -= if z.starts_with('-') { -away } else { away };
-    }
-    Some(t)
+    date::moment(v.as_str()?)
 }
 
 /// What Claude Code passes to a status line command on stdin.

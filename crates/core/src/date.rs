@@ -73,6 +73,21 @@ impl Date {
     }
 }
 
+/// A moment that is written out, `2026-12-26T17:50:51.000Z` or with `+02:00` at the end, as Unix seconds
+pub fn moment(s: &str) -> Option<i64> {
+    let part = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
+    let mut t = Date::parse(s.get(..10)?)?.days() * DAY;
+    if s.len() > 10 {
+        t += part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19).unwrap_or(0);
+    }
+    let zone = s.len().checked_sub(6).and_then(|i| s.get(i..)).filter(|z| s.len() > 19 && z.starts_with(['+', '-']) && z.as_bytes()[3] == b':');
+    if let Some(z) = zone {
+        let away = z.get(1..3)?.parse::<i64>().ok()? * 3600 + z.get(4..6)?.parse::<i64>().ok()? * 60;
+        t -= if z.starts_with('-') { -away } else { away };
+    }
+    Some(t)
+}
+
 /// Minutes after midnight.
 pub fn minutes(secs: i64) -> i64 {
     secs.rem_euclid(DAY) / 60

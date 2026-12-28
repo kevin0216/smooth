@@ -11,6 +11,7 @@ pub mod dictionary;
 pub mod edit;
 pub mod feeds;
 pub mod folders;
+pub mod google;
 pub mod groups;
 pub mod i18n;
 pub mod ics;
