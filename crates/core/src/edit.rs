@@ -122,25 +122,27 @@ impl TextBox {
     fn to(&self, m: Move) -> usize {
         let c: Vec<char> = self.text.chars().collect();
         let mut i = self.caret;
+        // A path is made of words too
+        let gap = |c: char| c.is_whitespace() || matches!(c, '\\' | '/');
         match m {
             Move::Left => i.saturating_sub(1),
             Move::Right => (i + 1).min(c.len()),
             Move::Start => 0,
             Move::End => c.len(),
             Move::WordLeft => {
-                while i > 0 && c[i - 1].is_whitespace() {
+                while i > 0 && gap(c[i - 1]) {
                     i -= 1;
                 }
-                while i > 0 && !c[i - 1].is_whitespace() {
+                while i > 0 && !gap(c[i - 1]) {
                     i -= 1;
                 }
                 i
             }
             Move::WordRight => {
-                while i < c.len() && !c[i].is_whitespace() {
+                while i < c.len() && !gap(c[i]) {
                     i += 1;
                 }
-                while i < c.len() && c[i].is_whitespace() {
+                while i < c.len() && gap(c[i]) {
                     i += 1;
                 }
                 i
@@ -186,6 +188,22 @@ impl TextBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_path_is_made_of_words() {
+        let mut t = TextBox::new(r"C:\Program Files\a.txt");
+        let left = std::iter::from_fn(|| {
+            t.delete(Move::WordLeft);
+            (!t.is_empty()).then(|| t.text.clone())
+        });
+        assert_eq!(left.collect::<Vec<_>>(), [r"C:\Program Files\", r"C:\Program ", r"C:\"]);
+        let mut t = TextBox::new("~/Music/new");
+        t.go(Move::Start, false);
+        let stops = [0; 4].map(|_| {
+            t.go(Move::WordRight, false);
+            t.caret
+        });
+        assert_eq!(stops, [2, 8, 11, 11]);
+    }
     #[test]
     fn typing_and_deleting_polish() {
         let mut t = TextBox::default();

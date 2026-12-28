@@ -246,7 +246,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
 }
 
 /// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones.
-fn narrow(text: &str) -> String {
+pub fn narrow(text: &str) -> String {
     let one = |c: char| match c {
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
         '\u{3000}' => ' ',
