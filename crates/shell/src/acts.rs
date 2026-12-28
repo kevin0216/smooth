@@ -109,6 +109,7 @@ impl App {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
             }
+            Act::Google(what) => self.google(what, at),
             Act::ResetIcon(id) => self.set(|c| {
                 c.bar.icons.remove(&id);
             }),

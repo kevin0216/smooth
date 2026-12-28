@@ -118,6 +118,8 @@ const CODE: Duration = Duration::from_secs(45);
 const PICTURES: Duration = Duration::from_millis(60);
 /// what comes from the internet by itself
 const FEEDS: [Tick; 3] = [Tick::Weather, Tick::Calendars, Tick::Github];
+/// how old the calendars may be when somebody opens Home
+const FRESH: Duration = Duration::from_secs(5 * 60);
 /// how old a key may be when it gets here
 const STALE: Duration = Duration::from_secs(5);
 /// How often to look for a new version, in milliseconds.
@@ -275,6 +277,10 @@ pub struct App {
     apps_again: Vec<u64>,
     /// there was a connection to the internet since the start
     connected: bool,
+    /// when the calendars were looked at
+    calendars_at: Option<Instant>,
+    /// how long to wait before each further look at that of Google, the next one last
+    pub calendars_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -324,6 +330,7 @@ impl App {
         st.accent = store::read(&file(ACCENT)).and_then(|t| Color::parse(t.trim())).unwrap_or(st.accent);
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
+        st.google = crate::google::known();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -404,6 +411,8 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             connected: false,
+            calendars_at: None,
+            calendars_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
@@ -790,9 +799,11 @@ impl App {
                 }
             }
             Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
-                if !urls.is_empty() {
-                    jobs::calendars(&self.link, urls);
+                let f = &self.st.cfg.feeds;
+                let google = matches!(self.st.google, Google::In(_) | Google::Off | Google::Ended);
+                if f.windows_calendar || google || !f.calendars.is_empty() {
+                    jobs::calendars(&self.link, f.windows_calendar, google, f.calendars.clone());
+                    self.calendars_at = Some(Instant::now());
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
             }
@@ -1393,10 +1404,24 @@ impl App {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
             }
-            Msg::Events(v) => {
-                st.events = v;
-                self.dirty |= topic::AGENDA;
+            Msg::Events(from, v) => {
+                let wanted = match from {
+                    Source::Windows => st.cfg.feeds.windows_calendar,
+                    Source::Google => !matches!(st.google, Google::None | Google::Key),
+                    Source::Addresses => !st.cfg.feeds.calendars.is_empty(),
+                };
+                if from == Source::Windows {
+                    st.calendar_open = Some(v.is_some());
+                    self.dirty |= topic::VIEW;
+                }
+                if let Some(v) = v.filter(|_| wanted) {
+                    st.events_from(from, v);
+                    self.dirty |= topic::AGENDA;
+                }
             }
+            Msg::Google(now) => self.google_is(now),
+            Msg::GoogleKey(k) => self.new_google_key(k),
+            Msg::Say(title, more) => self.say(&title, &more),
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
@@ -2124,6 +2149,9 @@ impl App {
                 let _ = self.to.media.send(media::Cmd::Check);
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
+                if self.calendars_at.is_some_and(|t| t.elapsed() > FRESH) {
+                    self.later(Tick::Calendars, 0);
+                }
             }
             What::Quick(q) => {
                 let _ = self.to.power.send(power::Pick::Refresh);
@@ -2605,7 +2633,11 @@ impl App {
             self.later(Tick::Weather, 0);
         }
         if was.feeds.calendars != now.feeds.calendars {
-            self.st.events.clear();
+            self.st.events_from(Source::Addresses, vec![]);
+            self.later(Tick::Calendars, 0);
+        }
+        if was.feeds.windows_calendar != now.feeds.windows_calendar {
+            self.st.events_from(Source::Windows, vec![]);
             self.later(Tick::Calendars, 0);
         }
         if now.reads_notifications() != self.to.notes.is_some() {

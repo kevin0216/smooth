@@ -167,6 +167,46 @@ pub enum Claude {
     Code,
 }
 
+/// How things are with the account of Google.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Google {
+    /// there is no key for it
+    #[default]
+    None,
+    /// there is one, but nobody has signed in
+    Key,
+    /// the browser is open for that
+    Asking,
+    /// signed in, and as whom
+    In(String),
+    /// signed in, but the calendar is not switched on for this key
+    Off,
+    /// Google does not take the sign-in any more
+    Ended,
+}
+/// What can be done about that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    /// the file with the key
+    Choose,
+    In,
+    Stop,
+    Out,
+    /// the key goes as well
+    Forget,
+    /// the calendar, on the page of Google
+    SwitchOn,
+}
+
+/// Where events come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Windows,
+    Google,
+    /// the addresses in the settings
+    Addresses,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -259,6 +299,7 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     Claude(Claude),
+    Google(Sign),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -503,7 +544,13 @@ pub struct State {
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
+    /// what all of them have, in order
     pub events: Vec<Event>,
+    /// what each of them has, see `Source`
+    pub from: [Vec<Event>; 3],
+    /// whether Windows lets anybody read its calendar, once that is known
+    pub calendar_open: Option<bool>,
+    pub google: Google,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
@@ -607,6 +654,9 @@ impl State {
             weather: None,
             towns: vec![],
             events: vec![],
+            from: Default::default(),
+            calendar_open: None,
+            google: Google::None,
             own: vec![],
             todos: vec![],
             stash: Default::default(),
@@ -775,9 +825,23 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
+    /// What one of them has now. Something that is in two calendars is shown once
+    pub fn events_from(&mut self, s: Source, v: Vec<Event>) {
+        self.from[s as usize] = v;
+        let mut all = self.from.concat();
+        all.sort_by(|a, b| (a.start, a.end, &a.title).cmp(&(b.start, b.end, &b.title)));
+        all.dedup_by(|b, a| {
+            let same = (a.start, a.end, a.all_day, &a.title) == (b.start, b.end, b.all_day, &b.title);
+            if same && a.place.is_empty() {
+                a.place = std::mem::take(&mut b.place);
+            }
+            same
+        });
+        self.events = all;
+    }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
-        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
+        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, named(&e.title)));
         // Without a time they are kept at midnight.
         let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
@@ -789,7 +853,7 @@ impl State {
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, named(&e.title).to_string(), e.place.clone(), None))
             .collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
@@ -797,6 +861,15 @@ impl State {
     }
     pub fn unread(&self) -> usize {
         self.notes.len()
+    }
+}
+
+/// Of some events in calendars of others one only knows when they are
+fn named(title: &str) -> &str {
+    if title.is_empty() {
+        smooth_core::i18n::tr("Busy")
+    } else {
+        title
     }
 }
 
@@ -853,6 +926,18 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn what_is_in_two_calendars_is_shown_once() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let d = Date::new(2026, 12, 24);
+        let ev = |title: &str, place: &str, m: i64| Event { title: title.into(), place: place.into(), start: d.at(m), end: d.at(m + 30), all_day: false };
+        st.events_from(Source::Addresses, vec![ev("Call", "", 600), ev("Call", "", 660)]);
+        st.events_from(Source::Google, vec![ev("", "", 540), ev("Call", "Room 2", 600)]);
+        let shown = |st: &State| st.agenda(d).iter().map(|e| format!("{} {} {}", minutes(e.0), e.2, e.3)).collect::<Vec<_>>();
+        assert_eq!(shown(&st), ["540 Busy ", "600 Call Room 2", "660 Call "]);
+        st.events_from(Source::Google, vec![]);
+        assert_eq!(shown(&st), ["600 Call ", "660 Call "], "the others keep theirs");
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {

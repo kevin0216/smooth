@@ -31,10 +31,11 @@ fn weeks(st: &State) -> usize {
 }
 fn agenda_height(st: &State) -> f32 {
     let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
+    let list = if n == 0 { 40.0 } else { n.min(4) as f32 * 40.0 };
+    if st.google == Google::Ended {
+        list + 40.0
     } else {
-        n.min(4) as f32 * 40.0
+        list
     }
 }
 
@@ -424,6 +425,16 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         if !place.is_empty() && r.w - w > 60.0 {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
+    }
+    if st.google == Google::Ended {
+        // Or somebody believes that there is nothing new
+        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+        ui.p.fill(r, 11.0, c.card);
+        r.cut_right(5.0);
+        let w = ui.p.measure(tr("Sign in"), 13.0, 600) + 28.0;
+        ui.button(r.cut_right(w).inset(0.0, 5.0), None, tr("Sign in"), Kind::Normal, Act::Google(Sign::In));
+        r.cut_left(12.0);
+        ui.text(tr("Google wants you to sign in again"), r.inset(0.0, 0.0), 12.5, 400, c.dim);
     }
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };

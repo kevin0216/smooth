@@ -1,5 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
-use crate::state::Reply;
+use crate::state::{Google, Reply, Source};
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -75,7 +75,13 @@ pub enum Msg {
     Meanings(String, Reply),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
-    Events(Vec<Event>),
+    /// what one of the calendars has; nothing at all if Windows does not show its own
+    Events(Source, Option<Vec<Event>>),
+    /// how things are with the account of Google
+    Google(Google),
+    GoogleKey(smooth_core::google::Key),
+    /// something to tell the user: what it is about, and more
+    Say(String, String),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
@@ -563,11 +569,25 @@ pub fn towns(link: &Link, name: &str) {
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
+/// The days of which calendars are read.
+pub fn days() -> (Date, Date) {
+    let today = Date::of(os::util::local_now());
+    (today.add(-60), today.add(370))
+}
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+pub fn calendars(link: &Link, windows: bool, google: bool, urls: Vec<String>) {
     let link = link.clone();
     thread("calendars", move || {
-        let today = Date::of(os::util::local_now());
+        let (from, to) = days();
+        if windows {
+            link.send(Msg::Events(Source::Windows, os::calendar::events(from, to).ok()));
+        }
+        if google {
+            crate::google::look(&link, (from, to));
+        }
+        if urls.is_empty() {
+            return;
+        }
         let dir = data_dir().join("calendars");
         let _ = std::fs::create_dir_all(&dir);
         let mut all = vec![];
@@ -580,10 +600,9 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
                 }
                 _ => std::fs::read_to_string(&copy).unwrap_or_default(),
             };
-            all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
+            all.extend(ics::events(&text, from, to, &to_local));
         }
-        all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
+        link.send(Msg::Events(Source::Addresses, Some(all)));
     });
 }
 fn hash(s: &str) -> u64 {
@@ -765,7 +784,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {
-        if let Some(p) = crate::pick::file() {
+        if let Some(p) = crate::pick::file(tr("Picture"), windows::core::w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp")) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });

@@ -191,6 +191,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "google" | "google-home" => {
+            st.google = match value {
+                "key" => Google::Key,
+                "asking" => Google::Asking,
+                "in" => Google::In("ola@example.com".into()),
+                "off" => Google::Off,
+                "ended" => Google::Ended,
+                _ => Google::None,
+            };
+            if name == "google" {
+                What::Settings(Page::Feeds)
+            } else {
+                What::Home
+            }
+        }
         "about" => {
             st.update = new_version(true);
             What::Settings(Page::About)

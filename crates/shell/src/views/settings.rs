@@ -6,6 +6,7 @@ use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::folders::Folder;
+use smooth_core::google::NEW_KEY;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
 use smooth_core::search::chinese;
@@ -488,6 +489,16 @@ fn rows(l: &mut List, p: Page) {
             }
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
             l.section(tr("Calendars"));
+            let windows = match st.calendar_open {
+                Some(false) => tr("Windows is not sharing its calendar"),
+                Some(true) if cfg.feeds.windows_calendar && st.from[Source::Windows as usize].is_empty() => tr("Nothing in it at the moment"),
+                _ => tr("What programs and accounts have put there"),
+            };
+            l.toggle(tr("Calendar of Windows"), windows, cfg.feeds.windows_calendar, |c| c.feeds.windows_calendar ^= true);
+            if cfg.feeds.windows_calendar && st.calendar_open == Some(false) {
+                l.button(tr("Allow access in Windows settings"), "", tr("Open settings"), Act::Url("ms-settings:privacy-calendar".into()));
+            }
+            google(l);
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 l.button(
                     &short_url(u),
@@ -510,7 +521,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, the calendars of your Google account, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -529,6 +540,33 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+        }
+    }
+}
+
+/// The account of Google: whose it is, or what is still missing.
+fn google(l: &mut List) {
+    let name = tr("Google account");
+    let remove = |l: &mut List| l.button(tr("Key from Google"), "", tr("Remove"), Act::Google(Sign::Forget));
+    match &l.ui.st.google {
+        Google::None => {
+            l.button(name, tr("Google asks for a key of your own"), tr("Get a key"), Act::Url(NEW_KEY.into()));
+            l.button(tr("Key from Google"), tr("The .json file you downloaded there"), tr("Choose"), Act::Google(Sign::Choose));
+            l.note(tr("On Google's page, choose “Desktop app” and download the key. Smooth then opens your browser to sign in. It shows the calendars that are ticked in Google Calendar and cannot change anything in them."));
+        }
+        Google::Key => {
+            l.button(name, tr("Not signed in"), tr("Sign in"), Act::Google(Sign::In));
+            remove(l);
+        }
+        Google::Asking => l.button(name, tr("Waiting for your browser…"), tr("Cancel"), Act::Google(Sign::Stop)),
+        Google::In(who) => l.button(name, if who.is_empty() { tr("Signed in") } else { who }, tr("Disconnect"), Act::Google(Sign::Out)),
+        Google::Off => {
+            l.button(name, tr("The Google Calendar API is switched off for this key"), tr("Switch it on"), Act::Google(Sign::SwitchOn));
+            remove(l);
+        }
+        Google::Ended => {
+            l.button(name, tr("Google wants you to sign in again"), tr("Sign in"), Act::Google(Sign::In));
+            remove(l);
         }
     }
 }
