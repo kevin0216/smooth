@@ -7,6 +7,11 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- Win+R opens a Run box that grows out of the pill. It offers what you ran before, and while you type also programs, and what is in a folder. Arrows
+  choose, Tab completes, Enter runs it, and Ctrl+Shift+Enter does so as administrator. What you ran before is the same list as in the Run box of
+  Windows. To have that one back, turn off "Win+R" under Settings → Shortcuts.
+- Win+S can do the same as Win+Space. The switch is under Settings → Shortcuts if you have more than one input method. Search still opens with the
+  Windows key and with Win+Q.
 - The calendar in Home fills itself: with what is in the calendar of Windows, and with the calendars of your Google account. For Google you need
   a key of your own, which takes a few minutes, once. The steps are under Settings → Weather and accounts. Smooth can only read your calendars.
 - The bar shows the input method you type with, and whether it writes signs of the language or letters, such as あ or A. A click on that

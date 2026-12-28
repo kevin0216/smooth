@@ -42,6 +42,10 @@ becomes the home panel:
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
 
+**The Run box** grows out of the pill with <kbd>Win</kbd>+<kbd>R</kbd>. It offers what you ran before, programs that begin like what you type,
+and what is in a folder as soon as you type a path. Arrows choose, <kbd>Tab</kbd> completes and goes on into a folder, and <kbd>Enter</kbd> runs it.
+What you ran before is the list that Windows keeps for its own Run box. If Windows is told not to keep it, Smooth does not either.
+
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
 
@@ -95,11 +99,12 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search |
 | <kbd>Win</kbd>+<kbd>X</kbd> or right-click Start | System tools, Terminal, Task Manager and power options |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
+| <kbd>Win</kbd>+<kbd>R</kbd> | the Run box; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> runs it as administrator |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
-| <kbd>Win</kbd>+<kbd>Space</kbd> | the next input method, with <kbd>Shift</kbd> the one before. Let go of <kbd>Win</kbd> to type with it, or press <kbd>Esc</kbd> to keep the one you had |
+| <kbd>Win</kbd>+<kbd>Space</kbd> | the next input method, with <kbd>Shift</kbd> the one before. Let go of <kbd>Win</kbd> to type with it, or press <kbd>Esc</kbd> to keep the one you had. *Settings → Shortcuts* can let <kbd>Win</kbd>+<kbd>S</kbd> do the same |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |

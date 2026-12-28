@@ -193,6 +193,9 @@ Win+Space marks a method in a list, and letting go of Win switches. This list ne
 method is marked the hook passes on the arrows and Esc (`Key::Method`). Win can also be let go of where the hook does not see it, such as on the lock
 screen. So the list looks whether Win is still down before it closes, and switches by itself if it is not.
 
+Win+S can stand for Win+Space. If our list answers to that, both are the same key to the state machine. If it is switched off, or a program in full
+screen covers the bar, Windows gets a Space instead of the S and shows its own list.
+
 `core/ime.rs` knows the signs. The bar is as wide as the widest of them, or everything beside it would move with every switch. Language and mode stand
 close together as a pair. A click counts for the nearer sign, and what lights up under the pointer (`Spot::lit`) goes around that one alone.
 
@@ -259,6 +262,22 @@ put these in front (`core/tools.rs`). Then nothing else is looked through.
 - The index of Windows covers little more than the folder of the user. It answers first, and `platform/files.rs` goes through everything else by hand:
   other drives, the rest of the one with Windows, programs and what they keep, and Windows itself at last. With a million files that takes about ten
   seconds and half of the processors, and ends at once with the next key or when Start closes.
+
+## The Run box
+
+`core/run.rs` decides what is offered for a line: what was run before, then programs that begin like it, or for a path what is in that folder. Only if
+there is nothing of the kind, it looks for names that are similar. Enter takes the first offer if that begins with what was typed. Anything else would
+be a guess, and has to be chosen.
+
+What was run before is the list of Windows itself (`RunMRU`), so its own box and ours know the same. It is neither read nor written while Windows is
+told not to keep track of what is started (`Start_TrackProgs`).
+
+A line is understood as in Search. What is left goes to Windows, which knows more, such as programs that only an entry in the registry leads to. It is
+asked on another thread and without a message of its own (`run::ask`). If it does not know the line either, the box says so and stays open. A folder
+is read on another thread too, and while somebody types only on the disks in this computer.
+
+The box gets lower while the list gets shorter. So its lighter part is a surface of its own that goes on beyond the panel (`views::lighter`), and the
+glass cuts it wherever its edge happens to be.
 
 ## What was copied
 
@@ -528,7 +547,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
