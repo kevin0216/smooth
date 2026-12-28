@@ -277,12 +277,22 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
-/// start a program that was typed as in the Run box, which means in the personal folder
-pub fn run_typed(program: &str, args: &str, admin: bool) -> bool {
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    // Not everything that can be started calls it "open"
-    let how = if admin { w!("runas") } else { PCWSTR::null() };
-    unsafe { ShellExecuteW(None, how, &HSTRING::from(program), &HSTRING::from(expand(args)), &HSTRING::from(home), SW_SHOWNORMAL).0 as isize > 32 }
+/// Start a program that was typed as in the Run box, which means in the personal folder. If `quiet`, Windows leaves it to
+/// the caller to say what went wrong
+pub fn run_typed(program: &str, args: &str, admin: bool, quiet: bool) -> Result<()> {
+    let [program, args, home] = [program, &expand(args), &std::env::var("USERPROFILE").unwrap_or_default()].map(HSTRING::from);
+    let mut i = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | if quiet { SEE_MASK_FLAG_NO_UI } else { 0 },
+        // Not everything that can be started calls it "open"
+        lpVerb: if admin { w!("runas") } else { PCWSTR::null() },
+        lpFile: PCWSTR(program.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        lpDirectory: PCWSTR(home.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut i) }
 }
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
