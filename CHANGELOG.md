@@ -20,7 +20,10 @@ those who use Smooth: what they will notice, in plain words.
 - Win+Space goes through your input methods in a list of its own. Shift goes back, letting go of Win switches, and Esc keeps the one you had.
   To leave these keys to Windows, turn them off under Settings → Shortcuts.
 - Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
-  whether it is roaming.
+  whether it is roaming. A click on the network shows its details: your IP addresses, the cell, and the carriers your modem puts together, each
+  with its band, its bandwidth and how strong it is.
+- The panel with your AI limits has a button "Refresh now". How often Smooth looks at them by itself is up to you, from every minute to every
+  half hour: "Update interval" under Settings → AI limits.
 - The pill shows the brightness when you press its keys, as it does for the volume, and the bubble of Windows stays away. To have that one
   back, turn off "Brightness and airplane mode" under Settings → Shortcuts.
 - Quick settings have a switch for airplane mode, and the pill says when a key has turned it on or off. "Accessibility", which was in that
@@ -56,6 +59,8 @@ those who use Smooth: what they will notice, in plain words.
 
 - Alt+Tab has a new look: the pill grows into a row with your windows side by side, each with its icon, title and app below the picture
   and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
+- Apps the bar has no room for show their windows too. Click the three dots, rest the pointer on an app, and choose the window you want. You can
+  also close windows there, or drag one to where it should go.
 - The clock on the bar has two lines: the time, and below it the date with its weekday, such as 12/27 (Sun).
 - The battery on the bar is larger and easier to read. It is green with a large bolt while it charges, red when it is almost empty, and
   yellow while Windows saves energy, plugged in or not.

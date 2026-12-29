@@ -73,7 +73,8 @@ Windows has for them or one you choose in the settings, each with its own headin
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
-this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
+this pace. *Refresh now* looks at the numbers at once, and *Settings → AI limits → Update interval* says how often that happens
+by itself. They come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
 (every account you use in it), the Claude app, Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
@@ -108,6 +109,7 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
+| click the three dots among the apps | those the bar has no room for. Rest on one to see its windows, and click the one you want |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | rest on a window's preview, or keep <kbd>Alt</kbd>+<kbd>Tab</kbd> open | see only that window, at its place on the screen. *Settings → Bar → Apps → Peek at windows* turns it off |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
@@ -135,7 +137,8 @@ When the bar gets tight, processor, memory and disk shrink to a ring with their 
 read the numbers.
 
 With a modem for mobile data, the bar shows its signal: dim while something else is in use, and with the kind of network, such as `LTE`,
-while you are online with it. *Mobile data* in quick settings switches it on and off.
+while you are online with it. *Mobile data* in quick settings switches it on and off. Its arrow leads to the network you are in, and a click
+on that shows the IP addresses, the cell, and the carriers the modem puts together, with the signal of each.
 
 If the icon of the battery is enough for you, turn off *Settings → Bar → Show battery percentage*. The switch after it puts the
 percentage below the icon.
@@ -228,7 +231,8 @@ can put a limit on the bar:
 ```
 
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
-may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again every few minutes.
+may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as often as *Update interval* on the same
+page says, an address every five minutes at most.
 
 ## Calendars
 
@@ -257,7 +261,7 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part.
-- Not tried at all: touch screens, games in exclusive full screen, ARM64.
+- Not tried at all: touch screens, games in exclusive full screen, ARM64, the details of the network with a modem that is not by Qualcomm.
 
 ## The code
 

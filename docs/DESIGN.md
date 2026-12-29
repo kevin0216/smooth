@@ -354,6 +354,15 @@ reaches it), whether the pointer called it back, whether something of it is open
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
 
+## Apps the bar has no room for
+
+They are in a list of their own, which a click opens. Resting on one shows its windows in the same panel, on the side away from the bar. The panel grows
+for that, and near the edge of the screen it also has to move aside. The list stays where it is all the same, to the pixel, because the pointer is on it
+(`list_place` in `views/widgets.rs`). So its page is held in place on the screen, not by the glass (`views::stays`), as with the switcher.
+
+The first previews take 0.45 seconds, as on the bar. While there are some, another app takes 0.2, because the way to them leads across other apps. They
+stay while a menu is open. If the list alone fills the screen, there are none. Once every app has its place again, the panel closes.
+
 ## Moving windows
 
 A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every
@@ -408,6 +417,22 @@ only after it has changed.
 Windows lists several connections for one modem, and the one in use is often the one without a name. `core/mobile.rs` sums them up. The name is that of
 the provider: Windows may name the connection after the number of the SIM, which should not be on a bar that others see. Nothing announces a
 change of the signal, so it is read once a minute while the bar is on screen, and whenever quick settings open.
+
+Windows does not know which carriers a modem puts together, and with some modems not even the cell. So the page about the network asks the modem
+itself (`platform/cellular.rs`). Those by Qualcomm speak QMI, and Windows carries that to them for any program, without special rights. For each look,
+the modem hands out a number, answers three questions and gets the number back, whatever the answers were, because it only has a few of them.
+`core/cellular.rs` does the talking and puts the answers together: one lists the carriers, another one how well each cell is heard. The numbers of its
+messages are those of libqmi. Other modems are asked through Windows, which tells the cell but no carriers that are added to it.
+
+What the modem says is in memory that belongs to the answer of Windows. Read after that had been let go, 3 of 60 answers were nothing but zeros, so the
+answer is kept until all is copied. If Smooth is ended in the middle of a look, the number it was handed stays taken until the modem starts anew.
+
+A look takes a quarter of a second. It is repeated every two seconds while the page is open, and there is one when the page before it opens, so that it
+opens in its final size. The levels are those of the modem. The bars, which Windows works out in its own way, may not agree with them.
+
+An adapter can have many addresses. The page shows the two Windows would go online with through the modem, also while something else is in use. TA is the
+time a signal takes to the mast and back. The modem counts it in millionths of a second and phones in steps of their own, so the unit is written behind
+it. Near a mast it is 0 or 1.
 
 Airplane mode is a value in the registry, which is watched. It only changes when somebody wants it to, so the pill speaks without waiting for a window
 of Windows. There is no public switch. `platform/net.rs` uses the one behind the quick settings of Windows, which is not documented. If a
@@ -472,6 +497,10 @@ Plan limits are read, never asked for. `core/usage.rs` turns each source into th
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, the history the Claude app keeps of its percentages (without when they start over; that is taken from another reading if one knows), and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
+
+They are read again every minute, or as seldom as the settings say, and whenever the panel opens. Without the island only the notifications need them, and
+then ten minutes are soon enough. An address is asked every five minutes at most. *Refresh now* reads everything at once, addresses too. It cannot make
+another program write down newer numbers.
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
@@ -547,7 +576,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `cellular`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
