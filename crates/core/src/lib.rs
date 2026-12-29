@@ -3,6 +3,7 @@ pub mod agents;
 pub mod badge;
 pub mod bubble;
 pub mod calc;
+pub mod cellular;
 pub mod charge;
 pub mod codes;
 pub mod config;
