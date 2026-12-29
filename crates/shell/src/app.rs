@@ -832,10 +832,7 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
-            Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
-            }
+            Tick::Limits => self.look_at_limits(false),
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
@@ -1474,6 +1471,10 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
+            }
+            Msg::Refreshed => {
+                st.refreshing = false;
+                self.dirty |= topic::LIMITS;
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -2174,7 +2175,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         jobs::stop_looking();
-        (self.st.drawer, self.st.unfolded, self.st.more) = (None, None, None);
+        (self.st.drawer, self.st.unfolded, self.st.more, self.st.refreshing) = Default::default();
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -2495,6 +2496,14 @@ impl App {
                 }
             }
         }
+    }
+    /// `asked`: by somebody who waits for it
+    pub fn look_at_limits(&mut self, asked: bool) {
+        let ai = &self.st.cfg.ai;
+        jobs::limits(&self.link, ai, asked);
+        // Without the island they are only there for the notifications
+        let minutes = if self.st.cfg.bar.order.contains(&Island::Ai) { ai.minutes } else { ai.minutes.max(10) };
+        self.later(Tick::Limits, minutes as u64 * 60_000);
     }
     /// Say when a limit is nearly used up, and when it is back.
     fn limits(&mut self) {

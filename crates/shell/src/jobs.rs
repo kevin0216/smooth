@@ -90,6 +90,8 @@ pub enum Msg {
     Say(String, String),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// everything has been looked at that was asked for
+    Refreshed,
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -673,9 +675,9 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
-/// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
-    let (link, cfg) = (link.clone(), cfg.clone());
+/// Reads the limits the tools left on this computer, and whatever else the settings name. `asked`: somebody waits for them
+pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, asked: bool) {
+    let (link, cfg, since) = (link.clone(), cfg.clone(), Instant::now());
     thread("limits", move || {
         let f = claude_file();
         let app = claude_app_file();
@@ -701,7 +703,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         }
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
-                true => usage::own(&fetched(s), s, os::util::now()),
+                true => usage::own(&fetched(s, asked), s, os::util::now()),
                 false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
             };
             found.own.push(own.len());
@@ -719,13 +721,18 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
             link.send(Msg::Limits(all, found));
         }
+        if asked {
+            // Files take no time at all, and a word on a button wants to be read
+            std::thread::sleep(Duration::from_millis(500).saturating_sub(since.elapsed()));
+            link.send(Msg::Refreshed);
+        }
     });
 }
-/// A page, asked for at most every five minutes.
-fn fetched(url: &str) -> String {
+/// A page, asked for at most every five minutes, or `now`, but not with every click.
+fn fetched(url: &str, now: bool) -> String {
     static KEPT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(vec![]);
     let mut kept = KEPT.lock().unwrap();
-    if let Some(k) = kept.iter().find(|k| k.0 == url && k.1.elapsed().as_secs() < 290) {
+    if let Some(k) = kept.iter().find(|k| k.0 == url && k.1.elapsed().as_secs() < if now { 5 } else { 290 }) {
         return k.2.clone();
     }
     let text = os::web::get(url).unwrap_or_default();

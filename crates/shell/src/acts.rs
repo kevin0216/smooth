@@ -295,6 +295,11 @@ impl App {
                 self.dirty |= topic::NET;
             }
             Act::RefreshWifi => self.after(Tick::Rescan, 0),
+            Act::RefreshLimits => {
+                self.st.refreshing = true;
+                self.dirty |= topic::LIMITS;
+                self.look_at_limits(true);
+            }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));

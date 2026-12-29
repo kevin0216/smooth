@@ -7,7 +7,7 @@ use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::folders::Folder;
 use smooth_core::google::NEW_KEY;
-use smooth_core::i18n::{plural, tr};
+use smooth_core::i18n::{plural, span, tr};
 use smooth_core::release::Version;
 use smooth_core::search::chinese;
 use smooth_core::usage::seats;
@@ -453,6 +453,8 @@ fn rows(l: &mut List, p: Page) {
             }
             l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
             l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
+            let every = |n: u32| (span(n as i64 * 60), cfg.ai.minutes == n, Act::Set(Rc::new(move |c: &mut Config| c.ai.minutes = n)));
+            l.choose(tr("Update interval"), "", &[1, 5, 10, 15, 30].map(every));
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
                 for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
