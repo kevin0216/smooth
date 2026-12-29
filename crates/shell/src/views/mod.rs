@@ -16,6 +16,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 use smooth_core::Rect;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
@@ -83,7 +84,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | INPUT,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
-        What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
+        What::Island(I::Apps) => APPS | ICONS,
+        What::Windows(_) | What::Widget(I::Apps) => APPS | ICONS | PLAYERS | MEDIA,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
@@ -102,7 +104,6 @@ pub fn topics(w: &What) -> u32 {
         What::Methods => INPUT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER | INPUT,
         What::Weather => WEATHER,
-        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
@@ -193,6 +194,11 @@ pub fn flows(a: &What, b: &What) -> bool {
 /// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
+}
+
+/// whether what is painted stays where it is on the screen while the glass changes its size
+pub fn stays(w: &What) -> bool {
+    matches!(w, What::Switcher | What::Widget(Island::Apps))
 }
 
 /// Corner radius of the glass.

@@ -546,6 +546,8 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub drawer: Option<Drawer>,
+    /// the app the pointer rests on in the list of those without a place on the bar
+    pub more: Option<String>,
     /// all apps under their headings, as Start lists them
     pub groups: Vec<smooth_core::groups::Group>,
     pub unfolded: Option<Unfolded>,
@@ -628,6 +630,8 @@ pub struct State {
     /// window there whose button for closing it is pointed at
     pub hot: Option<isize>,
     pub monitor: isize,
+    /// middle of what the open panel belongs to
+    pub panel_at: f32,
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
@@ -668,6 +672,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             drawer: None,
+            more: None,
             groups: vec![],
             unfolded: None,
             net: Default::default(),
@@ -730,6 +735,7 @@ impl State {
             switch: vec![],
             hot: None,
             monitor: 0,
+            panel_at: 0.0,
             main: 0,
             claude_ready: false,
             autostart: false,

@@ -169,7 +169,7 @@ impl App {
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, x);
                     }
-                    (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
+                    (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_) | What::Widget(Island::Apps))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
                         let home = self.screens[n].nest(&self.st).unwrap_or_default();
@@ -304,6 +304,19 @@ impl App {
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
+        // Behind a menu everything stays as it is
+        if self.panel() == Some(&What::Widget(Island::Apps)) && self.shown.menu.is_none() {
+            match (hit, &spot) {
+                (Some((_, Slot::Pop, _)), Some((Act::App(_), _))) => {
+                    self.cancel(Tick::Unhover);
+                    // On its way to the windows the pointer may cross other apps
+                    self.after(Tick::Tip, if self.st.more.is_some() { 200 } else { rest });
+                }
+                (Some((_, Slot::Pop, _)), _) => self.cancel(Tick::Unhover),
+                _ if self.st.more.is_some() => self.after(Tick::Unhover, 260),
+                _ => {}
+            }
+        }
         let windows = match &spot {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
@@ -353,6 +366,14 @@ impl App {
                 return;
             }
         }
+        if let (Act::App(id), Slot::Pop, Some(What::Widget(Island::Apps))) = (&s.act, slot, self.panel()) {
+            // One without windows folds up those of the other
+            if self.st.more.as_ref() != Some(id) {
+                self.st.more = Some(id.clone());
+                self.dirty |= topic::APPS;
+            }
+            return;
+        }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
@@ -371,7 +392,7 @@ impl App {
         }
         match self.panel()? {
             What::Switcher => self.st.switch.get(self.st.selected).copied(),
-            What::Windows(_) => {
+            What::Windows(_) | What::Widget(Island::Apps) => {
                 let (win, slot, place) = self.hover?;
                 match self.screens[self.index(win)?].spot(slot, place?)?.0.act {
                     Act::Window(h) | Act::CloseWindow(h) => Some(h),

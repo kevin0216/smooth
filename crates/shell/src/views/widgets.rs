@@ -1,10 +1,12 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use crate::layout::around;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
+use smooth_core::config::{Count, Edge, Island, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
+use smooth_core::tasks::Task;
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
@@ -15,17 +17,18 @@ const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
+/// one app among those without a place on the bar
+const TILE: (f32, f32) = (84.0, 86.0);
 
+/// as high as a panel gets
+fn highest(ctx: Ctx) -> f32 {
+    ctx.h - 90.0
+}
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
-    let max = ctx.h - 90.0;
+    let max = highest(ctx);
     match w {
         What::Weather => (400.0, 376.0),
-        What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
-            let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
-        }
+        What::Windows(id) => windows_size(st, ctx, id, max),
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
@@ -35,13 +38,46 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
-                let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
-                (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
+                let all = others(st, ctx);
+                let list = list_size(&all);
+                let windows = looked_into(st, ctx, &all).map_or((0.0, 0.0), |x| x.1);
+                (windows.0.max(list.0), (windows.1 + list.1).min(max))
             }
             _ => (300.0, 200.0),
         },
         _ => (300.0, 200.0),
     }
+}
+
+/// the apps without a place on the bar
+pub fn others(st: &State, ctx: Ctx) -> Vec<Task> {
+    let mut all = st.tasks_on(ctx.monitor);
+    all.split_off(ctx.apps.min(all.len()))
+}
+/// the one among them whose windows are shown as well, and how large these are, if the list leaves any room for them
+fn looked_into<'a>(st: &State, ctx: Ctx, all: &'a [Task]) -> Option<(&'a str, (f32, f32))> {
+    let t = all.iter().find(|t| Some(&t.id) == st.more.as_ref())?;
+    let room = highest(ctx) - list_size(all).1;
+    (room > 110.0 && !st.windows_on(&t.id, ctx.monitor).is_empty()).then(|| (t.id.as_str(), windows_size(st, ctx, &t.id, room)))
+}
+fn list_size(all: &[Task]) -> (f32, f32) {
+    let n = all.len().max(1);
+    (n.min(5) as f32 * TILE.0 + 24.0, n.div_ceil(5) as f32 * TILE.1 + 24.0)
+}
+/// Where the list of them is in a panel of this size: next to the bar, and on the screen always at the same place. What is
+/// under the pointer must not move when the windows come. `k`: pixels per unit, as the panel itself begins at a whole one
+fn list_place(st: &State, ctx: Ctx, all: &[Task], panel: Rect, k: f32) -> Rect {
+    let (w, h) = list_size(all);
+    let left = |w| (around(ctx, st.panel_at, w) * k).round();
+    let y = if st.cfg.bar.edge == Edge::Bottom { (panel.h - h).max(0.0) } else { 0.0 };
+    rect((left(w) - left(panel.w)) / k, y, w, h)
+}
+/// `max`: as high as that at most
+fn windows_size(st: &State, ctx: Ctx, id: &str, max: f32) -> (f32, f32) {
+    let n = st.windows_on(id, ctx.monitor).len().max(1);
+    let cols = n.min(4) as f32;
+    let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
+    (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
 }
 
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
@@ -57,7 +93,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Weather => return weather(ui, a),
-        What::Windows(id) => return app_windows(ui, id),
+        What::Windows(id) => {
+            let all = ui.p.area();
+            return app_windows(ui, id, all);
+        }
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
                 preview(ui, w, ui.p.area(), false, None);
@@ -142,11 +181,17 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
         Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
-            let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
-            for (n, t) in rest.iter().enumerate() {
-                let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+            let all = others(st, ui.ctx);
+            let mut area = ui.p.area();
+            let list = list_place(st, ui.ctx, &all, area, ui.p.scale);
+            let open = looked_into(st, ui.ctx, &all);
+            // The apps first, so that each keeps its number when windows come and go
+            for (n, t) in all.iter().enumerate() {
+                let r = rect(list.x + 12.0 + (n % 5) as f32 * TILE.0, list.y + 12.0 + (n / 5) as f32 * TILE.1, TILE.0, TILE.1).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
+                if open.is_some_and(|x| x.0 == t.id) {
+                    ui.p.fill(r, 14.0, c.card);
+                }
                 let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
@@ -155,6 +200,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
                     let col = if st.alert(t) { c.warn } else { c.accent };
                     ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
                 }
+            }
+            if let Some((id, (w, h))) = open {
+                if st.cfg.bar.edge == Edge::Bottom {
+                    area.cut_bottom(list.h);
+                } else {
+                    area.cut_top(list.h);
+                }
+                app_windows(ui, id, area.center(w, h));
             }
         }
         _ => {}
@@ -463,10 +516,9 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
 }
 
 /// All windows of one app, as live pictures.
-fn app_windows(ui: &mut Ui, id: &str) {
+fn app_windows(ui: &mut Ui, id: &str, mut area: Rect) {
     let (st, c) = (ui.st, ui.c);
     let list = st.windows_on(id, ui.ctx.monitor);
-    let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
@@ -477,7 +529,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let rows = list.len().div_ceil(4).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
     for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
+        let r = rect(area.x + 13.0 + (n % 4) as f32 * 236.0, area.y + 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
@@ -607,5 +659,53 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+
+    /// seven apps on a bar with room for three, and one of the others has four windows
+    fn crowded(edge: Edge) -> (State, Ctx) {
+        let mut st = example();
+        st.cfg.bar.edge = edge;
+        st.tasks = (0..7).map(|n| Task { id: format!("app {n}"), windows: if n == 4 { vec![41, 42, 43, 44] } else { vec![] }, pinned: true }).collect();
+        for hwnd in 41..=44 {
+            st.owner.insert(hwnd, "app 4".into());
+            st.wins.push(Win { hwnd, ..st.wins[0].clone() });
+        }
+        (st, Ctx { w: 1280.0, h: 800.0, monitor: 1, apps: 3 })
+    }
+    const LIST: What = What::Widget(Island::Apps);
+
+    #[test]
+    fn an_app_stays_under_the_pointer_when_its_windows_come() {
+        for (edge, k) in [(Edge::Bottom, 1.0), (Edge::Bottom, 1.25), (Edge::Top, 1.5), (Edge::Bottom, 1.75)] {
+            let (mut st, ctx) = crowded(edge);
+            for x in [0.0, 30.3, 300.0, 640.7, 1100.0, 1270.0] {
+                // On the screen, in pixels
+                let mut place = |more: Option<&str>| {
+                    (st.panel_at, st.more) = (x, more.map(Into::into));
+                    let button = rect(x - 18.0, if edge == Edge::Bottom { 754.0 } else { 14.0 }, 36.0, 32.0);
+                    let panel = crate::layout::above(&st, ctx, button, size(&st, ctx, &LIST), 10.0);
+                    let (at, list) = (crate::surface::px(panel, k), list_place(&st, ctx, &others(&st, ctx), panel, k));
+                    (panel, at.x + list.x * k, at.y + list.y * k)
+                };
+                let ((small, x0, y0), (large, x1, y1)) = (place(None), place(Some("app 4")));
+                assert!((x1 - x0).abs() < 0.01 && (y1 - y0).abs() < 0.01, "{edge:?} at {x}: {x0} {y0}, then {x1} {y1}");
+                assert!(large.w > 900.0 && large.h > small.h + 170.0 && large.x >= 0.0 && large.right() <= ctx.w, "{large:?}");
+            }
+        }
+    }
+    #[test]
+    fn only_apps_of_the_list_that_have_windows_show_them_there() {
+        let (mut st, ctx) = crowded(Edge::Bottom);
+        let small = size(&st, ctx, &LIST);
+        for id in ["app 5", "app 1", "nobody"] {
+            st.more = Some(id.into());
+            assert_eq!(size(&st, ctx, &LIST), small, "{id}");
+        }
+        st.more = Some("app 4".into());
+        assert!(size(&st, ctx, &LIST).1 > small.1);
+        let low = Ctx { h: small.1 + 190.0, ..ctx };
+        assert_eq!(size(&st, low, &LIST), small, "there is no room for them");
+        st.wins.clear();
+        assert_eq!(size(&st, ctx, &LIST), small, "the last one was closed");
     }
 }

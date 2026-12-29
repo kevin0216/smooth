@@ -123,7 +123,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let inset = MARGIN + bar::pill_height(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
-    let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+    let x = around(ctx, from.cx(), w);
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
 }
@@ -136,9 +136,13 @@ pub fn hanging(st: &State, ctx: Ctx, s: (f32, f32), bar: bool) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), y, s.0, s.1)
 }
 
+/// where something of the width `w` begins that has its middle at `x`, or as close to that as the screen allows
+pub fn around(ctx: Ctx, x: f32, w: f32) -> f32 {
+    (x - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN))
+}
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
-    let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
+    let x = around(ctx, from.cx(), s.0);
     let bottom = ctx.h - MARGIN - bar::PILL_H;
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)

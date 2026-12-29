@@ -229,6 +229,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
+        "apps" | "apps-windows" => {
+            // More than the bar has room for, and one of these has windows
+            st.tasks.extend(('A'..='R').skip(st.tasks.len()).map(|c| Task { id: format!("{c}…"), windows: vec![], pinned: true }));
+            let k = st.tasks.iter().position(|t| t.id == "Notes")?;
+            let notes = st.tasks.remove(k);
+            st.tasks.insert(11, notes);
+            (st.panel_at, st.more) = (960.0, (name == "apps-windows").then(|| "Notes".into()));
+            What::Widget(Island::Apps)
+        }
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });

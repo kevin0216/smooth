@@ -532,6 +532,11 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if self.all_on_the_bar() {
+                self.close(true);
+                let dirty = std::mem::take(&mut self.dirty);
+                self.refresh(dirty);
+            }
             if dirty & (topic::ICONS | topic::TRAY) != 0 {
                 self.pictures_at = Instant::now() + PICTURES;
             }
@@ -546,6 +551,11 @@ impl App {
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
+    /// whether the list of the apps without a place there has nothing left to list
+    fn all_on_the_bar(&self) -> bool {
+        let list = self.shown.panel.as_ref().filter(|p| p.what == What::Widget(Island::Apps));
+        list.and_then(|p| self.screen(p.monitor)).is_some_and(|s| crate::views::widgets::others(&self.st, s.ctx).is_empty())
+    }
     fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
         for s in &mut self.screens {
@@ -736,6 +746,8 @@ impl App {
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
+                } else if self.st.more.take().is_some() {
+                    self.dirty |= topic::APPS;
                 }
             }
             Tick::Peek => self.peek(),
@@ -1828,7 +1840,7 @@ impl App {
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
         // The names of the windows and their order are only to be seen in some of the panels
-        let named = matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Windows(_) | What::Carried(_) | What::Switcher | What::Start));
+        let named = matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Windows(_) | What::Widget(Island::Apps) | What::Carried(_) | What::Switcher | What::Start));
         if tasks != st.tasks || if named { list != st.wins } else { !alike(&list, &st.wins) } {
             self.dirty |= topic::APPS;
         }
@@ -2112,7 +2124,9 @@ impl App {
             self.st.back = *q;
         }
         let was = std::mem::take(&mut self.soft);
-        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        let from = from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0));
+        self.st.panel_at = from.cx();
+        self.shown.panel = Some(Panel { what: what.clone(), monitor, from });
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -2160,7 +2174,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         jobs::stop_looking();
-        (self.st.drawer, self.st.unfolded) = (None, None);
+        (self.st.drawer, self.st.unfolded, self.st.more) = (None, None, None);
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {

@@ -2,7 +2,7 @@
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
 use crate::ui::{draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
-use crate::views;
+use crate::views::{self, stays};
 use smooth_compose::glass::{fade, remove, ui_color, zoom};
 use smooth_compose::parts::{soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
@@ -313,14 +313,15 @@ impl Page {
 
     /// Tie it to the glass
     fn pin(&self, glass: &Glass, w: &What, size: Rect) -> Result<()> {
-        [&self.root, &self.above].into_iter().try_for_each(|v| if *w == What::Switcher { glass.pin_down(v, size.w, size.h) } else { glass.pin(v, size.w, size.h) })
+        [&self.root, &self.above].into_iter().try_for_each(|v| if stays(w) { glass.pin_down(v, size.w, size.h) } else { glass.pin(v, size.w, size.h) })
     }
     /// The page of the switcher stays where it is while the glass opens over it. Once that is open, they go together
     fn slide(&mut self, w: &What, to: f32, on: Option<Spring>) -> Result<()> {
-        if *w != What::Switcher || self.x == Some(to) {
+        if !stays(w) || self.x == Some(to) {
             return Ok(());
         }
-        let on = on.filter(|_| self.x.is_some());
+        // Any other has just been painted anew, with everything where it was
+        let on = on.filter(|_| self.x.is_some() && *w == What::Switcher);
         self.x = Some(to);
         self.poses.iter().try_for_each(|p| p.slide(None, to, on, Duration::ZERO))
     }
