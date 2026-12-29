@@ -159,6 +159,7 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub charge: Sender<()>,
     pub thunderbolt: Sender<()>,
+    pub cellular: Sender<()>,
     pub stats: Sender<StatsAsk>,
     pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
@@ -342,6 +343,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             charge: os::charge::start(link.post(Msg::Charge)),
             thunderbolt: os::thunderbolt::start(link.post(Msg::Thunderbolt)),
+            cellular: os::cellular::start(link.post(Msg::Cellular)),
             stats: jobs::stats(&link),
             clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial),
@@ -783,8 +785,13 @@ impl App {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     Some(What::Quick(Quick::Mobile)) => net::Cmd::Refresh,
-                    Some(What::Quick(q @ (Quick::Battery | Quick::Thunderbolt))) => {
-                        let _ = if *q == Quick::Battery { &self.to.charge } else { &self.to.thunderbolt }.send(());
+                    Some(What::Quick(q @ (Quick::Battery | Quick::Thunderbolt | Quick::Cellular))) => {
+                        let to = match q {
+                            Quick::Battery => &self.to.charge,
+                            Quick::Thunderbolt => &self.to.thunderbolt,
+                            _ => &self.to.cellular,
+                        };
+                        let _ = to.send(());
                         return self.after(Tick::Rescan, 2000);
                     }
                     _ => return,
@@ -1227,6 +1234,12 @@ impl App {
             Msg::Thunderbolt(t) => {
                 if st.thunderbolt != t {
                     st.thunderbolt = t;
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Cellular(c) => {
+                if st.cellular != c {
+                    st.cellular = c;
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -2177,12 +2190,16 @@ impl App {
                 // Known before its page is opened, which would change its size otherwise
                 let _ = self.to.charge.send(());
                 let _ = self.to.thunderbolt.send(());
+                if *q == Quick::Mobile {
+                    let _ = self.to.cellular.send(());
+                }
                 match q {
                     Quick::Wifi | Quick::Bluetooth | Quick::Mobile => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Battery | Quick::Thunderbolt => self.after(Tick::Rescan, 2000),
+                    Quick::Cellular => self.after(Tick::Rescan, 0),
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         let _ = self.to.input.send(ime::Cmd::List);

@@ -82,6 +82,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Thunderbolt => (PAD * 2.0 + 48.0 + 76.0 + details::height(&details::thunderbolt(st)) + 46.0).min(720.0),
         Quick::Input => (PAD * 2.0 + 48.0 + if st.input.modes().is_some() { 52.0 } else { 0.0 } + st.input.methods.len() as f32 * INPUT_H + 46.0).min(500.0),
         Quick::Mobile => PAD * 2.0 + 48.0 + 78.0 + 46.0,
+        Quick::Cellular => (PAD * 2.0 + 48.0 + 76.0 + details::height(&details::cellular(st))).min(760.0),
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -113,6 +114,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Thunderbolt => thunderbolt(ui, a),
         Quick::Input => input(ui, a),
         Quick::Mobile => mobile(ui, a),
+        Quick::Cellular => cellular(ui, a),
     }
 }
 
@@ -505,13 +507,46 @@ fn mobile(ui: &mut Ui, mut a: Rect) {
     if !m.registered {
         return ui.empty(a, signal_glyph(m), if m.on { tr("Not connected") } else { tr("Mobile data is off") }, "");
     }
-    ui.card(a);
-    let mut r = a.inset(18.0, 0.0);
+    let now = network(ui, a, m, &mobile_state(m), 22.0);
+    ui.p.icon(g::RIGHT, rect(a.right() - 34.0, a.y, 22.0, a.h), 11.0, c.dim);
+    ui.spot(a, &now, 16.0, Act::Open(What::Quick(Quick::Cellular)));
+}
+fn mobile_state(m: &Mobile) -> String {
+    let state = [m.roaming.then(|| tr("Roaming")), Some(if m.connected { tr("Connected") } else { tr("Not connected") })];
+    state.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+/// the network of the modem and what there is to say about it, which is also returned in words (`free`: at the right)
+fn network(ui: &mut Ui, r: Rect, m: &Mobile, about: &str, free: f32) -> String {
+    let c = ui.c;
+    ui.card(r);
+    let mut r = r.inset(18.0, 0.0);
     ui.p.icon(signal_glyph(m), r.cut_left(28.0), 24.0, if m.used { c.accent } else { c.text });
     r.cut_left(16.0);
-    let state = [m.roaming.then(|| tr("Roaming")), Some(if m.connected { tr("Connected") } else { tr("Not connected") })];
-    ui.text(&mobile_name(m), rect(r.x, r.cy() - 21.0, r.w, 22.0), 15.0, 600, c.text);
-    ui.text(&state.into_iter().flatten().collect::<Vec<_>>().join(" · "), rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, c.dim);
+    r.cut_right(free);
+    let name = mobile_name(m);
+    ui.text(&name, rect(r.x, r.cy() - 21.0, r.w, 22.0), 15.0, 600, c.text);
+    ui.text(about, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, c.dim);
+    format!("{name}, {about}")
+}
+
+/// everything about the network of the modem, and how well it is heard
+fn cellular(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    head_from(ui, &mut a, tr("Network details"), None, Quick::Mobile);
+    if let Some(m) = &st.net.mobile {
+        let card = a.cut_top(64.0);
+        a.cut_top(12.0);
+        let (id, sum) = (&st.cellular.network, smooth_core::cellular::sum(&st.cellular.carriers));
+        let w = ui.p.measure(id, 12.5, 400) + 1.0;
+        // Not every modem tells about its carriers
+        let mut now = network(ui, card, m, &if sum.is_empty() { mobile_state(m) } else { sum }, w + 12.0);
+        if !id.is_empty() {
+            ui.right(id, rect(card.right() - 18.0 - w, card.cy() - 21.0, w, 22.0), 12.5, 400, c.dim);
+            now = format!("{now}, {id}");
+        }
+        ui.reading(card, &now);
+    }
+    ui.out.body = Some((a, details::height(&details::cellular(st))));
 }
 
 fn input(ui: &mut Ui, mut a: Rect) {
@@ -649,6 +684,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Battery => details::draw(ui, a, &details::battery(st)),
         Quick::Thunderbolt => details::draw(ui, a, &details::thunderbolt(st)),
+        Quick::Cellular => details::draw(ui, a, &details::cellular(st)),
         Quick::Input => {
             for (i, m) in st.input.methods.iter().enumerate() {
                 let used = st.input.current == Some(i);

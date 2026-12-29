@@ -67,6 +67,7 @@ pub enum Quick {
     Thunderbolt,
     Input,
     Mobile,
+    Cellular,
 }
 
 /// list that takes the place of the shortcuts in quick settings
@@ -558,6 +559,8 @@ pub struct State {
     /// page that led to the one about the battery
     pub back: Quick,
     pub thunderbolt: smooth_core::thunderbolt::Thunderbolt,
+    /// what the modem has said, once somebody has looked
+    pub cellular: smooth_core::cellular::Cellular,
     pub screens: Vec<os::power::Screen>,
     /// brightness of the panel, 0–1, once Windows has told it
     pub light: Option<f32>,
@@ -674,6 +677,7 @@ impl State {
             charge: Default::default(),
             back: Quick::Main,
             thunderbolt: Default::default(),
+            cellular: Default::default(),
             screens: vec![],
             light: None,
             mode: None,

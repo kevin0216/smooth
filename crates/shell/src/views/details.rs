@@ -1,9 +1,10 @@
-//! What the pages of quick settings about the battery and Thunderbolt tell: facts under headings.
+//! What the pages of quick settings about the battery, Thunderbolt and the mobile network tell: facts under headings.
 use super::bar::degrees;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::cellular::{Carrier, Role};
 use smooth_core::charge::{Cell, Offer, Pace, Partner, Port};
-use smooth_core::i18n::{month_year, percent, tr};
+use smooth_core::i18n::{decimal_comma, month_year, percent, tr};
 use smooth_core::thunderbolt::{Device, Link, Router};
 use smooth_core::{rect, Rect};
 
@@ -23,11 +24,17 @@ pub enum Tone {
     Warn,
 }
 
+type Fact = (String, String, Tone);
+
 /// facts that belong together
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Group {
     pub title: String,
-    pub facts: Vec<(String, String, Tone)>,
+    /// at the other end of the title
+    pub note: String,
+    pub facts: Vec<Fact>,
+    /// more of them, in a second column
+    pub beside: Vec<Fact>,
     /// voltages of a charger, and whether it is this one
     pub offers: Vec<(Offer, bool)>,
 }
@@ -41,8 +48,11 @@ impl Group {
     pub fn toned(&mut self, what: impl Into<String>, is: impl Into<String>, tone: Tone) {
         self.facts.push((what.into(), is.into(), tone));
     }
+    fn rows(&self) -> usize {
+        self.facts.len().max(self.beside.len())
+    }
     fn height(&self) -> f32 {
-        let facts = if self.facts.is_empty() { 0.0 } else { EDGE * 2.0 + self.facts.len() as f32 * FACT + GAP };
+        let facts = if self.rows() == 0 { 0.0 } else { EDGE * 2.0 + self.rows() as f32 * FACT + GAP };
         let title = if self.title.is_empty() { 0.0 } else { TITLE };
         title + facts + self.offers.len().div_ceil(TILES) as f32 * (TILE + GAP)
     }
@@ -55,25 +65,31 @@ pub fn draw(ui: &mut Ui, mut a: Rect, all: &[Group]) {
     let c = ui.c;
     for g in all {
         if !g.title.is_empty() {
-            ui.text(&g.title, a.cut_top(TITLE).inset(4.0, 0.0), 12.5, 600, c.dim);
+            let mut line = a.cut_top(TITLE).inset(4.0, 0.0);
+            if !g.note.is_empty() {
+                ui.right(&g.note, line.cut_right(ui.p.measure(&g.note, 12.5, 400) + 1.0), 12.5, 400, c.dim);
+            }
+            ui.text(&g.title, line, 12.5, 600, c.dim);
         }
-        if !g.facts.is_empty() {
-            let card = a.cut_top(EDGE * 2.0 + g.facts.len() as f32 * FACT);
+        if g.rows() > 0 {
+            let card = a.cut_top(EDGE * 2.0 + g.rows() as f32 * FACT);
             a.cut_top(GAP);
             ui.card(card);
-            let mut r = card.inset(14.0, EDGE);
-            for (what, is, tone) in &g.facts {
-                let mut line = r.cut_top(FACT);
-                ui.text(what, line.cut_left(ui.p.measure(what, 13.0, 400) + 12.0), 13.0, 400, c.dim);
-                let ink = match tone {
-                    Tone::Plain => c.text,
-                    Tone::Faint => c.faint,
-                    Tone::Warn => c.warn,
-                };
-                ui.right(is, line, 13.0, 600, ink);
+            let columns = card.inset(14.0, EDGE).columns(if g.beside.is_empty() { 1 } else { 2 }, 24.0);
+            for (mut r, facts) in columns.into_iter().zip([&g.facts, &g.beside]) {
+                for (what, is, tone) in facts {
+                    let mut line = r.cut_top(FACT);
+                    ui.text(what, line.cut_left(ui.p.measure(what, 13.0, 400) + 12.0), 13.0, 400, c.dim);
+                    let ink = match tone {
+                        Tone::Plain => c.text,
+                        Tone::Faint => c.faint,
+                        Tone::Warn => c.warn,
+                    };
+                    ui.right(is, line, 13.0, 600, ink);
+                }
             }
-            let all: Vec<_> = g.facts.iter().map(|(what, is, _)| format!("{what}: {is}")).collect();
-            let title = if g.title.is_empty() { String::new() } else { format!("{}. ", g.title) };
+            let title: String = [&g.title, &g.note].into_iter().filter(|s| !s.is_empty()).map(|s| format!("{s}. ")).collect();
+            let all: Vec<_> = g.facts.iter().chain(&g.beside).map(|(what, is, _)| format!("{what}: {is}")).collect();
             ui.reading(card, &(title + &all.join(", ")));
         }
         for row in g.offers.chunks(TILES) {
@@ -334,6 +350,66 @@ fn speed(l: &Link) -> String {
     }
 }
 
+/// the addresses, and all carriers with how well they are heard
+pub fn cellular(st: &State) -> Vec<Group> {
+    let c = &st.cellular;
+    let mut own = Group::default();
+    for a in &c.addresses {
+        own.fact(if a.is_ipv4() { "IPv4" } else { "IPv6" }, a.to_string());
+    }
+    if !c.access_point.is_empty() {
+        own.fact("APN", &c.access_point);
+    }
+    [own].into_iter().filter(|g| g.rows() > 0).chain(c.carriers.iter().map(carrier)).collect()
+}
+fn carrier(c: &Carrier) -> Group {
+    let name = match c.band {
+        _ if c.nr => "5G".into(),
+        Some(n) => format!("LTE B{n}"),
+        None => "LTE".into(),
+    };
+    let mut g = Group::new(c.mhz.map_or(name.clone(), |n| format!("{name} · {n} {}", tr("MHz"))));
+    g.note = match c.role {
+        Role::Main => tr("Primary").into(),
+        Role::Active => tr("Active").into(),
+        Role::Waiting => tr("Standby").into(),
+    };
+    match c.cell {
+        Some(id) if c.nr => g.fact("NCI", id.to_string()),
+        Some(id) => {
+            g.fact("CI", id.to_string());
+            // The mast, and which of its cells it is
+            g.fact("eNB:CID", format!("{}:{}", id >> 8, id & 0xff));
+        }
+        None => {}
+    }
+    if let Some(n) = c.area {
+        g.fact("TAC", n.to_string());
+    }
+    if let Some(n) = c.pci {
+        g.fact("PCI", n.to_string());
+    }
+    if let Some(n) = c.channel {
+        let channel = (if c.nr { "NR-ARFCN" } else { "EARFCN" }.into(), n.to_string(), Tone::Plain);
+        // Where there is room for it
+        if c.cell.is_some() { &mut g.beside } else { &mut g.facts }.push(channel);
+    }
+    if let Some(w) = c.width {
+        g.fact(tr("Bandwidth"), amount((w * 1000.0) as u32, 1, "MHz"));
+    }
+    for (what, level, unit) in [("RSSI", c.rssi, "dBm"), ("RSRP", c.rsrp, "dBm"), ("RSRQ", c.rsrq, "dB"), ("SNR", c.snr, "dB")] {
+        if let Some(v) = level {
+            let s = if unit == "dB" { format!("{v:.1}") } else { format!("{v:.0}") };
+            let s = if decimal_comma() { s.replace('.', ",") } else { s };
+            g.beside.push((what.into(), format!("{s} {}", tr(unit)), Tone::Plain));
+        }
+    }
+    if let Some(t) = c.advance {
+        g.beside.push(("TA".into(), format!("{t} {}", tr("µs")), Tone::Plain));
+    }
+    g
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,8 +442,11 @@ mod tests {
         let offers = vec![Offer::read(100 << 10 | 300), Offer::read(400 << 10 | 225)];
         Port { partner: Partner::Host, takes: true, host: Some(false), contract: Contract::read(2 << 28 | 200 << 10, &offers), offers, pace: Some(Pace::Slow), ..Default::default() }
     }
+    fn said(all: &[Fact]) -> Vec<String> {
+        all.iter().map(|(what, is, _)| format!("{what}: {is}")).collect()
+    }
     fn lines(g: &Group) -> Vec<String> {
-        g.facts.iter().map(|(what, is, _)| format!("{what}: {is}")).collect()
+        said(&g.facts)
     }
 
     #[test]
@@ -466,12 +545,52 @@ mod tests {
         assert_eq!(volts(&Offer::read(3 << 30 | 210 << 17 | 33 << 8 | 60)), "3.3–21 V");
     }
     #[test]
+    fn a_carrier_tells_where_it_is_and_how_well_it_is_heard() {
+        let main = Carrier {
+            width: Some(20.0),
+            pci: Some(101),
+            cell: Some(66051 << 8 | 13),
+            area: Some(4660),
+            rssi: Some(-39.4),
+            rsrp: Some(-66.1),
+            rsrq: Some(-9.5),
+            snr: Some(16.0),
+            advance: Some(2),
+            ..Carrier::lte(1300)
+        };
+        let g = carrier(&main);
+        assert_eq!((g.title.as_str(), g.note.as_str()), ("LTE B3 · 1800 MHz", "Primary"));
+        assert_eq!(lines(&g), ["CI: 16909069", "eNB:CID: 66051:13", "TAC: 4660", "PCI: 101", "Bandwidth: 20 MHz"]);
+        assert_eq!(said(&g.beside), ["EARFCN: 1300", "RSSI: -39 dBm", "RSRP: -66 dBm", "RSRQ: -9.5 dB", "SNR: 16.0 dB", "TA: 2 µs"]);
+        let g = carrier(&Carrier { role: Role::Waiting, width: Some(1.4), pci: Some(101), rsrp: Some(-75.5), ..Carrier::lte(2850) });
+        assert_eq!((g.title.as_str(), g.note.as_str()), ("LTE B7 · 2600 MHz", "Standby"));
+        assert_eq!((lines(&g), said(&g.beside)), (vec!["PCI: 101".into(), "EARFCN: 2850".into(), "Bandwidth: 1.4 MHz".into()], vec!["RSRP: -76 dBm".into()]));
+        let g = carrier(&Carrier { role: Role::Active, cell: Some(16909069), ..Carrier::nr(633984) });
+        assert_eq!((g.title.as_str(), g.note.as_str()), ("5G · 3510 MHz", "Active"));
+        assert_eq!((lines(&g), said(&g.beside)), (vec!["NCI: 16909069".into()], vec!["NR-ARFCN: 633984".into()]));
+        assert_eq!(carrier(&Carrier::default()).title, "LTE", "nothing is known but this");
+    }
+    #[test]
+    fn a_mobile_network_begins_with_the_addresses() {
+        let mut st = state(false, vec![], vec![]);
+        assert_eq!(cellular(&st), [], "nobody has looked yet");
+        st.cellular.carriers = vec![Carrier::lte(1300), Carrier::lte(2850)];
+        assert_eq!(cellular(&st).iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["LTE B3 · 1800 MHz", "LTE B7 · 2600 MHz"]);
+        st.cellular.addresses = ["192.0.2.17", "2001:db8::3f28"].map(|a| a.parse().unwrap()).into();
+        st.cellular.access_point = "internet".into();
+        let all = cellular(&st);
+        assert_eq!((all.len(), lines(&all[0])), (3, vec!["IPv4: 192.0.2.17".into(), "IPv6: 2001:db8::3f28".into(), "APN: internet".into()]));
+    }
+    #[test]
     fn a_page_is_as_high_as_what_it_tells() {
         let mut g = Group::new("x");
         assert_eq!(height(&[g.clone(), g.clone()]), 2.0 * TITLE);
         g.fact("a", "b");
         let one = height(&[g.clone()]);
         assert_eq!(height(&[Group { title: String::new(), ..g.clone() }]), one - TITLE);
+        g.beside = g.facts.clone();
+        assert_eq!(height(&[g.clone()]), one, "the second column has room");
+        assert_eq!(height(&[Group { beside: vec![Fact::default(); 3], ..g.clone() }]), one + 2.0 * FACT);
         g.offers = vec![(Offer::read(1), false); 4];
         assert_eq!(height(&[g.clone()]), one + TILE + GAP);
         g.offers.push((Offer::read(1), false));

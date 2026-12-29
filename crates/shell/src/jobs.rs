@@ -40,6 +40,7 @@ pub enum Msg {
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     Charge(smooth_core::charge::Charge),
     Thunderbolt(smooth_core::thunderbolt::Thunderbolt),
+    Cellular(smooth_core::cellular::Cellular),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),

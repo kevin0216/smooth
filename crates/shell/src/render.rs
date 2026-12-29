@@ -7,6 +7,7 @@ use smooth_compose::deck::{Hand, DIM};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bubble::About;
+use smooth_core::cellular::{Carrier, Role};
 use smooth_core::charge::{Cell, Contract, Offer, Pace, Partner, Port};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, AppsAs, Config, Island, Order};
@@ -312,6 +313,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Methods
         }
         "mobile" => What::Quick(Quick::Mobile),
+        "cellular" => What::Quick(Quick::Cellular),
         "mobile-bar" | "mobile-quick" => {
             // On the train: no Wi-Fi, and typing in another language
             let mobile = st.net.mobile.as_mut()?;
@@ -879,6 +881,27 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         router: Some(Router { screens: Some((1, 2)), ..router("Laptop 14", "18.3", Some((1, 0))) }),
         devices: vec![Device { router: dock, ..Default::default() }, Device { router: disk, behind: Some(0), ..Default::default() }],
     }];
+    // Two carriers of LTE, the second one with nothing to do, and one of 5G
+    let main = Carrier {
+        width: Some(20.0),
+        pci: Some(214),
+        cell: Some(812043 << 8 | 21),
+        area: Some(10421),
+        rssi: Some(-51.8),
+        rsrp: Some(-80.6),
+        rsrq: Some(-9.5),
+        snr: Some(18.6),
+        advance: Some(2),
+        ..Carrier::lte(1300)
+    };
+    let second = Carrier { role: Role::Waiting, width: Some(10.0), pci: Some(214), rssi: Some(-63.4), rsrp: Some(-92.1), rsrq: Some(-12.4), ..Carrier::lte(2850) };
+    let third = Carrier { role: Role::Active, pci: Some(500), rsrp: Some(-88.0), rsrq: Some(-11.0), snr: Some(14.5), ..Carrier::nr(633984) };
+    st.cellular = smooth_core::cellular::Cellular {
+        network: "001 01".into(),
+        carriers: vec![main, second, third],
+        addresses: ["192.0.2.17", "2001:db8:a4f1:c20a:5d3e:91b7:a64c:3f28"].map(|a| a.parse().unwrap()).into(),
+        access_point: "internet".into(),
+    };
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7, own: true }];
     st.light = Some(0.7);
     st.mode = Some(os::power::Mode::Balanced);
