@@ -46,14 +46,30 @@ pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u
 /// What a server says, whatever that is: its status and the text. With a `form` it is told something first. A `pass` is meant for this
 /// server alone, so nobody is followed to another one
 pub fn ask(url: &str, pass: Option<&str>, form: Option<&str>) -> Result<(u32, String)> {
-    if pass.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_graphic())) {
+    converse(url, pass, form.map(|f| ("application/x-www-form-urlencoded", f)), None).map(|a| (a.code, a.text))
+}
+/// what a server that is asked again and again answers
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    pub code: u32,
+    pub text: String,
+    /// when that has changed last, in words to be repeated the next time
+    pub changed: Option<String>,
+    /// for how many seconds it wants to be left alone
+    pub rest: Option<u64>,
+}
+/// The same with a text of any kind, and only for what has changed `since` then
+pub fn converse(url: &str, pass: Option<&str>, tell: Option<(&str, &str)>, since: Option<&str>) -> Result<Answer> {
+    if pass.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_graphic())) || since.is_some_and(|s| !s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')) {
         return Err(E_INVALIDARG.into());
     }
-    let r = Request::new(url, if form.is_some() { w!("POST") } else { w!("GET") })?;
+    let r = Request::new(url, if tell.is_some() { w!("POST") } else { w!("GET") })?;
     unsafe { WinHttpSetOption(Some(r.request.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))? };
-    let headers = [pass.map(|p| format!("Authorization: Bearer {p}\r\n")), form.map(|_| "Content-Type: application/x-www-form-urlencoded\r\n".into())];
-    let code = r.send(&headers.into_iter().flatten().collect::<String>(), form.unwrap_or_default())?;
-    Ok((code, String::from_utf8_lossy(&r.read(LIMIT, |_| {})?).into_owned()))
+    let headers = [("Authorization: Bearer", pass), ("Content-Type:", tell.map(|t| t.0)), ("If-Modified-Since:", since)];
+    let headers: String = headers.iter().filter_map(|(k, v)| Some(format!("{k} {}\r\n", (*v)?))).collect();
+    let code = r.send(&headers, tell.map_or("", |t| t.1))?;
+    let (changed, rest) = (r.header(w!("Last-Modified")), r.header(w!("X-Poll-Interval")).and_then(|s| s.parse().ok()));
+    Ok(Answer { code, text: String::from_utf8_lossy(&r.read(LIMIT, |_| {})?).into_owned(), changed, rest })
 }
 
 /// closed in this order
@@ -101,6 +117,13 @@ impl Request {
             WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
         }
         Ok(code)
+    }
+    /// something the answer says about itself
+    fn header(&self, name: PCWSTR) -> Option<String> {
+        let mut b = [0u16; 128];
+        let mut n = size_of_val(&b) as u32;
+        unsafe { WinHttpQueryHeaders(self.request.0, WINHTTP_QUERY_CUSTOM, name, Some(b.as_mut_ptr() as _), &mut n, std::ptr::null_mut()) }.ok()?;
+        Some(String::from_utf16_lossy(&b[..n as usize / 2]))
     }
     fn read(&self, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
         let mut out = vec![];
@@ -158,6 +181,15 @@ mod tests {
         assert!(fetch("", 10, |_| {}).is_err());
         assert!(ask("http://example.com/a", Some("a"), None).is_err());
         assert!(ask("https://example.com/a", Some("a\r\nCookie: b"), None).is_err(), "nothing else gets in with a pass");
+        assert!(converse("https://example.com/a", None, None, Some("Wed\r\nCookie: b")).is_err());
+    }
+    #[test]
+    #[ignore = "goes online"]
+    fn a_server_tells_when_something_has_changed() {
+        let a = converse("https://www.iana.org/robots.txt", None, None, None).unwrap();
+        assert!(a.code == 200 && a.text.contains("User-agent"), "{}", a.code);
+        let again = converse("https://www.iana.org/robots.txt", None, None, a.changed.as_deref()).unwrap();
+        assert_eq!((again.code, again.text.as_str(), a.changed.is_some()), (304, "", true));
     }
     #[test]
     #[ignore = "goes online"]
