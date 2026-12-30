@@ -2295,7 +2295,7 @@ impl App {
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
-        self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.retain(|f, _| !matches!(f, Field::WifiUser | Field::WifiPassword));
     }
     pub fn close_menu(&mut self) {
         if let Some(p) = self.shown.menu.take() {

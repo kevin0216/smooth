@@ -320,15 +320,16 @@ impl App {
                 self.dirty |= topic::NET;
             }
             Act::Connect(ssid, ask) => {
+                self.forget_password();
                 if ask {
-                    self.st.drafts.insert(Field::WifiPassword, TextBox::default());
+                    let first = if self.st.wants_login(&ssid) { Field::WifiUser } else { Field::WifiPassword };
                     self.st.wifi_ask = Some(ssid);
-                    self.set_field(Some(Field::WifiPassword));
-                    self.dirty |= topic::VIEW;
+                    self.set_field(None);
+                    self.set_field(Some(first));
                 } else {
-                    self.st.wifi_ask = None;
                     let _ = self.to.net.send(net::Cmd::Connect(ssid, None));
                 }
+                self.dirty |= topic::VIEW;
             }
             Act::Disconnect => {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
@@ -636,13 +637,17 @@ impl App {
                     self.timer(s, false);
                 }
             }
+            Field::WifiUser => self.set_field(Some(Field::WifiPassword)),
             Field::WifiPassword => {
-                if let Some(ssid) = self.st.wifi_ask.take() {
-                    let login = Login { password: self.st.draft(f).to_string(), ..Default::default() };
-                    let _ = self.to.net.send(net::Cmd::Connect(ssid, Some(login)));
+                let Some(ssid) = self.st.wifi_ask.clone() else { return };
+                let user = self.st.draft(Field::WifiUser).trim().to_string();
+                if user.is_empty() && self.st.wants_login(&ssid) {
+                    return self.set_field(Some(Field::WifiUser));
                 }
-                clear(self);
+                let password = self.st.draft(f).to_string();
+                let _ = self.to.net.send(net::Cmd::Connect(ssid, Some(Login { user, password })));
                 self.set_field(None);
+                self.forget_password();
                 self.dirty |= topic::VIEW;
             }
             Field::Town => {

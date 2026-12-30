@@ -10,6 +10,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ime::Method;
 use smooth_core::mobile::Mobile;
 use smooth_core::{rect, Rect};
+use smooth_platform::net::{Net, Wants, Wifi};
 use smooth_platform::power::{Battery, Mode};
 use std::rc::Rc;
 
@@ -371,6 +372,54 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// the list of Windows, where it asks what it has to know about a network
+const WINDOWS_LIST: &str = "ms-availablenetworks:";
+/// is this network waiting for somebody to answer Windows?
+fn windows_asks(st: &State, w: &Wifi) -> bool {
+    st.net.joining.as_ref().is_some_and(|j| j.asks && j.ssid == w.ssid)
+}
+/// what has to be typed for a network now
+fn typed(st: &State, w: &Wifi) -> &'static [Field] {
+    match w.wants {
+        _ if st.wifi_ask.as_deref() != Some(&w.ssid) => &[],
+        Wants::Login => &[Field::WifiUser, Field::WifiPassword],
+        _ => &[Field::WifiPassword],
+    }
+}
+/// not everybody signs in with a name and a password: Windows also takes a certificate or a SIM card, and knows where to sign up
+fn other_ways(st: &State, w: &Wifi) -> bool {
+    !w.known && typed(st, w).contains(&Field::WifiUser)
+}
+/// lines that belong to a network
+fn below(st: &State, w: &Wifi) -> usize {
+    windows_asks(st, w) as usize + typed(st, w).len() + other_ways(st, w) as usize
+}
+/// what there is to say about a network, and whether it is bad news
+fn about(st: &State, w: &Wifi) -> (String, bool) {
+    let (state, bad) = match &st.net {
+        _ if w.connected => (tr("Connected"), false),
+        Net { joining: Some(j), .. } if j.ssid == w.ssid => (tr("Connecting…"), false),
+        Net { failed: Some(f), .. } if *f == w.ssid => (tr("Could not connect"), true),
+        _ => ("", false),
+    };
+    // The one who gets somebody in has given it the name of its profile
+    let provider = if w.passpoint && w.profile != w.ssid { w.profile.as_str() } else { "" };
+    let all: Vec<_> = [state, if w.passpoint { "Passpoint" } else { "" }, provider].into_iter().filter(|s| !s.is_empty()).collect();
+    (all.join(" · "), bad)
+}
+/// what a click on a network does
+fn join(st: &State, w: &Wifi) -> Act {
+    let failed = st.net.failed.as_deref() == Some(&w.ssid);
+    match w.wants {
+        _ if w.connected || st.net.joining.as_ref().is_some_and(|j| j.ssid == w.ssid) => Act::Disconnect,
+        // We would not know what to ask for
+        Wants::Other if !w.known => Act::Url(WINDOWS_LIST.into()),
+        // Passwords of companies change, and what is saved about them stays
+        Wants::Login => Act::Connect(w.ssid.clone(), !w.known || failed),
+        _ => Act::Connect(w.ssid.clone(), w.secure && !w.known),
+    }
+}
+
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
@@ -395,8 +444,8 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     } else if st.net.networks.is_empty() {
         ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
     } else {
-        let ask = st.wifi_ask.is_some() as u8 as f32 * 46.0;
-        ui.out.body = Some((a, st.net.networks.len() as f32 * 48.0 + ask));
+        let below: usize = st.net.networks.iter().map(|w| below(st, w)).sum();
+        ui.out.body = Some((a, st.net.networks.len() as f32 * 48.0 + below as f32 * 46.0));
     }
 }
 
@@ -631,28 +680,42 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Wifi => {
             for w in &st.net.networks {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);
-                let ask = w.secure && !w.known;
-                ui.spot(r, &w.ssid, 12.0, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
+                let (about, bad) = about(st, w);
+                let s = ui.spot(r, &w.ssid, 12.0, join(st, w));
+                (s.role, s.detail) = (Role::Radio(w.connected), about.clone());
                 let mut r = r.inset(12.0, 0.0);
                 ui.p.icon(g::WIFI[(w.signal as usize / 25).clamp(1, 4)], r.cut_left(20.0), 16.0, if w.connected { c.accent } else { c.text });
                 r.cut_left(12.0);
                 if w.secure {
                     ui.p.icon(g::LOCK, r.cut_right(18.0), 11.0, c.faint);
                 }
-                if w.connected {
-                    ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                    ui.text(tr("Connected"), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
-                } else if st.net.failed.as_deref() == Some(&w.ssid) {
-                    ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, c.text);
-                    ui.text(tr("Could not connect"), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.warn);
-                } else {
+                if about.is_empty() {
                     ui.text(&w.ssid, r, 13.0, 400, c.text);
+                } else {
+                    ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, if w.connected { 600 } else { 400 }, c.text);
+                    ui.text(&about, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, if bad { c.warn } else { c.dim });
                 }
-                if st.wifi_ask.as_deref() == Some(&w.ssid) {
+                let hint = |ui: &mut Ui, mut f: Rect, text: &str, kind| {
+                    let open = f.cut_right(90.0);
+                    ui.text(text, f.inset(12.0, 0.0), 12.0, 400, c.dim);
+                    ui.button(open, None, tr("Open"), kind, Act::Url(WINDOWS_LIST.into()));
+                };
+                if windows_asks(st, w) {
+                    hint(ui, a.cut_top(46.0).inset(0.0, 4.0), tr("Windows may be waiting for an answer"), Kind::Primary);
+                }
+                for field in typed(st, w) {
                     let mut f = a.cut_top(46.0).inset(0.0, 4.0);
-                    ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
-                    f.cut_right(8.0);
-                    ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), 13.0);
+                    if *field == Field::WifiUser {
+                        ui.field(f, *field, tr("User name"), Some(g::PERSON), 13.0);
+                    } else {
+                        let go = f.cut_right(90.0);
+                        f.cut_right(8.0);
+                        ui.field(f, *field, tr("Password"), Some(g::KEY), 13.0);
+                        ui.button(go, None, tr("Connect"), Kind::Primary, Act::Submit(*field));
+                    }
+                }
+                if other_ways(st, w) {
+                    hint(ui, a.cut_top(46.0).inset(0.0, 4.0), tr("Other ways to sign in"), Kind::Normal);
                 }
             }
         }
@@ -753,6 +816,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_platform::net::Joining;
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {
@@ -795,6 +859,61 @@ mod tests {
         assert_eq!(height(&st), plain + 70.0, "a modem beside it");
         st.input = Default::default();
         assert_eq!(height(&st), plain + 70.0, "a modem alone");
+    }
+
+    fn state() -> State {
+        State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None })
+    }
+    fn office(wants: Wants, known: bool) -> Wifi {
+        Wifi { ssid: "Office".into(), secure: wants != Wants::Nothing, wants, known, profile: if known { "Office" } else { "" }.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_click_on_a_network_asks_for_what_it_needs() {
+        let mut st = state();
+        let does = |st: &State, wants, known| match join(st, &office(wants, known)) {
+            Act::Connect(_, true) => "asks",
+            Act::Connect(_, false) => "joins",
+            Act::Url(_) => "leaves it to Windows",
+            Act::Disconnect => "stops",
+            _ => "",
+        };
+        for (wants, new, known) in [(Wants::Nothing, "joins", "joins"), (Wants::Password, "asks", "joins"), (Wants::Login, "asks", "joins"), (Wants::Other, "leaves it to Windows", "joins")] {
+            assert_eq!((does(&st, wants, false), does(&st, wants, true)), (new, known), "{wants:?}");
+        }
+        st.net.failed = Some("Office".into());
+        assert_eq!(does(&st, Wants::Login, true), "asks", "companies want a new password every now and then");
+        assert_eq!(does(&st, Wants::Other, true), "joins", "there is nothing to type");
+        st.net.joining = Some(Joining { ssid: "Office".into(), asks: false });
+        assert_eq!(does(&st, Wants::Login, false), "stops");
+    }
+
+    #[test]
+    fn signing_in_needs_some_lines_below_the_network() {
+        let mut st = state();
+        let new = office(Wants::Login, false);
+        assert_eq!(below(&st, &new), 0);
+        st.wifi_ask = Some("Office".into());
+        assert_eq!(below(&st, &new), 3, "the name, the password, and other ways");
+        assert_eq!(below(&st, &office(Wants::Login, true)), 2, "how it is done there is settled");
+        assert_eq!(below(&st, &office(Wants::Password, false)), 1);
+        assert_eq!(below(&st, &Wifi { ssid: "Library".into(), ..new.clone() }), 0);
+        (st.wifi_ask, st.net.joining) = (None, Some(Joining { ssid: "Office".into(), asks: true }));
+        assert_eq!(below(&st, &new), 1, "Windows may be asking something");
+    }
+
+    #[test]
+    fn passpoint_is_told_with_its_provider() {
+        let mut st = state();
+        let new = Wifi { passpoint: true, ..office(Wants::Login, false) };
+        let known = Wifi { known: true, profile: "Harbour Mobile".into(), ..new.clone() };
+        assert_eq!(about(&st, &office(Wants::Login, false)), (String::new(), false));
+        assert_eq!(about(&st, &new), ("Passpoint".into(), false));
+        assert_eq!(about(&st, &known).0, "Passpoint · Harbour Mobile");
+        assert_eq!(about(&st, &Wifi { connected: true, ..known }).0, "Connected · Passpoint · Harbour Mobile");
+        assert_eq!(about(&st, &Wifi { passpoint: true, ..office(Wants::Login, true) }).0, "Passpoint", "its own name says nothing new");
+        st.net.failed = Some("Office".into());
+        assert_eq!(about(&st, &new), ("Could not connect · Passpoint".into(), true));
     }
     #[test]
     fn a_modem_says_what_it_is_doing() {

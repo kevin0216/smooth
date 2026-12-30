@@ -128,6 +128,7 @@ pub enum Field {
     Todo,
     Agenda,
     Timer,
+    WifiUser,
     WifiPassword,
     Town,
     Github,
@@ -762,6 +763,10 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    /// does everybody sign in to this network with a name of their own?
+    pub fn wants_login(&self, ssid: &str) -> bool {
+        self.net.networks.iter().any(|w| w.ssid == ssid && w.wants == os::net::Wants::Login)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
