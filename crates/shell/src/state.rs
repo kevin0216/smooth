@@ -448,12 +448,17 @@ pub enum To {
     /// A thread of T3 Code.
     Thread(String),
     Panel(What),
+    Link(String),
 }
 
 /// what a notice is about
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
     Charger,
+    Commit,
+    Push,
+    Pull,
+    News,
 }
 /// something an island tells for a few seconds, next to what it always shows
 #[derive(Clone, Debug)]
@@ -648,6 +653,8 @@ pub struct State {
     /// somebody has asked for the newest limits and waits for them
     pub refreshing: bool,
     pub github: Vec<(Date, u8, u32)>,
+    /// who has signed in to GitHub on this computer
+    pub github_account: Option<String>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -767,6 +774,7 @@ impl State {
             found: Default::default(),
             refreshing: false,
             github: vec![],
+            github_account: None,
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -1058,6 +1066,12 @@ mod tests {
         assert_eq!((title(&st, a), title(&st, b)), ("two".into(), "other".into()));
         st.hush(a);
         assert!(st.notice(a).is_none() && st.hush(a).is_none());
+        // Of the same thing only the last word counts
+        st.tell(b, Subject::Commit, "Staged 1 commit!", "engine/main", To::Sender, Duration::from_secs(9));
+        for title in ["Staged 2 commits!", "Pushed"] {
+            st.tell(b, Subject::Push, title, "engine/main", To::Sender, Duration::from_secs(9));
+        }
+        assert_eq!(st.notices.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["other", "Pushed"]);
     }
 
     #[test]

@@ -418,7 +418,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let user = &st.cfg.feeds.github;
+    let user = st.github_account.as_ref().unwrap_or(&st.cfg.feeds.github);
     title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));

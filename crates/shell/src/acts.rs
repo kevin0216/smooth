@@ -236,8 +236,10 @@ impl App {
             Act::Notice(i) => {
                 let told = self.st.hush(i);
                 self.dirty |= topic::NOTES;
-                if let Some(To::Panel(w)) = told.map(|n| n.to) {
-                    self.open(w, Some(at.monitor), None);
+                match told.map(|n| n.to) {
+                    Some(To::Panel(w)) => self.open(w, Some(at.monitor), None),
+                    Some(To::Link(l)) => self.act(Act::Url(l), at),
+                    _ => {}
                 }
             }
             Act::NoticeDismiss(i) => {

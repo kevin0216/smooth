@@ -174,6 +174,10 @@ fn usual(ui: &mut Ui, i: Island, x: f32) {
 fn sign(s: Subject, c: &Palette) -> (char, Color) {
     match s {
         Subject::Charger => (g::BOLT, slow(c)),
+        Subject::Commit => (g::CHECK, c.accent),
+        Subject::Push => (g::UPLOAD, c.accent),
+        Subject::Pull => (g::MERGE, c.accent),
+        Subject::News => (g::BELL, c.accent),
     }
 }
 /// room for the words of a notice, which are cut off if they are very long
@@ -241,7 +245,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 (
                     format!("{}: {}", t.note.app, aloud(&t.note.title, &t.note.body)),
                     match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
+                        To::Sender | To::Link(_) => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Panel(w) => Act::Open(w.clone()),
                     },

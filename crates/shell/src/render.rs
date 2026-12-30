@@ -17,7 +17,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::folders::Folder;
 use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{plural, tr};
 use smooth_core::ics::Event;
 use smooth_core::ime;
 use smooth_core::place::{Here, Spot};
@@ -400,6 +400,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 return Some(vec![]);
             }
             What::Quick(Quick::Main)
+        }
+        "github-told" => {
+            let (about, title, text) = match value {
+                "push" => (Subject::Push, tr("Local changes have been pushed to remote").to_string(), "engine/fix/valves"),
+                "pull" => (Subject::Pull, tr("Pull request opened").to_string(), "engine #42: Open the valves a little earlier"),
+                "news" => (Subject::News, "Notes on the second edition".to_string(), &*format!("notes · {}", tr("Your review is wanted"))),
+                _ => (Subject::Commit, tr("Staged {}!").replace("{}", &plural(3, "commit", "commits")), "engine/main"),
+            };
+            st.tell(Island::Github, about, &title, text, To::Sender, Duration::from_secs(60));
+            if value == "bar" {
+                return Some(vec![]);
+            }
+            What::Island(Island::Github)
         }
         "battery-slow" | "battery-slow-home" => {
             let b = st.battery.as_mut()?;

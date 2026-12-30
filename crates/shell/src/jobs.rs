@@ -94,7 +94,11 @@ pub enum Msg {
     GoogleKey(smooth_core::google::Key),
     /// something to tell the user: what it is about, and more
     Say(String, String),
-    Github(Vec<(Date, u8, u32)>),
+    Github(crate::github::Found),
+    /// what GitHub answers when it is asked for notifications, if somebody has signed in
+    News(Option<os::web::Answer>),
+    /// what Git has done in the repositories here
+    Repos(Vec<os::repos::Event>),
     Limits(Vec<Plan>, Found),
     /// everything has been looked at that was asked for
     Refreshed,
@@ -651,18 +655,6 @@ pub fn calendars(link: &Link, windows: bool, google: bool, urls: Vec<String>) {
 }
 fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
-}
-pub fn github(link: &Link, user: &str) {
-    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return;
-    }
-    let url = format!("https://github.com/users/{user}/contributions");
-    let link = link.clone();
-    thread("github", move || {
-        if let Ok(t) = os::web::get(&url) {
-            link.send(Msg::Github(feeds::contributions(&t)));
-        }
-    });
 }
 
 /// Where the status line command leaves what Claude Code told it.

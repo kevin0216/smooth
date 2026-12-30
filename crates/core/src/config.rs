@@ -304,6 +304,8 @@ pub struct Alerts {
     pub shots: bool,
     /// tell when hardly anything reaches the battery
     pub charger: bool,
+    /// tell of commits, pushes, pull requests and what GitHub tells
+    pub github: bool,
     pub muted: Vec<String>,
 }
 
@@ -317,7 +319,10 @@ pub struct Games {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
+    /// a name, for days everybody can see
     pub github: String,
+    /// use the account Git or GitHub Desktop has signed in with here
+    pub github_account: bool,
     pub calendars: Vec<String>,
     /// show what is in the calendar of Windows as well
     pub windows_calendar: bool,
@@ -427,7 +432,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, charger: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, charger: true, github: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -437,7 +442,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], windows_calendar: true, clipboard: true }
+        Self { github: String::new(), github_account: true, calendars: vec![], windows_calendar: true, clipboard: true }
     }
 }
 

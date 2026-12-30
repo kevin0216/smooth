@@ -85,6 +85,8 @@ pub enum Tick {
     Here,
     Calendars,
     Github,
+    /// notifications of GitHub
+    News,
     Limits,
     Agents,
     /// Is there a new version?
@@ -165,6 +167,8 @@ pub struct Services {
     pub thunderbolt: Sender<()>,
     pub cellular: Sender<()>,
     pub hotspot: Sender<os::hotspot::Cmd>,
+    /// whether to look out for what Git does
+    pub repos: Sender<bool>,
     pub stats: Sender<StatsAsk>,
     pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
@@ -201,6 +205,7 @@ pub struct App {
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
+    pub hub: crate::github::Hub,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
@@ -242,7 +247,7 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     /// Whether anybody can see the bar: `lit`, and not `locked`
-    visible: bool,
+    pub visible: bool,
     lit: bool,
     locked: bool,
     /// The player whose sound moves the bars.
@@ -357,6 +362,7 @@ impl App {
             thunderbolt: os::thunderbolt::start(link.post(Msg::Thunderbolt)),
             cellular: os::cellular::start(link.post(Msg::Cellular)),
             hotspot: os::hotspot::start(link.post(Msg::Hotspot)),
+            repos: os::repos::watch(link.post(Msg::Repos)),
             stats: jobs::stats(&link),
             clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial),
@@ -374,6 +380,7 @@ impl App {
             to,
             screens: vec![],
             shown: Shown::default(),
+            hub: Default::default(),
             dirty: topic::ALL,
             timers: vec![],
             unsaved: Unsaved::default(),
@@ -626,6 +633,7 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        self.demand_github();
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -863,12 +871,8 @@ impl App {
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
             }
-            Tick::Github => {
-                if !self.st.cfg.feeds.github.is_empty() {
-                    jobs::github(&self.link, &self.st.cfg.feeds.github);
-                    self.after(Tick::Github, 60 * 60_000);
-                }
-            }
+            Tick::Github => self.look_at_github(),
+            Tick::News => self.look_at_news(),
             Tick::Limits => self.look_at_limits(false),
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1568,10 +1572,9 @@ impl App {
             Msg::Google(now) => self.google_is(now),
             Msg::GoogleKey(k) => self.new_google_key(k),
             Msg::Say(title, more) => self.say(&title, &more),
-            Msg::Github(v) => {
-                st.github = v;
-                self.dirty |= topic::GITHUB;
-            }
+            Msg::Github(found) => self.found_github(found),
+            Msg::News(answer) => self.found_news(answer),
+            Msg::Repos(all) => self.git_did(all),
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
@@ -2546,7 +2549,8 @@ impl App {
         self.say_with(title, body, To::Sender);
     }
     fn say_with(&mut self, title: &str, body: &str, to: To) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let link = if let To::Link(l) = &to { Some(l.clone()) } else { None };
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -2903,9 +2907,9 @@ impl App {
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
-        if was.feeds.github != now.feeds.github {
-            self.st.github.clear();
-            self.later(Tick::Github, 0);
+        let github = |c: &Config| (c.feeds.github.clone(), c.feeds.github_account, c.bar.order.contains(&Island::Github));
+        if github(&was) != github(&now) {
+            self.another_github();
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();

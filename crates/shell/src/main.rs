@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod clips;
 mod drop;
+mod github;
 mod google;
 mod guard;
 mod icons;

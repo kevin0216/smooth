@@ -360,6 +360,7 @@ fn rows(l: &mut List, p: Page) {
             if st.battery.is_some() {
                 l.toggle(tr("Slow charger"), tr("When the battery gets less than 3 W for two minutes"), cfg.alerts.charger, |c| c.alerts.charger ^= true);
             }
+            l.toggle("GitHub", tr("Commits, pushes, pull requests and notifications, as long as its island is there"), cfg.alerts.github, |c| c.alerts.github ^= true);
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -525,7 +526,13 @@ fn rows(l: &mut List, p: Page) {
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));
-            l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            let who = st.github_account.as_ref().map(|n| tr("Signed in as {}").replace("{}", n));
+            l.toggle(tr("GitHub account of this PC"), who.as_deref().unwrap_or(tr("What GitHub Desktop, Git or the GitHub CLI has signed in with")), cfg.feeds.github_account, |c| {
+                c.feeds.github_account ^= true
+            });
+            if who.is_none() {
+                l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            }
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
@@ -533,7 +540,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, Photon), calendars at the addresses you add, the calendars of your Google account, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, Photon), calendars at the addresses you add, the calendars of your Google account, contributions and notifications from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
