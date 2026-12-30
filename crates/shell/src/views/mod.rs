@@ -265,6 +265,14 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
 }
 
+/// something to draw with in a test, after what the compositor wants on its thread
+#[cfg(test)]
+pub fn paper() -> (windows::System::DispatcherQueueController, std::rc::Rc<smooth_compose::Gfx>) {
+    use windows::Win32::System::WinRT::*;
+    let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+    (unsafe { CreateDispatcherQueueController(queue) }.unwrap(), smooth_compose::Gfx::new().unwrap())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -49,6 +49,37 @@ impl Code {
     pub fn rows(&self) -> impl Iterator<Item = &[bool]> {
         self.dark.chunks(self.size)
     }
+    /// how this code comes out of another one (None: out of nothing). For every pixel, `dot` of them to a dot and with one light
+    /// dot around them all, it says whether that was dark and when it becomes what it is now, from 0 to 1. The three corners open
+    /// first, then a wave runs from the middle to the edges. In it each dot grows out of its own middle, or shrinks into it
+    pub fn change(&self, from: Option<&Code>, dot: usize) -> Vec<(bool, f32)> {
+        /// for how long a dot grows
+        const GROWS: f32 = 0.14;
+        // Dots of another size have other places
+        let from = from.filter(|c| c.size == self.size);
+        let start = if from.is_some() { 0.0 } else { 0.12 };
+        let n = self.size + 2;
+        let middle = (n - 1) as f32 / 2.0;
+        let pixel = |i: usize| {
+            let at = (i % (n * dot), i / (n * dot));
+            let (x, y) = (at.0 / dot, at.1 / dot);
+            let was = from.is_some_and(|c| x.min(y) > 0 && x.max(y) <= c.size && c.dark(x - 1, y - 1));
+            // From the middle of a dot (0) to the edge of what is so many dots wide around it (1)
+            let out = |(x, y): (usize, usize), wide: usize| {
+                let off = |at: usize, dots: usize| (2 * at + 1).abs_diff((2 * dots + 1) * dot);
+                off(at.0, x).max(off(at.1, y)) as f32 / (wide * dot) as f32
+            };
+            if let Some((i, out)) = [(4, 4), (n - 5, 4), (4, n - 5)].iter().map(|c| out(*c, 7)).enumerate().find(|c| c.1 < 1.0) {
+                return (was, i as f32 * 0.05 + out * 0.3);
+            }
+            let way = (x as f32 - middle).hypot(y as f32 - middle) / middle.hypot(middle);
+            // A few are ahead and others behind, or it would be a ring
+            let strewn = ((x * 31 + y * 17 + x * y * 7) % 23) as f32 / 23.0;
+            let out = out((x, y), 1);
+            (was, start + (way * 0.9 + strewn * 0.1) * (1.0 - GROWS - start) + if was { 1.0 - out } else { out } * GROWS)
+        };
+        (0..(n * dot).pow(2)).map(pixel).collect()
+    }
     fn dark(&self, x: usize, y: usize) -> bool {
         self.dark[y * self.size + x]
     }
@@ -263,6 +294,49 @@ mod tests {
         }
         assert_eq!(read(&Code::new("Bücher im Café, 電波").unwrap()).0, "Bücher im Café, 電波");
         assert!(Code::new(&"x".repeat(231)).is_none());
+    }
+
+    #[test]
+    fn a_code_comes_out_of_the_one_before() {
+        let code = |s: &str| Code::new(s).unwrap();
+        let (old, new, long) = (code("WIFI:T:WPA;S:Boat;P:red-boat;;"), code("WIFI:T:WPA;S:Boat;P:new-boat;;"), code(&"x".repeat(99)));
+        // With one light dot around it
+        let side = (new.size + 2) * 5;
+        let edge = |i: usize| i / 5 == 0 || i / 5 > new.size;
+        for from in [None, Some(&old)] {
+            let all = new.change(from, 5);
+            assert_eq!(all.len(), side * side);
+            for (i, (was, when)) in all.into_iter().enumerate() {
+                let (x, y) = (i % side, i / side);
+                assert_eq!(was, !edge(x) && !edge(y) && from.is_some_and(|c| c.dark(x / 5 - 1, y / 5 - 1)), "{x}, {y}");
+                assert!((0.0..=1.0).contains(&when));
+            }
+        }
+        assert!(long.change(Some(&new), 2) == long.change(None, 2), "its dots have other places");
+    }
+
+    #[test]
+    fn corners_come_first_and_then_a_wave() {
+        let (old, new) = (Code::new("WIFI:T:WPA;S:Boat;P:red-boat;;").unwrap(), Code::new("WIFI:T:WPA;S:Boat;P:new-boat;;").unwrap());
+        let n = new.size;
+        let mark = |x: usize, y: usize| x < 7 && (y < 7 || y > n - 8) || x > n - 8 && y < 7;
+        for from in [None, Some(&old)] {
+            let all = new.change(from, 5);
+            let when = |x: usize, y: usize, px: usize| all[((y + 1) * 5 + px) * (n + 2) * 5 + (x + 1) * 5 + px].1;
+            assert_eq!([(3, 3), (n - 4, 3), (3, n - 4)].map(|c| when(c.0, c.1, 2)), [0.0, 0.05, 0.1]);
+            let (mut near, mut far) = (0f32, 1f32);
+            for (x, y) in (0..n * n).map(|i| (i % n, i / n)).filter(|(x, y)| !mark(*x, *y)) {
+                let (middle, corner) = (when(x, y, 2), when(x, y, 0));
+                assert_eq!(middle < corner, !from.is_some_and(|c| c.dark(x, y)), "it grows out of its middle or shrinks into it");
+                let way = x.abs_diff(n / 2).pow(2) + y.abs_diff(n / 2).pow(2);
+                if way < 10 {
+                    near = corner.max(middle).max(near);
+                } else if way > 100 {
+                    far = corner.min(middle).min(far);
+                }
+            }
+            assert!(near < far, "{near} and {far}");
+        }
     }
 
     #[test]

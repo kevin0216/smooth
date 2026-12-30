@@ -238,11 +238,7 @@ mod tests {
         Ctx { apps: 0, monitor: 0, w, h }
     }
     fn drawn(st: &State, ctx: Ctx) -> Out {
-        use windows::Win32::System::WinRT::*;
-        // The compositor wants one on its thread.
-        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
-        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
-        let gfx = smooth_compose::Gfx::new().unwrap();
+        let (_queue, gfx) = super::super::paper();
         let (w, h) = size(st, &gfx.shared, ctx);
         let mut out = Out::default();
         gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {

@@ -553,7 +553,7 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.PopAxisAlignedClip() }
         }
     }
-    /// Black pixels of a rounded, blurred box: the shadow texture.
+    /// pixels as they are, such as those of a shadow
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
         let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
         if let Some(img) = self.upload(&b) {

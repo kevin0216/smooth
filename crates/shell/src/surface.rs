@@ -9,6 +9,7 @@ use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
+use smooth_core::qr::Code;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -270,6 +271,8 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    /// the one that is to be seen
+    code: Option<Rc<Code>>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -300,6 +303,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            code: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -403,10 +407,31 @@ impl Page {
                 }
             }
         }
+        self.weave(cx)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
             self.focus(cx, w, None)?;
+        }
+        Ok(())
+    }
+
+    /// a code that is new comes out dot by dot, or out of the one that was there
+    fn weave(&mut self, cx: &Cx) -> Result<()> {
+        let now = self.body.as_ref().and_then(|b| b.out.code.clone());
+        let was = std::mem::replace(&mut self.code, now.as_ref().map(|c| c.1.clone()));
+        let (time, Some((r, code)), Some(b)) = (cx.motion.weave(), now, &self.body) else { return Ok(()) };
+        if time.is_zero() || was.as_ref() == Some(&code) {
+            return Ok(());
+        }
+        let r = px(r, cx.scale);
+        // The first one comes along with what it is on, which has to be there before it
+        let after = if was.is_none() { cx.motion.content_in() } else { Duration::ZERO };
+        let cover = code.change(was.as_deref(), (r.w / (code.size + 2) as f32).round() as usize).into_iter().map(|(dark, when)| (if dark { Color::BLACK } else { Color::WHITE }, when));
+        // Without a cover the code is simply there
+        if let Ok(v) = play::dissolve(cx.gfx, r, cover, after, time) {
+            b.scroller.Children()?.InsertBelow(&v, &b.hover.visual)?;
+            self.gone.push((b.scroller.clone(), v.cast()?, Instant::now() + after + time));
         }
         Ok(())
     }
@@ -983,6 +1008,7 @@ impl Surface {
         self.glass.style(style, &cx.st.pal)?;
         self.old.clear();
         let mut next = Page::new(cx, &self.glass)?;
+        next.code = self.page.code.take();
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         next.slide(&self.what, px(self.rect, cx.scale).x, None)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {

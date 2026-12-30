@@ -5,6 +5,7 @@ use smooth_compose::deck::Hand;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::badge::{disc, Disc};
 use smooth_core::color::{Color, Palette};
+use smooth_core::qr::Code;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -222,6 +223,8 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// a code with one light dot around it, which comes out dot by dot
+    pub code: Option<(Rect, Rc<Code>)>,
 }
 
 pub struct Ui<'a, 'p> {
