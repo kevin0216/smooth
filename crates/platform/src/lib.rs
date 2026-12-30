@@ -13,6 +13,7 @@ pub mod charge;
 pub mod clipboard;
 pub mod devices;
 pub mod files;
+pub mod hotspot;
 pub mod image;
 pub mod ime;
 pub mod keys;
