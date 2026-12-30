@@ -395,12 +395,16 @@ pub fn stuck() -> bool {
 /// an answer of Windows that takes its time, as in `answer(|f| Radio::GetRadiosAsync()?.when(f))`. A service that hangs
 /// never gives one, and must not keep the thread that has asked
 pub fn answer<T: 'static>(ask: impl FnOnce(Box<dyn FnOnce(Result<T>) + Send>) -> Result<()>) -> Result<T> {
+    answer_within(Duration::from_secs(15), ask)
+}
+/// the same for what may take longer than usual
+pub fn answer_within<T: 'static>(time: Duration, ask: impl FnOnce(Box<dyn FnOnce(Result<T>) + Send>) -> Result<()>) -> Result<T> {
     struct Sent<T>(T);
     // Our threads and the one that brings the answer share their objects, see `thread`
     unsafe impl<T> Send for Sent<T> {}
     let (tx, rx) = channel();
     ask(Box::new(move |r| drop(tx.send(Sent(r)))))?;
-    rx.recv_timeout(Duration::from_secs(15)).map_or_else(|_| Err(ERROR_TIMEOUT.into()), |r| r.0)
+    rx.recv_timeout(time).map_or_else(|_| Err(ERROR_TIMEOUT.into()), |r| r.0)
 }
 
 /// ask again for about a minute (Smooth is there before some services of Windows are)

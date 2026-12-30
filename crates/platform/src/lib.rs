@@ -17,6 +17,7 @@ pub mod hotspot;
 pub mod image;
 pub mod ime;
 pub mod keys;
+pub mod location;
 pub mod logon;
 pub mod media;
 pub mod names;
