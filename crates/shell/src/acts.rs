@@ -530,6 +530,8 @@ impl App {
             Some(i) if w.len() == 1 => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
+                // So that the icon does not dip again once Windows tells
+                self.st.wins.iter_mut().filter(|x| x.hwnd == w[i]).for_each(|x| x.minimized = true);
                 wins::minimize(w[i]);
             }
             Some(_) => {

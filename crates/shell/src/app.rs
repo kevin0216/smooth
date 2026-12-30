@@ -1861,7 +1861,11 @@ impl App {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        let mut away: Vec<_> = put_away(&st.wins, &list).map(|w| owner[&w.hwnd].clone()).collect();
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        away.sort();
+        away.dedup();
+        away.iter().for_each(|id| self.poke(id, Poke::Dip));
         if self.panel() == Some(&What::Switcher) {
             // Those that closed by themselves leave no gap
             let wins = &self.st.wins;
@@ -2825,6 +2829,11 @@ impl App {
     }
 }
 
+/// windows that have been minimised since the last look
+fn put_away<'a>(was: &'a [wins::Win], now: &'a [wins::Win]) -> impl Iterator<Item = &'a wins::Win> {
+    now.iter().filter(|w| w.minimized && was.iter().any(|o| o.hwnd == w.hwnd && !o.minimized))
+}
+
 /// whether the bar looks the same with these windows
 fn alike(a: &[wins::Win], b: &[wins::Win]) -> bool {
     let same = |a: &wins::Win, b: &wins::Win| (a.hwnd, a.minimized, a.monitor, &a.aumid) == (b.hwnd, b.minimized, b.monitor, &b.aumid);
@@ -2877,9 +2886,19 @@ mod tests {
         assert!(!step_aside_game(false, true, true, true, false));
         assert!(!step_aside_game(false, true, true, false, true));
     }
+    fn w(hwnd: isize, title: &str, minimized: bool) -> wins::Win {
+        wins::Win { hwnd, title: title.into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 1 }
+    }
+    #[test]
+    fn a_window_is_put_away_once() {
+        let (open, away) = ([w(1, "One", false), w(2, "Two", false)], [w(2, "Two", true), w(1, "One", false)]);
+        let put = |was: &[wins::Win], now: &[wins::Win]| put_away(was, now).map(|w| w.hwnd).collect::<Vec<_>>();
+        assert_eq!(put(&open, &away), [2]);
+        assert_eq!([put(&away, &away), put(&away, &open)], [[0; 0], []], "it stays there, and it comes back");
+        assert_eq!([put(&[], &away), put(&open, &open[..1])], [[0; 0], []], "it was never seen open, and it is gone");
+    }
     #[test]
     fn names_and_order_of_windows_change_nothing_on_the_bar() {
-        let w = |hwnd, title: &str, minimized| wins::Win { hwnd, title: title.into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 1 };
         let was = [w(1, "One", false), w(2, "Two", false)];
         assert!(alike(&[w(2, "Two (3)", false), w(1, "One", false)], &was));
         assert!(!alike(&[w(1, "One", false), w(2, "Two", true)], &was));
