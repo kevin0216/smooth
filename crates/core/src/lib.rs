@@ -14,6 +14,7 @@ pub mod feeds;
 pub mod folders;
 pub mod google;
 pub mod groups;
+pub mod hotspot;
 pub mod i18n;
 pub mod ics;
 pub mod ime;
