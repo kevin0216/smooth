@@ -35,6 +35,7 @@ pub mod thunderbolt;
 pub mod toast;
 pub mod tools;
 pub mod tray_menu;
+pub mod turns;
 pub mod usage;
 pub mod wifi;
 
