@@ -2,7 +2,7 @@
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
-use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{about, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
@@ -11,6 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bubble::{About, Bubble};
+use smooth_core::charge::Drip;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
@@ -660,7 +661,8 @@ impl App {
         // When does what the pill shows run out?
         let now = Instant::now();
         let ends = [self.st.bubble.map(|b| b.1), self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
-        if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
+        let notices = self.st.notices.iter().map(|n| n.turn.until);
+        if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).chain(notices).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
@@ -687,6 +689,9 @@ impl App {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
+                if self.minds_charger() {
+                    let _ = self.to.charge.send(());
+                }
                 self.screen_time();
                 // Windows does not tell when the signal of a modem changes
                 if self.visible && !self.game && self.st.net.mobile.as_ref().is_some_and(|m| m.on) {
@@ -723,6 +728,7 @@ impl App {
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
                 }
+                self.st.notices.retain(|n| n.turn.until > now);
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
                     if self.soft && self.panel() == Some(&What::Code) {
@@ -1313,10 +1319,12 @@ impl App {
                 }
             }
             Msg::Charge(c) => {
+                let flow = c.flow();
                 if st.charge != c {
                     st.charge = c;
                     self.dirty |= topic::POWER;
                 }
+                self.drip(flow);
             }
             Msg::Thunderbolt(t) => {
                 if st.thunderbolt != t {
@@ -2116,11 +2124,35 @@ impl App {
         if b != before {
             self.st.battery = b;
             self.dirty |= topic::POWER;
-            if matches!(self.panel(), Some(What::Quick(_))) {
+            if b.is_none_or(|b| !b.plugged) {
+                self.st.drip = Drip::default();
+            }
+            if matches!(self.panel(), Some(What::Quick(_))) || self.minds_charger() {
                 let _ = self.to.charge.send(());
             }
         }
         power_source_changed(before, b)
+    }
+    /// whether to look now and then how much reaches the battery (Windows does not tell)
+    fn minds_charger(&self) -> bool {
+        self.st.cfg.alerts.charger && self.visible && self.st.battery.is_some_and(|b| Drip::matters(b.plugged, b.percent))
+    }
+    /// so much reaches the battery
+    fn drip(&mut self, flow: Option<i32>) {
+        let st = &mut self.st;
+        let Some(b) = st.battery.filter(|_| st.cfg.alerts.charger) else { return };
+        let was = st.drip.slow;
+        let news = st.drip.look(b.plugged, b.charging, b.percent, flow, Instant::now());
+        if st.drip.slow != was {
+            self.dirty |= topic::POWER;
+        }
+        if let Some(mw) = flow.filter(|_| news) {
+            let text = match u32::try_from(mw) {
+                Ok(mw) => tr("The battery gets only {}").replace("{}", &crate::ui::amount(mw, 1, "W")),
+                Err(_) => tr("The battery is draining although it is plugged in").to_string(),
+            };
+            self.tell(Island::Status, Subject::Charger, tr("Slow charger"), &text, To::Panel(What::Quick(Quick::Battery)));
+        }
     }
     /// the panel has become brighter or darker, by whatever means
     fn light(&mut self, level: f32) {
@@ -2231,6 +2263,7 @@ impl App {
         if let Some(What::Quick(q @ (Quick::Main | Quick::Power))) = self.panel() {
             self.st.back = *q;
         }
+        self.st.notices.retain(|n| about(&what) != Some(n.island));
         let was = std::mem::take(&mut self.soft);
         let from = from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0));
         self.st.panel_at = from.cx();
@@ -2510,9 +2543,25 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
+        self.say_with(title, body, To::Sender);
+    }
+    fn say_with(&mut self, title: &str, body: &str, to: To) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to });
         crate::uia::announce(self, &format!("{title} {body}"));
+        self.dirty |= topic::NOTES;
+    }
+    /// Let an island say it, or the pill if that one cannot be seen or is what the open panel is about.
+    pub fn tell(&mut self, island: Island, subject: Subject, title: &str, text: &str, to: To) {
+        if self.quiet() {
+            return;
+        }
+        let there = self.screens.iter().any(|s| s.side == Side::Here && s.island(island).is_some());
+        if !there || self.panel().and_then(about) == Some(island) {
+            return self.say_with(title, text, to);
+        }
+        self.st.tell(island, subject, title, text, to, Duration::from_secs(self.st.cfg.alerts.seconds as u64));
+        crate::uia::announce(self, &format!("{title} {text}"));
         self.dirty |= topic::NOTES;
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
@@ -2703,7 +2752,7 @@ impl App {
     fn say_update(&mut self, title: &str, body: &str) {
         self.say(title, body);
         if let Some(t) = &mut self.st.toast {
-            t.to = To::Update;
+            t.to = To::Panel(What::Update);
             t.until += Duration::from_secs(6);
         }
     }
@@ -2780,6 +2829,10 @@ impl App {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
+        }
+        if !now.alerts.charger {
+            self.st.drip = Drip::default();
+            self.dirty |= topic::POWER;
         }
         if was.general.language != now.general.language && self.st.here_name.take().is_some() {
             self.later(Tick::Weather, 0);

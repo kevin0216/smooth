@@ -108,8 +108,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> 
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some(g) if g.island == p.kind => g.size.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
-            _ => bar::H,
+            _ => bar::height(st, p.kind),
         };
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
@@ -117,10 +116,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> 
     placed.into_iter().map(place).collect()
 }
 
-/// Keep the whole row clear, even when a notification makes the pill taller.
+/// Keep the whole row clear, even when a notification makes a part of it taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + bar::reach(st) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = around(ctx, from.cx(), w);
@@ -131,7 +130,7 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 /// Next to the bar, or at the edge where that is not there, in the middle of the screen
 pub fn hanging(st: &State, ctx: Ctx, s: (f32, f32), bar: bool) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { GAP };
-    let inset = if bar { MARGIN + bar::pill_height(st) + gap } else { MARGIN };
+    let inset = if bar { MARGIN + bar::reach(st) + gap } else { MARGIN };
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - s.1 } else { inset };
     rect(((ctx.w - s.0) / 2.0).round(), y, s.0, s.1)
 }
@@ -252,6 +251,22 @@ mod tests {
         }
     }
     #[test]
+    fn an_island_that_tells_something_grows_away_from_the_edge() {
+        use crate::state::{Subject, To};
+        let sh = shared();
+        for edge in [Edge::Bottom, Edge::Top] {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            let before = islands(&st, &sh, &mut ctx, None);
+            st.tell(Island::Status, Subject::Charger, "Slow charger", "", To::Sender, std::time::Duration::from_secs(60));
+            for ((i, was), (_, is)) in before.iter().zip(islands(&st, &sh, &mut ctx, None)) {
+                let more = if *i == Island::Status { bar::NOTICE } else { 0.0 };
+                assert_eq!((is.w >= was.w, is.h), (true, was.h + more), "{i:?}");
+                assert_eq!(if edge == Edge::Bottom { (is.bottom(), was.bottom()) } else { (is.y, was.y) }, if edge == Edge::Bottom { (was.bottom(), was.bottom()) } else { (was.y, was.y) });
+            }
+        }
+    }
+    #[test]
     fn a_panel_for_the_middle_still_covers_its_island() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1454.0, 970.0);
@@ -275,9 +290,13 @@ mod tests {
     }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {
+        use crate::state::{Subject, To};
         let sh = shared();
-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
+        for (w, h, tells) in [(1920.0, 1080.0, false), (1366.0, 768.0, false), (800.0, 600.0, false), (540.0, 960.0, false), (1920.0, 1080.0, true), (1366.0, 768.0, true)] {
             let (mut ctx, mut st) = screen(w, h);
+            if tells {
+                st.tell(Island::Status, Subject::Charger, "Slow charger", "", To::Sender, std::time::Duration::from_secs(60));
+            }
             for edge in [Edge::Bottom, Edge::Top] {
                 st.cfg.bar.edge = edge;
                 let row = islands(&st, &sh, &mut ctx, None);

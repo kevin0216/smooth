@@ -151,7 +151,8 @@ pub fn key(st: &State, w: &What) -> Key {
             },
             String::new(),
         ),
-        What::Island(i) => (format!("{i:?}"), String::new()),
+        // What it always shows stays, only what it tells comes and goes
+        What::Island(i) => (format!("{i:?}"), st.notice(*i).map_or(String::new(), |n| n.id.to_string())),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
@@ -252,6 +253,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
+        What::Island(i) => bar::notice(ui, *i),
         What::Home => home::body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),

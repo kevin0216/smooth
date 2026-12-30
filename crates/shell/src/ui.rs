@@ -216,6 +216,7 @@ pub struct Out {
     pub open: Option<Rect>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    pub flash: Option<Flash>,
     pub thumbs: Vec<(isize, Rect)>,
     /// live pictures with something on them
     pub hand: Option<Hand>,
@@ -228,6 +229,25 @@ pub struct Out {
     /// when the view becomes higher or lower, what is above this keeps to the upper edge of the glass and what is below it to the
     /// lower one. The scrolled part between them grows out of nothing, or shrinks into it
     pub fold: Option<f32>,
+}
+
+impl Out {
+    /// what is on a part of the page has its place on the whole
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        let spots = self.spots.iter_mut().flat_map(|s| [&mut s.r, &mut s.lit]);
+        let more = self.sprites.iter_mut().map(|s| &mut s.r).chain(self.wave.as_mut().map(|w| &mut w.0)).chain(self.flash.as_mut().map(|f| &mut f.r)).chain(self.marquee.as_mut().map(|m| &mut m.0));
+        for r in spots.chain(more) {
+            *r = r.offset(dx, dy);
+        }
+    }
+}
+
+/// a shape that flashes, with its points inside of `r`
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flash {
+    pub r: Rect,
+    pub shape: Vec<(f32, f32)>,
+    pub col: Color,
 }
 
 pub struct Ui<'a, 'p> {
@@ -520,6 +540,15 @@ pub fn draw_badge(p: &Painter, b: &Badge, r: Rect) {
     }
 }
 
+/// a title and what goes with it, as one text for those who listen
+pub fn aloud(title: &str, more: &str) -> String {
+    match title.chars().last() {
+        _ if more.is_empty() => title.into(),
+        Some('.' | '!' | '?' | '…' | '。' | '！' | '？') => format!("{title} {more}"),
+        _ => format!("{title}. {more}"),
+    }
+}
+
 /// a number given in thousandths, with so many digits after the point at most: `2.08`, `3`
 pub fn thousandth(n: u32, digits: i32) -> String {
     let k = 10f64.powi(digits);
@@ -545,4 +574,17 @@ pub fn bytes(n: u64) -> String {
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_that_ends_with_a_mark_gets_no_second_one() {
+        assert_eq!(aloud("Slow charger", "Too weak"), "Slow charger. Too weak");
+        assert_eq!(aloud("Staged 2 commits!", "engine/main"), "Staged 2 commits! engine/main");
+        assert_eq!(aloud("届きましたか？", "はい"), "届きましたか？ はい");
+        assert_eq!(aloud("Pull request opened", ""), "Pull request opened");
+    }
 }

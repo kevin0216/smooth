@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::overlay::Slot;
 use crate::state::{Act, Field, What};
 use crate::surface::Place;
-use crate::ui::Role;
+use crate::ui::{aloud, Role};
 use crate::win::{self, Ev};
 use smooth_core::config::Island;
 use smooth_core::Rect;
@@ -150,7 +150,7 @@ pub fn publish(a: &App) {
     let chosen = method.or_else(|| match a.panel() {
         Some(What::Start) => match a.st.results.get(a.st.selected) {
             Some(h) => Some(h.label()),
-            None => crate::search::note(&a.st).map(|(_, title, more)| if more.is_empty() { title } else { format!("{title}. {more}") }),
+            None => crate::search::note(&a.st).map(|(_, title, more)| aloud(&title, &more)),
         },
         Some(What::Clips) => a.st.clips.get(a.st.selected).and_then(|id| a.st.stash.get(*id)).map(crate::views::clips::title),
         Some(What::Run) => a.st.run.trouble.clone().or_else(|| a.st.run.on().and_then(|i| a.st.run.rows.get(i)).map(|l| l.text.clone())),

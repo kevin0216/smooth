@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_badge, draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views::{self, stays};
 use smooth_compose::glass::{fade, remove, ui_color, zoom};
-use smooth_compose::parts::{soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{soft_edges, Caret, Flash, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
 use smooth_core::color::Color;
@@ -283,6 +283,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    flash: Option<(crate::ui::Flash, Flash)>,
     marquee: Option<(Rect, String, Marquee)>,
     /// the one that is to be seen
     code: Option<Rc<Code>>,
@@ -316,6 +317,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            flash: None,
             marquee: None,
             code: None,
             sprites: HashMap::new(),
@@ -350,9 +352,10 @@ impl Page {
         }
     }
 
-    /// The list that was there fades out under the new one, then goes.
-    fn retire(&mut self, cx: &Cx, old: Body) -> Result<()> {
-        let out = cx.motion.content_out();
+    /// The list that was there fades out under the new one, then goes. `by`: how far the page has moved since
+    fn retire(&mut self, cx: &Cx, old: Body, by: (f32, f32)) -> Result<()> {
+        let (out, at) = (cx.motion.content_out(), px(old.area, cx.scale));
+        old.clip.SetOffset(Vector3 { X: at.x - by.0, Y: at.y - by.1, Z: 0.0 })?;
         fade(&old.clip, None, 0.0, out, Duration::ZERO)?;
         self.gone.push((self.root.clone(), old.clip.cast()?, Instant::now() + out));
         Ok(())
@@ -389,6 +392,11 @@ impl Page {
             glass.hang(&self.root, p.w)?;
             glass.stand(f, p.h)?;
         }
+        // What an island has told leaves from where it was
+        let by = match w {
+            What::Island(_) => (glass.anchor().0 * (was.w - p.w), glass.anchor().1 * (was.h - p.h)),
+            _ => (0.0, 0.0),
+        };
         self.lighten(cx, w, at)?;
         self.parts(cx)?;
         self.sprites(cx)?;
@@ -404,7 +412,7 @@ impl Page {
                         b.scroll = 0.0;
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if let Some(old) = old {
-                            self.retire(cx, old)?;
+                            self.retire(cx, old, by)?;
                         }
                     } else if let Some(old) = old {
                         self.drop_part(&old.clip);
@@ -428,7 +436,7 @@ impl Page {
             None => {
                 if let Some(b) = self.body.take() {
                     if swap {
-                        self.retire(cx, b)?;
+                        self.retire(cx, b, by)?;
                     } else if let Some(s) = cx.motion.panel().filter(|_| folds) {
                         b.squeeze(glass, k, was.h, true)?;
                         self.gone.push((self.root.clone(), b.clip.cast()?, Instant::now() + Duration::from_secs_f32(s.settle(0.01))));
@@ -547,6 +555,16 @@ impl Page {
                 if let Some(w) = self.wave.take() {
                     self.drop_part(&w.2.visual);
                 }
+            }
+        }
+        if self.out.flash.as_ref() != self.flash.as_ref().map(|f| &f.0) {
+            if let Some(f) = self.flash.take() {
+                self.drop_part(&f.1.visual);
+            }
+            if let Some(f) = self.out.flash.clone() {
+                let v = Flash::new(cx.gfx, px(f.r, k), k, &f.shape, f.col)?;
+                kids.InsertAtTop(&v.visual)?;
+                self.flash = Some((f, v));
             }
         }
         match self.out.marquee.clone() {
@@ -1072,6 +1090,13 @@ impl Surface {
         self.torn = false;
         Ok(())
     }
+    /// an island without what it is telling
+    pub fn usual(&self) -> Rect {
+        match (&self.what, self.page.out.body) {
+            (What::Island(_), Some((a, _))) => rect(self.rect.x, self.rect.y + if a.y > 0.0 { 0.0 } else { a.h }, self.rect.w, self.rect.h - a.h),
+            _ => self.rect,
+        }
+    }
     /// A point of the overlay as a point of the page, if it is on this glass.
     pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))
@@ -1087,7 +1112,9 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::Quick;
+    use crate::state::{Quick, Subject, To};
+    use smooth_compose::Backdrop;
+    use smooth_core::config::Island;
     use smooth_core::hotspot::Obstacle;
 
     #[test]
@@ -1106,6 +1133,70 @@ mod tests {
             page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
             let cut = page.chrome.visual.Clip().is_ok();
             assert_eq!((cut, page.foot.is_some()), (barred.is_none(), barred.is_none()), "on: {on}, {barred:?}");
+        }
+    }
+
+    fn cx<'a>(gfx: &'a Rc<Gfx>, st: &'a State, lens: &'a Lens) -> Cx<'a> {
+        Cx { gfx, st, motion: Motion::default(), ctx: Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 }, scale: 1.0, lens }
+    }
+    #[test]
+    fn an_island_keeps_what_it_always_shows_where_it_is() {
+        let (_queue, gfx) = views::paper();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let (lens, style) = (Lens::new(&gfx).unwrap(), GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0).unwrap());
+        for (edge, title) in [Edge::Bottom, Edge::Top].into_iter().flat_map(|e| [(e, "Short"), (e, "So long that the island has to become wider for it")]) {
+            let (mut st, what) = (State::new(Default::default(), look), What::Island(Island::Status));
+            st.cfg.bar.edge = edge;
+            let bottom = edge == Edge::Bottom;
+            let place = |st: &State| {
+                let (w, h) = views::size(st, &gfx.shared, cx(&gfx, st, &lens).ctx, &what);
+                rect(800.0 - (w / 2.0).floor(), if bottom { 1000.0 - h } else { 10.0 }, w, h)
+            };
+            let mut s = Surface::new(&cx(&gfx, &st, &lens), &style, (1920.0, 1080.0), &what, place(&st), (0.5, if bottom { 1.0 } else { 0.0 })).unwrap();
+            let spots = |s: &Surface| s.page.out.spots.iter().map(|x| x.r.offset(s.rect.x, s.rect.y)).collect::<Vec<_>>();
+            let (quiet, all, rest) = (s.rect, spots(&s), s.usual());
+            assert_eq!(rest, quiet);
+
+            st.tell(Island::Status, Subject::Charger, title, "", To::Sender, Duration::from_secs(9));
+            s.update(&cx(&gfx, &st, &lens), &what, place(&st), 0, None).unwrap();
+            assert_eq!((s.rect.h, s.usual().y, s.usual().h), (quiet.h + views::bar::NOTICE, quiet.y, quiet.h), "{edge:?}");
+            assert!(spots(&s).iter().zip(&all).all(|(a, b)| (a.x - b.x).abs() <= 1.0 && (a.y, a.w, a.h) == (b.y, b.w, b.h)), "{title} {edge:?}: {:?} {all:?}", spots(&s));
+            let b = s.page.body.as_ref().unwrap();
+            assert_eq!(s.page.hit(40.0, b.area.cy()), Some(Place::Body(0)));
+            let (clip, page) = (b.clip.clone(), s.rect);
+
+            // It leaves from where it was, although the page is smaller now
+            let was = clip.Offset().unwrap();
+            st.hush(Island::Status);
+            s.update(&cx(&gfx, &st, &lens), &what, place(&st), 0, None).unwrap();
+            assert_eq!((s.rect, spots(&s)), (quiet, all));
+            let (is, by) = (clip.Offset().unwrap(), (page.w - quiet.w) / 2.0);
+            assert_eq!((is.X, is.Y), (was.X - by, was.Y - if bottom { views::bar::NOTICE } else { 0.0 }));
+        }
+    }
+
+    #[test]
+    fn the_bolt_goes_on_flashing_while_the_island_is_painted_again() {
+        let (_queue, gfx) = views::paper();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let (lens, style) = (Lens::new(&gfx).unwrap(), GlassStyle::new(&gfx, Backdrop::Solid, 1.0, 1.0).unwrap());
+        let (mut st, what) = (State::new(Default::default(), look), What::Island(Island::Status));
+        let battery = |percent, plugged| Some(smooth_platform::power::Battery { percent, charging: plugged, plugged, saver: false, minutes: None });
+        (st.battery, st.drip.slow) = (battery(40, true), true);
+        let mut s = Surface::new(&cx(&gfx, &st, &lens), &style, (1920.0, 1080.0), &what, rect(800.0, 990.0, 200.0, 60.0), (0.5, 1.0)).unwrap();
+        let bolt = s.page.flash.as_ref().unwrap().1.visual.clone();
+        for percent in 41..45 {
+            (st.now, st.battery) = (st.now + 60, battery(percent, true));
+            s.update(&cx(&gfx, &st, &lens), &what, s.rect, u32::MAX, None).unwrap();
+            assert!(s.page.flash.as_ref().unwrap().1.visual == bolt && bolt.Parent().is_ok(), "{percent} %");
+        }
+        for (slow, plugged, animations) in [(false, true, true), (true, false, true), (true, true, false)] {
+            (st.drip.slow, st.battery, st.look.animations) = (true, battery(45, true), true);
+            s.update(&cx(&gfx, &st, &lens), &what, s.rect, u32::MAX, None).unwrap();
+            assert!(s.page.flash.is_some());
+            (st.drip.slow, st.battery, st.look.animations) = (slow, battery(45, plugged), animations);
+            s.update(&cx(&gfx, &st, &lens), &what, s.rect, u32::MAX, None).unwrap();
+            assert!(s.page.flash.is_none(), "slow: {slow}, plugged in: {plugged}, animations: {animations}");
         }
     }
 

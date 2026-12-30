@@ -1,5 +1,5 @@
 //! Everything the interface can show, and everything it can ask for.
-use crate::ui::Badge;
+use crate::ui::{aloud, Badge};
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::bubble::About;
@@ -17,6 +17,7 @@ use smooth_core::run::{Entry, Origin};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::turns::{line_up, Turn};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -266,6 +267,9 @@ pub enum Act {
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
+    /// follow what an island tells, or send it away
+    Notice(Island),
+    NoticeDismiss(Island),
     CopyCode,
     Day(Date),
     Month,
@@ -357,9 +361,9 @@ impl Hit {
             self.kind
         }
     }
-    /// for those who listen. A meaning often ends with a dot already
+    /// for those who listen
     pub fn label(&self) -> String {
-        format!("{}. {}", self.title.trim_end_matches('.'), self.about())
+        aloud(&self.title, self.about())
     }
 }
 
@@ -443,7 +447,25 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
-    Update,
+    Panel(What),
+}
+
+/// what a notice is about
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Charger,
+}
+/// something an island tells for a few seconds, next to what it always shows
+#[derive(Clone, Debug)]
+pub struct Notice {
+    pub island: Island,
+    pub about: Subject,
+    pub title: String,
+    pub text: String,
+    pub to: To,
+    /// counts up, so that none is taken for another
+    pub id: u32,
+    pub turn: Turn,
 }
 
 /// What is known about new versions.
@@ -570,6 +592,7 @@ pub struct State {
     pub battery: Option<os::power::Battery>,
     /// what batteries and chargers tell, once somebody has looked
     pub charge: smooth_core::charge::Charge,
+    pub drip: smooth_core::charge::Drip,
     /// page that led to the one about the battery
     pub back: Quick,
     pub thunderbolt: smooth_core::thunderbolt::Thunderbolt,
@@ -592,6 +615,9 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
+    /// what islands tell; the first one for each of them is to be seen
+    pub notices: Vec<Notice>,
+    noticed: u32,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
@@ -701,6 +727,7 @@ impl State {
             method: None,
             battery: None,
             charge: Default::default(),
+            drip: Default::default(),
             back: Quick::Main,
             thunderbolt: Default::default(),
             cellular: Default::default(),
@@ -717,6 +744,8 @@ impl State {
             notes: vec![],
             notes_denied: false,
             toast: None,
+            notices: vec![],
+            noticed: 0,
             code: None,
             shot: None,
             bubble: None,
@@ -974,6 +1003,28 @@ impl State {
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
+    /// what an island is telling
+    pub fn notice(&self, i: Island) -> Option<&Notice> {
+        self.notices.iter().find(|n| n.island == i)
+    }
+    /// Let an island tell something for so long. What it had to say about the same thing is out of date then
+    pub fn tell(&mut self, island: Island, about: Subject, title: &str, text: &str, to: To, time: Duration) {
+        self.notices.retain(|n| (n.island, n.text.as_str()) != (island, text));
+        self.noticed += 1;
+        let turn = Turn::new(time, Instant::now());
+        self.notices.push(Notice { island, about, title: title.into(), text: text.into(), to, id: self.noticed, turn });
+        self.line_up(island);
+    }
+    /// take away what an island is telling
+    pub fn hush(&mut self, i: Island) -> Option<Notice> {
+        let n = self.notices.iter().position(|n| n.island == i)?;
+        let was = self.notices.remove(n);
+        self.line_up(i);
+        Some(was)
+    }
+    fn line_up(&mut self, i: Island) {
+        line_up(self.notices.iter_mut().filter(|n| n.island == i).map(|n| &mut n.turn), Instant::now());
+    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
@@ -992,6 +1043,22 @@ fn named(title: &str) -> &str {
 mod tests {
     use super::*;
     use smooth_core::place::Spot;
+
+    #[test]
+    fn islands_tell_one_thing_after_the_other() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let (a, b) = (Island::Status, Island::Github);
+        for (i, title) in [(a, "one"), (b, "other"), (a, "two")] {
+            st.tell(i, Subject::Charger, title, title, To::Sender, Duration::from_secs(9));
+        }
+        let title = |st: &State, i| st.notice(i).map(|n| n.title.clone()).unwrap_or_default();
+        assert_eq!((title(&st, a), title(&st, b)), ("one".into(), "other".into()));
+        assert!(st.notices[0].turn.until <= st.notices[2].turn.until);
+        assert_eq!(st.hush(a).map(|n| n.title), Some("one".into()));
+        assert_eq!((title(&st, a), title(&st, b)), ("two".into(), "other".into()));
+        st.hush(a);
+        assert!(st.notice(a).is_none() && st.hush(a).is_none());
+    }
 
     #[test]
     fn what_is_typed_for_the_hotspot_stays() {

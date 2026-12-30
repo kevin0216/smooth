@@ -6,7 +6,7 @@ use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::bubble::About;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, short_date, span, tr};
@@ -17,6 +17,8 @@ use smooth_platform::power::Battery;
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// by how much an island grows to tell something
+pub const NOTICE: f32 = 52.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -32,6 +34,14 @@ const BOLT: [(f32, f32); 6] = [(0.64, 0.0), (0.06, 0.57), (0.46, 0.57), (0.36, 1
 const BOLT_SIZE: (f32, f32) = (9.0, 13.4);
 /// battery that is being saved (for a text on a light ground it would be too bright, unlike `warn`)
 const SAVING: Color = smooth_core::color::rgb(0xfac80a);
+/// the bolt of a slow charger
+fn slow(c: &Palette) -> Color {
+    if c.dark {
+        SAVING
+    } else {
+        smooth_core::color::rgb(0xe0a000)
+    }
+}
 
 /// how much processor, memory and disk say about themselves
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,17 +95,25 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    (width(st, sh, ctx, i, Form::Full), height(st, i))
+    let w = width(st, sh, ctx, i, Form::Full);
+    (st.notice(i).map_or(w, |n| w.max(notice_width(sh, n))), height(st, i))
 }
-fn height(st: &State, i: Island) -> f32 {
-    if i == Island::Pill {
-        pill_height(st)
-    } else {
-        H
+pub fn height(st: &State, i: Island) -> f32 {
+    match i {
+        Island::Pill => pill_height(st),
+        _ if st.notice(i).is_some() => H + NOTICE,
+        _ => H,
     }
 }
+/// how high the row is with everything that is being told
+pub fn reach(st: &State) -> f32 {
+    // An island ends as far above the edge of the pill as it is lower than that
+    let told = st.notices.iter().map(|n| (PILL_H - H) / 2.0 + height(st, n.island));
+    told.fold(pill_height(st), f32::max)
+}
+/// width of what an island always shows
 pub fn width(st: &State, sh: &Shared, ctx: Ctx, i: Island, form: Form) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: height(st, i) };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: if i == Island::Pill { pill_height(st) } else { H } };
     island(&mut f, st, ctx, i, form);
     f.x.ceil()
 }
@@ -114,6 +132,26 @@ pub fn pill_height(st: &State) -> f32 {
     }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
+    let (st, ctx, a) = (ui.st, ui.ctx, ui.p.area());
+    if st.notice(i).is_none() {
+        return usual(ui, i, 0.0);
+    }
+    // It stays where it was: at the edge of the screen, and in the middle if the island is wider now
+    let (more, bottom) = (a.h - H, st.cfg.bar.edge == Edge::Bottom);
+    let x = ui.p.snap(rect((a.w - width(st, ui.p.shared(), ctx, i, Form::Full)).max(0.0) / 2.0, 0.0, 1.0, 1.0)).x;
+    let y = if bottom { more } else { 0.0 };
+    let mut out = Out::default();
+    ui.p.inner(rect(0.0, y, a.w, H), |p| {
+        let mut ui = Ui::new(p, st, ctx);
+        usual(&mut ui, i, x);
+        out = ui.out;
+    });
+    out.shift(0.0, y);
+    out.body = Some((rect(0.0, if bottom { 0.0 } else { H }, a.w, more), more));
+    ui.out = out;
+}
+/// what an island always shows, beginning at `x`
+fn usual(ui: &mut Ui, i: Island, x: f32) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let (sh, a) = (ui.p.shared(), ui.p.area());
     let form = form(st, sh, ctx, i, a.w);
@@ -130,7 +168,35 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i, form);
+    island(&mut Flow { ui: Some(ui), sh, c, x, h }, st, ctx, i, form);
+}
+
+fn sign(s: Subject, c: &Palette) -> (char, Color) {
+    match s {
+        Subject::Charger => (g::BOLT, slow(c)),
+    }
+}
+/// room for the words of a notice, which are cut off if they are very long
+fn notice_width(sh: &Shared, n: &Notice) -> f32 {
+    let w = sh.measure(&n.title, 13.5, 600, None).0.max(sh.measure(&n.text, 12.5, 400, None).0);
+    w.clamp(150.0, 330.0).ceil() + 2.0 + 105.0
+}
+/// what an island tells
+pub fn notice(ui: &mut Ui, i: Island) {
+    let (st, c, mut a) = (ui.st, ui.c, ui.p.area());
+    let Some(n) = st.notice(i) else { return };
+    ui.spot(a.inset(6.0, 5.0), &aloud(&n.title, &n.text), 18.0, Act::Notice(i));
+    a.cut_left(13.0);
+    let (glyph, col) = sign(n.about, &c);
+    let tile = a.cut_left(34.0).center(34.0, 34.0);
+    ui.p.fill(tile, 11.0, col.alpha(0.2));
+    ui.p.icon(glyph, tile, 17.0, col);
+    a.cut_left(12.0);
+    a.cut_right(10.0);
+    ui.icon_button(a.cut_right(28.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoticeDismiss(i));
+    a.cut_right(8.0);
+    ui.text(&n.title, rect(a.x, a.cy() - 19.0, a.w, 20.0), 13.5, 600, c.text);
+    ui.text(&n.text, rect(a.x, a.cy() + 1.0, a.w, 18.0), 12.5, 400, c.dim);
 }
 
 /// how busy or full it is, and the sign for it
@@ -173,11 +239,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
                 (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
+                    format!("{}: {}", t.note.app, aloud(&t.note.title, &t.note.body)),
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
-                        To::Update => Act::Open(What::Update),
+                        To::Panel(w) => Act::Open(w.clone()),
                     },
                 )
             }
@@ -309,7 +375,7 @@ pub fn volume_glyph(st: &State) -> char {
 }
 /// battery filled as far as it is charged
 pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
-    let (p, c) = (&ui.p, ui.c);
+    let (p, c, st) = (&ui.p, ui.c, ui.st);
     let (line, level) = match b {
         _ if b.percent <= 10 && !b.plugged => (c.bad, c.bad),
         _ if b.saver => (c.dim, SAVING),
@@ -336,7 +402,13 @@ pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
         let at = body.center(BOLT_SIZE.0, BOLT_SIZE.1);
         let bolt = BOLT.map(|(x, y)| (at.x + x * at.w, at.y + y * at.h));
         p.around(r.inset(-1.0, -1.0), &bolt, 1.0, draw);
-        p.shape(&bolt, c.text);
+        match st.drip.slow {
+            true if st.look.animations => {
+                let r = p.snap(at.inset(-1.0, -1.0));
+                ui.out.flash = Some(Flash { r, shape: bolt.iter().map(|(x, y)| (x - r.x, y - r.y)).collect(), col: slow(&c) });
+            }
+            dripping => p.shape(&bolt, if dripping { slow(&c) } else { c.text }),
+        }
     } else {
         draw();
     }

@@ -401,6 +401,28 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Quick(Quick::Main)
         }
+        "battery-slow" | "battery-slow-home" => {
+            let b = st.battery.as_mut()?;
+            (b.charging, b.plugged, b.minutes) = (true, true, None);
+            st.look.animations = value != "still";
+            // Told once it has been like this for a while
+            let from = Instant::now() - Duration::from_secs(120);
+            st.drip.look(true, true, b.percent, Some(2400), from);
+            st.drip.look(true, true, b.percent, Some(2400), Instant::now());
+            if name == "battery-slow-home" {
+                return Some(vec![What::Quick(Quick::Main)]);
+            }
+            let text = tr("The battery gets only {}").replace("{}", &amount(2400, 1, "W"));
+            st.tell(Island::Status, Subject::Charger, tr("Slow charger"), &text, To::Panel(What::Quick(Quick::Battery)), Duration::from_secs(60));
+            match value {
+                "alone" => What::Island(Island::Status),
+                "top" => {
+                    st.cfg.bar.edge = smooth_core::config::Edge::Top;
+                    What::Island(Island::Status)
+                }
+                _ => return Some(vec![]),
+            }
+        }
         "battery-charging" | "battery-saving" | "battery-saving-charging" | "battery-below" | "battery-below-charging" => {
             let b = st.battery.as_mut()?;
             (b.plugged, b.saver) = (name.ends_with("charging"), name.contains("saving"));
@@ -685,6 +707,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
+        }
+        if let Some(f) = &out.flash {
+            p.inner(f.r, |p| p.shape(&f.shape, f.col));
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);

@@ -232,6 +232,31 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     strip.visual.SetBrush(&b)
 }
 
+/// a shape that flashes to be noticed
+pub struct Flash {
+    pub visual: SpriteVisual,
+    _shape: Layer,
+}
+impl Flash {
+    /// `r` in pixels, the points in units of the interface
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, shape: &[(f32, f32)], col: Color) -> Result<Flash> {
+        let layer = gfx.layer()?;
+        layer.paint(r.w / scale, r.h / scale, scale, |p| p.shape(shape, col))?;
+        let visual = layer.visual.clone();
+        visual.SetOffset(v3(r.x, r.y))?;
+        // There for longer than it is gone, and never quite gone
+        let c = &gfx.compositor;
+        let (a, ease) = (c.CreateScalarKeyFrameAnimation()?, c.CreateCubicBezierEasingFunction(v2(0.4, 0.0), v2(0.6, 1.0))?);
+        for (at, opacity) in [(0.0, 1.0), (0.4, 1.0), (0.65, 0.1), (0.9, 1.0), (1.0, 1.0)] {
+            a.InsertKeyFrameWithEasingFunction(at, opacity, &ease)?;
+        }
+        a.SetDuration(span(Duration::from_millis(1300)))?;
+        a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        visual.StartAnimation(h!("Opacity"), &a)?;
+        Ok(Flash { visual, _shape: layer })
+    }
+}
+
 /// The blinking line in a text field.
 pub struct Caret {
     pub visual: SpriteVisual,

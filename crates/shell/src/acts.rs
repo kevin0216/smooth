@@ -59,6 +59,7 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
+                self.st.toast.take_if(|t| t.to == To::Panel(w.clone()));
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
@@ -232,6 +233,17 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Notice(i) => {
+                let told = self.st.hush(i);
+                self.dirty |= topic::NOTES;
+                if let Some(To::Panel(w)) = told.map(|n| n.to) {
+                    self.open(w, Some(at.monitor), None);
+                }
+            }
+            Act::NoticeDismiss(i) => {
+                self.st.hush(i);
+                self.dirty |= topic::NOTES;
+            }
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
