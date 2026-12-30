@@ -30,6 +30,7 @@ use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use smooth_platform::net::Wants;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -836,7 +837,15 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
-    let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
+    let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi {
+        ssid: s.into(),
+        signal,
+        secure,
+        wants: if secure { Wants::Password } else { Wants::Nothing },
+        known,
+        connected,
+        ..Default::default()
+    };
     let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
     st.net = os::net::Net {
         online: true,
@@ -850,6 +859,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         blocked: false,
         mobile: Some(smooth_core::mobile::Mobile { on: true, name: "Skyline".into(), kind: "5G", bars: 4, registered: true, connected: true, ..Default::default() }),
         airplane: Some(false),
+        joining: None,
         failed: Some("Harbour Guest".into()),
         devices: vec![bt("Headphones", true, Some(80)), bt("Keyboard", false, None)],
     };

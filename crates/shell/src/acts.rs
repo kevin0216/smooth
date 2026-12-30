@@ -11,6 +11,7 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::wifi::Login;
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, ime, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -637,7 +638,8 @@ impl App {
             }
             Field::WifiPassword => {
                 if let Some(ssid) = self.st.wifi_ask.take() {
-                    let _ = self.to.net.send(net::Cmd::Connect(ssid, Some(self.st.draft(f).to_string())));
+                    let login = Login { password: self.st.draft(f).to_string(), ..Default::default() };
+                    let _ = self.to.net.send(net::Cmd::Connect(ssid, Some(login)));
                 }
                 clear(self);
                 self.set_field(None);
