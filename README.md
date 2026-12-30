@@ -80,11 +80,17 @@ by itself. They come from what other programs keep on your computer: [T3 Code](h
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
+**GitHub.** Its island shows your contributions, with the account GitHub Desktop, Git or the GitHub CLI has signed in with on this
+computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
+GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
+branch, the pull request or what the notification is about on GitHub.
+
 **Quick settings** hold Wi-Fi, Bluetooth, mobile data, a mobile hotspot, airplane mode, input methods, sound output, a volume for every app,
 brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
 The headphones or speakers beside the volume are a button that changes where the sound goes.
-A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. On computers with Thunderbolt
-or USB4, the bolt in the same row shows the controller and what is connected to it.
+A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. If hardly anything reaches the
+battery although it is plugged in, the bar says so, and the bolt in the battery flashes in yellow. On computers with Thunderbolt or USB4, the
+bolt in the same row shows the controller and what is connected to it.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
@@ -211,7 +217,7 @@ else talks to the network only once you switch it on or ask for it:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
-| GitHub activity | your public contributions page, once you enter a user name |
+| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your contributions, your newest pull requests and your notifications. Without an account, only for the public contributions of the name you type |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
@@ -222,6 +228,10 @@ leaves out what password managers mark as private. AI plan limits come from file
 your computer and from the status line of Claude Code, which you can connect and disconnect in the settings; Smooth never
 signs in anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
+
+The token for GitHub is the one GitHub Desktop, Git or the GitHub CLI keeps in the Credential Manager of Windows. Smooth reads it
+whenever it asks, does not keep it, and changes nothing with it. *Settings → Weather and accounts → GitHub account of this PC* turns
+this off. Commits and pushes are noticed on your computer, from the logs Git keeps in each repository, and nobody hears of them.
 
 ## Limits from anywhere
 
@@ -275,7 +285,8 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
   battery, laptop brightness, joining a Wi-Fi network.
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
-  is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part.
+  is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part,
+  and pull requests and notifications of GitHub only with answers that were made up.
 - Not tried at all: touch screens, games in exclusive full screen, ARM64, the details of the network with a modem that is not by Qualcomm, signing in
   to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code. Windows accepts what Smooth saves for
   such networks, though, and other programs can read the code.

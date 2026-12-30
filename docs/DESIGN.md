@@ -215,6 +215,19 @@ rings before anybody has to go. Which form an island has follows from the width 
 An island that grows into a panel pushes the others aside. It gives way first (`hold_for`), as long as it covers the place it has come from. Then
 the gauges shrink, and only then does the outermost island leave.
 
+## What islands tell
+
+An island can tell something for a few seconds (`State::tell`), such as that the charger is weak or that something was pushed. It grows away from the edge
+of the screen, and what it always shows stays where it was, to within a pixel: whoever is about to click the clock still hits it. What is told is content of
+its own (`views::key` has its number), so it fades in while the rest is only painted again. When it is over, it fades where it was (`Page::retire`).
+
+Several notices of one island take turns (`core/turns.rs`). Each stays for two and a half seconds at least while others wait, and the last one as long as
+a notification does. A newer word about the same thing takes the place of the older one. If nobody can see the island, or if its panel is open, the pill says
+it instead. While *Do not disturb* or a focus is on, nobody does.
+
+The bolt that flashes is a shape of the compositor with an animation that repeats (`compose/parts.rs`, `Flash`). The program sleeps meanwhile. Where Windows
+shows no animations, the bolt is only yellow.
+
 ## Handing on the keyboard
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
@@ -493,6 +506,11 @@ version of Windows changes it, the ports are missing and the rest stays. The vol
 
 Who made a charger is unknown to Windows, and one with a round plug says nothing at all.
 
+Windows does not tell when hardly anything reaches the battery either. So the driver is asked once a minute, but only while the computer is plugged in,
+the battery is not nearly full and the screen is on. `Drip` in `core/charge.rs` decides: less than 3 W for about two minutes is slow, and it is over from
+4 W on, so that it does not change its mind all the time. A battery that is not being charged at all does not count, since Windows and some makers stop
+at 80 % on purpose. One that loses charge at the plug does. It is told once each time the charger is plugged in.
+
 ## Thunderbolt and USB4
 
 Windows lists every router as a device: the one in the computer, and one for each thing that is connected. Their maker, their speed and the number of
@@ -552,7 +570,41 @@ everybody makes one, which is for one account and needs no check. `core/google.r
 - If the sign-in has ended, Home says so, and what was known stays. If Google cannot be reached, only the latter happens.
 - Whoever signs in, stops or disconnects takes a new number (`TURN`). An answer that was asked for under an older one is dropped.
 
-Requests to Google carry a pass, so they are not redirected (`web::ask`).
+Requests to Google carry a pass, so they are not redirected (`web::converse`).
+
+## GitHub
+
+`core/github.rs` knows what to ask GitHub for and what the answers mean, `core/repos.rs` reads what Git writes down, and `shell/github.rs` puts the two
+together. Without the island on the bar nobody signs in for it. While the screen is off or a game is running, only the contributions are looked at, once an hour.
+
+**The account.** GitHub Desktop, the Credential Manager of Git and the GitHub CLI keep their tokens in the Credential Manager of Windows, each under a name
+of its own. `platform/vault.rs` reads what is under these names and nothing else. The token is read anew for each question and forgotten afterwards. It is
+never written down, and goes only to `api.github.com`. If GitHub does not take it, its SHA-256 sum is remembered until the program ends, so that it is not
+tried again, and the next one gets its turn.
+
+- One question in GraphQL brings the name, the contributions of a year and the newest pull requests: every five minutes, and every minute for ten minutes
+  after a push, when somebody may open one.
+- Notifications are asked for every minute, or less often if GitHub wants that (`X-Poll-Interval`), and with the time of the last change, so the answer is
+  mostly that nothing has changed. After five minutes without a key or the pointer nobody asks.
+- What is in the first answer is not news. After that, what is newer than everything before is (`Heard`).
+
+**Commits and pushes** happen on this computer, so GitHub need not be asked. Git writes every change of a branch into a log. To be told about changes in
+these folders one has to keep them open, and then Windows refuses to rename or delete the repository. So `platform/repos.rs` looks at the size and the time of the logs
+every three seconds: in the eight repositories something has happened in last, and in the others every half minute. This happens on a thread of its own.
+A new line in the log of `HEAD` can be a commit, and `update by push` in that of a remote branch is a push. Second trees of a repository have a `HEAD` of
+their own.
+
+How many commits wait cannot be read from the logs after a merge or a rebase. Git itself is asked, once after a commit
+(`git rev-list --count HEAD --not --remotes`), and is not allowed to go online for that. Newer versions of Git can keep branches and logs in tables
+(`reftable`), which only Git reads. There it is asked for the log too, whenever the list of the tables has changed.
+
+Git should not be used in a repository one does not trust, such as one out of an archive: its settings can lead Git to other files and to other computers. So it is
+only asked where somebody has used it since Smooth has first seen the repository, and never where the settings lead elsewhere (`Repo::harmless`). There the
+lines of the log are counted instead, and with tables nothing is told.
+
+Repositories are looked for in the folders of the user, five levels deep, and on the disks of the computer, three levels deep. This is done again every
+ten minutes, and beside those that are known as soon as something changes there. What is hidden or would have to be fetched from a cloud first is left out. Only repositories with a
+remote on github.com count. Names in their files become parts of paths, so only what Git allows as a name gets through, and no path leads to another computer.
 
 ## Limits and faces
 
@@ -613,7 +665,7 @@ A running program cannot be overwritten, but it can be renamed. So:
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
 GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
-it signs in by itself, and Smooth never sees a token.
+it signs in by itself, so Smooth needs no token for this.
 
 ## Files
 
@@ -639,7 +691,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

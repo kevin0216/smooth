@@ -33,6 +33,12 @@ those who use Smooth: what they will notice, in plain words.
 - The weather can be that of the place you are at, and changes when you go somewhere else. Turn on "Based on location" under Settings → Weather and
   accounts. Windows has to share your location with programs for that. Open-Meteo and Photon, which knows the name of the town, are told where you are,
   but only to about a kilometre.
+- The island of GitHub uses the account GitHub Desktop, Git or the GitHub CLI has signed in with on your computer, so you need not type a name any
+  more. When you commit or push, open a pull request, or get a notification from GitHub, the island grows and says so. A click opens it on GitHub.
+  To keep it quiet, turn off "GitHub" under Settings → Notifications. To leave the account alone, turn off "GitHub account of this PC" under
+  Settings → Weather and accounts.
+- A charger that is too weak is pointed out: if the battery gets less than 3 W for two minutes, the bar says so, and the bolt in the battery flashes in
+  yellow until that gets better. The switch is "Slow charger" under Settings → Notifications.
 - The panel with your AI limits has a button "Refresh now". How often Smooth looks at them by itself is up to you, from every minute to every
   half hour: "Update interval" under Settings → AI limits.
 - The pill shows the brightness when you press its keys, as it does for the volume, and the bubble of Windows stays away. To have that one
