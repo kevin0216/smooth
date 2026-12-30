@@ -26,9 +26,9 @@ Hover over a player on the bar to play, pause or skip tracks from its window pre
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
 to hide these controls.
 
-**It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
-light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
-three speeds.
+**It answers to the touch.** Icons give way when pressed, hop when they open something, until its window is there, and dip
+when it is minimised. Buttons light up from the point of the click, islands rise to meet the pointer. There is a calm style
+without the bounces, and three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a change of volume or brightness, a microphone or camera in use, a login code to copy. Click it and it
@@ -209,7 +209,7 @@ else talks to the network only once you switch it on or ask for it:
 | | |
 |---|---|
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
-| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
@@ -238,6 +238,12 @@ can put a limit on the bar:
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
 may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as often as *Update interval* on the same
 page says, an address every five minutes at most.
+
+## Weather
+
+*Settings → Weather and accounts* has the weather of a town you choose, or with *Based on location* that of wherever you are. For this, Windows is asked
+where the computer is: every half hour, when it wakes up, and when it gets into another network. Windows asks you once whether Smooth may know that.
+Smooth asks the service Photon what the town is called, once for every place you come to. If it does not answer, the title is *Current location*.
 
 ## Calendars
 
@@ -291,7 +297,8 @@ The film and the banner above are code too: see [`film`](film).
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Meanings of words by
-[Wiktionary](https://en.wiktionary.org), CC BY-SA 4.0.
+MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Names of places by
+[Photon](https://photon.komoot.io), from data of [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL.
+Meanings of words by [Wiktionary](https://en.wiktionary.org), CC BY-SA 4.0.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

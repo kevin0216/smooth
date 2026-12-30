@@ -71,8 +71,9 @@ Four things move on layers of their own, so that they never have to know about e
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
   pointer is. A carrier that is called back halfway turns around where it is.
-- An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
-  and hops.
+- An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click,
+  hops, and dips when a window goes into it. The list of windows tells of that, whoever has minimised it. A click that does so has its dip at once,
+  and notes it in the list, so that there is no second one.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
 - A QR code is painted once, as it is in the end. On top of it is a cover with the colours from before, which goes away dot by dot (`play::dissolve`).
   How opaque a pixel of the cover is says when that is its turn, and the compositor lowers a single number for all of them.
@@ -509,6 +510,27 @@ is, and so is the icon.
 When something is plugged in, Windows only says that the devices have changed. The list is read then if quick settings are open. While one of the two
 pages is open, it is read every two seconds, because speeds and voltages change without a word.
 
+## Weather that follows the computer
+
+`platform/location.rs` asks Windows where the computer is, and `core/place.rs` decides what to make of the answer. Windows could also tell by itself
+whenever it has moved, but would have to look all the time for that. So it is asked: together with the weather every half hour, four seconds after the
+network has become another one, eight seconds after a standstill, and ten minutes after a journey, which may not be over yet. If Windows does not know,
+it is asked again after a minute, then after two, four, eight and sixteen.
+
+A computer is never found at quite the same point twice. So what is nearer than three kilometres, or nearer than the answer is exact, is no journey.
+If Windows has lost the place, the last one is still the best guess. The weather of the old place stays until that of the new one is there.
+
+Others get the coordinates with two decimals, which is about a kilometre: Open-Meteo for the weather, and Photon, a service of komoot with the data of
+OpenStreetMap, for the name of the town. It is asked once for every place, and once more with the next weather if it did not answer. Until then the title
+is *Current location*. Photon speaks only a few languages, so the search for towns, the one behind the settings, says how the user calls the town
+(`Spot::inside` picks the right one of that name). Neither the place nor its name is written to the disk.
+
+The service of OpenStreetMap itself (Nominatim) would know more languages, but asks programs not to use it like this.
+
+Whether Windows allows it can be looked up without making it ask (`AppCapability`). It asks the user only when they have just switched this on, and once for
+each program. If the answer was no, there is no weather, and the settings say why. While they do, and for five minutes after, there is a look every three
+seconds: the user may be in the settings of Windows to change that.
+
 ## Calendars
 
 Events come from three places, one after the other: the calendar of Windows, a Google account, and addresses. Each sends its own list, and
@@ -617,7 +639,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

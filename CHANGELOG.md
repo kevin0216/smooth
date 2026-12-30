@@ -30,6 +30,9 @@ those who use Smooth: what they will notice, in plain words.
 - Quick settings have a switch for the mobile hotspot, which shares your connection with other devices over Wi-Fi. Its page shows the name of the
   network, its password and who is in it, and you can change the name, the password and the band there. While it is on, there is a QR code too:
   a phone that looks at it with its camera joins without any typing. If your provider does not allow sharing, it says so.
+- The weather can be that of the place you are at, and changes when you go somewhere else. Turn on "Based on location" under Settings → Weather and
+  accounts. Windows has to share your location with programs for that. Open-Meteo and Photon, which knows the name of the town, are told where you are,
+  but only to about a kilometre.
 - The panel with your AI limits has a button "Refresh now". How often Smooth looks at them by itself is up to you, from every minute to every
   half hour: "Update interval" under Settings → AI limits.
 - The pill shows the brightness when you press its keys, as it does for the volume, and the bubble of Windows stays away. To have that one
@@ -69,6 +72,7 @@ those who use Smooth: what they will notice, in plain words.
   and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
 - Apps the bar has no room for show their windows too. Click the three dots, rest the pointer on an app, and choose the window you want. You can
   also close windows there, or drag one to where it should go.
+- An app on the bar dips when one of its windows is minimised, also when you do that at the window itself.
 - The clock on the bar has two lines: the time, and below it the date with its weekday, such as 12/27 (Sun).
 - The battery on the bar is larger and easier to read. It is green with a large bolt while it charges, red when it is almost empty, and
   yellow while Windows saves energy, plugged in or not.
