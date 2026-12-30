@@ -1,0 +1,252 @@
+//! What GitHub tells about the account that other programs have signed in with on this computer. It is only asked, nothing is changed there.
+use crate::date::Date;
+use crate::i18n::tr;
+use serde_json::{json, Value};
+
+/// the only place that ever gets to see the token
+const API: &str = "https://api.github.com/";
+const PAGE: &str = "https://github.com/";
+
+/// How the names begin under which GitHub Desktop, Git and the GitHub CLI keep what they have signed in with. The one that
+/// may see the most comes first
+pub const KEPT: [&str; 3] = ["GitHub - https://api.github.com/", "git:https://github.com", "gh:github.com:"];
+
+/// the tokens in what was kept under names that begin like that
+pub fn tokens(kept: Vec<(String, Vec<u8>)>) -> Vec<String> {
+    let ours = |name: &str| KEPT.iter().any(|k| name.strip_prefix(k).is_some_and(|rest| !k.ends_with("com") || matches!(rest, "" | "/")));
+    let mut all: Vec<String> = vec![];
+    for t in kept.into_iter().filter(|k| ours(&k.0)).filter_map(|k| token(&k.1)) {
+        if !all.contains(&t) {
+            all.push(t);
+        }
+    }
+    all
+}
+/// Some write it in UTF-16. An old password is none
+fn token(secret: &[u8]) -> Option<String> {
+    let plain: Vec<u8> = if secret.contains(&0) { secret.iter().copied().step_by(2).collect() } else { secret.to_vec() };
+    let t = String::from_utf8(plain).ok()?;
+    let form = ["gho_", "ghp_", "ghu_", "github_pat_"].iter().any(|p| t.starts_with(p)) || t.len() == 40 && t.bytes().all(|b| b.is_ascii_hexdigit());
+    (form && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))).then_some(t)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pull {
+    /// owner/name
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub made: String,
+}
+impl Pull {
+    pub fn page(&self) -> String {
+        format!("{PAGE}{}/pull/{}", self.repo, self.number)
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Overview {
+    pub login: String,
+    /// day, level 0–4 and number, oldest first
+    pub days: Vec<(Date, u8, u32)>,
+    /// the newest ones this person has opened
+    pub pulls: Vec<Pull>,
+}
+impl Overview {
+    /// where to ask for it, and what
+    pub fn question() -> (String, String) {
+        let q = "{viewer{login contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount contributionLevel}}}}\
+                 pullRequests(first:5,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title createdAt repository{nameWithOwner}}}}}";
+        (format!("{API}graphql"), json!({ "query": q }).to_string())
+    }
+    pub fn read(text: &str) -> Option<Overview> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        let me = v.pointer("/data/viewer")?;
+        let list = |v: &Value, at: &str| v.pointer(at).and_then(Value::as_array).cloned().unwrap_or_default();
+        let day = |d: &Value| {
+            let level = ["NONE", "FIRST_QUARTILE", "SECOND_QUARTILE", "THIRD_QUARTILE", "FOURTH_QUARTILE"].iter().position(|l| d["contributionLevel"] == *l)?;
+            Some((Date::parse(d["date"].as_str()?)?, level as u8, u32::try_from(d["contributionCount"].as_u64()?).ok()?))
+        };
+        let pull = |p: &Value| {
+            let repo = p.pointer("/repository/nameWithOwner").and_then(Value::as_str).filter(|r| is_repo(r))?;
+            Some(Pull { repo: repo.into(), number: p["number"].as_u64()?, title: p["title"].as_str()?.into(), made: p["createdAt"].as_str()?.into() })
+        };
+        let weeks = list(me, "/contributionsCollection/contributionCalendar/weeks");
+        let mut days: Vec<_> = weeks.iter().flat_map(|w| list(w, "/contributionDays")).filter_map(|d| day(&d)).collect();
+        days.sort();
+        Some(Overview { login: me["login"].as_str()?.into(), days, pulls: list(me, "/pullRequests/nodes").iter().filter_map(pull).collect() })
+    }
+}
+
+/// `owner/name`, and nothing that could lead elsewhere
+pub(crate) fn is_repo(s: &str) -> bool {
+    let fine = |p: &str| !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    s.split_once('/').is_some_and(|(owner, name)| fine(owner) && fine(name))
+}
+/// the page of a branch
+pub fn branch_page(repo: &str, branch: &str) -> String {
+    format!("{PAGE}{repo}/tree/{}", branch.split('/').map(crate::search::encode).collect::<Vec<_>>().join("/"))
+}
+
+/// something GitHub wants to be noticed
+#[derive(Clone, Debug, PartialEq)]
+pub struct News {
+    pub repo: String,
+    pub title: String,
+    /// what it is about, and why one hears of it, in the words of GitHub
+    kind: String,
+    reason: String,
+    pub at: String,
+    pub page: String,
+}
+impl News {
+    /// where to ask for them
+    pub fn place() -> String {
+        format!("{API}notifications")
+    }
+    /// where all of them are
+    pub fn all() -> String {
+        format!("{PAGE}notifications")
+    }
+    pub fn read(text: &str) -> Option<Vec<News>> {
+        let v: Vec<Value> = serde_json::from_str(text).ok()?;
+        let one = |t: &Value| {
+            let (s, word) = (&t["subject"], |v: &Value| v.as_str().unwrap_or_default().to_string());
+            let repo = t.pointer("/repository/full_name").and_then(Value::as_str).filter(|r| is_repo(r))?;
+            let kind = word(&s["type"]);
+            let page = page(repo, &kind, &word(&s["url"]), &word(&s["latest_comment_url"]));
+            Some(News { repo: repo.into(), title: word(&s["title"]), kind, reason: word(&t["reason"]), at: word(&t["updated_at"]), page })
+        };
+        Some(v.iter().filter(|t| t["unread"] != false).filter_map(one).collect())
+    }
+    /// why one hears of it, or else what it is about
+    pub fn why(&self) -> &'static str {
+        match (self.reason.as_str(), self.kind.as_str()) {
+            ("review_requested" | "approval_requested", _) => tr("Your review is wanted"),
+            ("mention" | "team_mention", _) => tr("You were mentioned"),
+            ("assign", _) => tr("Assigned to you"),
+            ("security_alert", _) => tr("Security alert"),
+            (_, "PullRequest") => tr("Pull request"),
+            (_, "Issue") => tr("Issue"),
+            (_, "Release") => tr("Release"),
+            (_, "Discussion") => tr("Discussion"),
+            _ => "",
+        }
+    }
+}
+/// The page for people about something only the address for programs is told of
+fn page(repo: &str, kind: &str, url: &str, comment: &str) -> String {
+    let last = |u: &str, before: &str| u.strip_prefix(API)?.rsplit_once(before).map(|x| x.1).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric())).map(String::from);
+    let rest = match kind {
+        "PullRequest" => last(url, "/pulls/").map(|n| format!("pull/{n}")),
+        "Issue" => last(url, "/issues/").map(|n| format!("issues/{n}")),
+        "Commit" => last(url, "/commits/").map(|n| format!("commit/{n}")),
+        "Release" => Some("releases".into()),
+        "Discussion" => Some("discussions".into()),
+        "CheckSuite" | "WorkflowRun" => Some("actions".into()),
+        "RepositoryInvitation" => Some("invitations".into()),
+        _ => None,
+    };
+    let newest = last(comment, "/issues/comments/").filter(|_| matches!(kind, "PullRequest" | "Issue")).map(|n| format!("#issuecomment-{n}"));
+    match rest {
+        Some(r) => format!("{PAGE}{repo}/{r}{}", newest.unwrap_or_default()),
+        None => format!("{PAGE}{repo}"),
+    }
+}
+
+/// up to when everything was heard of. The times of GitHub are all written alike, so the later one is the greater one
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heard(Option<String>);
+impl Heard {
+    /// what has come since the last time, the oldest first. The first time nobody can say what is new
+    pub fn fresh<T>(&mut self, mut all: Vec<T>, at: impl Fn(&T) -> &str) -> Vec<T> {
+        all.sort_by(|a, b| at(a).cmp(at(b)));
+        let before = self.0.clone();
+        let last = all.last().map_or("", |t| at(t));
+        if before.as_deref().is_none_or(|b| last > b) {
+            self.0 = Some(last.into());
+        }
+        all.retain(|t| before.as_deref().is_some_and(|b| at(t) > b));
+        all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_read_however_it_was_kept() {
+        let wide = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        let kept = |name: &str, secret: Vec<u8>| (name.to_string(), secret);
+        let (desktop, git) = ("GitHub - https://api.github.com/ada", "git:https://github.com");
+        assert_eq!(tokens(vec![kept(desktop, b"gho_a1".to_vec()), kept(git, wide("gho_b2")), kept("gh:github.com:", b"gho_b2".to_vec())]), ["gho_a1", "gho_b2"]);
+        assert_eq!(tokens(vec![kept("git:https://github.com/", wide(&"0f".repeat(20)))]), ["0f".repeat(20)]);
+        for (name, secret) in [
+            ("git:https://github.company.com", b"gho_a1".to_vec()),
+            ("git:https://gitlab.com", b"gho_a1".to_vec()),
+            (git, wide("my old password")),
+            (git, b"gho_a\r\nCookie: x".to_vec()),
+            (git, vec![0xff, 0xfe, 0x00]),
+            (git, vec![]),
+        ] {
+            assert!(tokens(vec![kept(name, secret)]).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_account_tells_its_days_and_pull_requests() {
+        let (at, q) = Overview::question();
+        assert!(at == "https://api.github.com/graphql" && serde_json::from_str::<Value>(&q).unwrap()["query"].as_str().unwrap().matches('{').count() == q.matches('}').count() - 1);
+        let o = Overview::read(
+            r#"{"data":{"viewer":{"login":"ada","contributionsCollection":{"contributionCalendar":{"weeks":[
+              {"contributionDays":[{"date":"2026-12-29","contributionCount":13,"contributionLevel":"THIRD_QUARTILE"},{"date":"2026-12-28","contributionCount":0,"contributionLevel":"NONE"}]}]}},
+              "pullRequests":{"nodes":[null,{"number":7,"title":"Faster engine","createdAt":"2026-12-29T10:00:00Z","repository":{"nameWithOwner":"ada/engine"}},
+              {"number":8,"title":"x","createdAt":"2026-12-29T10:00:00Z","repository":{"nameWithOwner":"../../evil"}}]}}}}"#,
+        )
+        .unwrap();
+        assert_eq!((o.login.as_str(), &o.days[..]), ("ada", &[(Date::new(2026, 12, 28), 0, 0), (Date::new(2026, 12, 29), 3, 13)][..]));
+        assert_eq!(o.pulls.iter().map(Pull::page).collect::<Vec<_>>(), ["https://github.com/ada/engine/pull/7"]);
+        assert_eq!(Overview::read(r#"{"data":null,"errors":[{"message":"no"}]}"#), None);
+    }
+
+    #[test]
+    fn a_notification_leads_to_its_page() {
+        let all = |kind: &str, url: &str, comment: &str, reason: &str| {
+            let t = json!([{"unread": true, "reason": reason, "updated_at": "2026-12-30T09:00:00Z", "repository": {"full_name": "ada/engine"},
+                "subject": {"title": "Notes", "url": url, "latest_comment_url": comment, "type": kind}}]);
+            News::read(&t.to_string()).unwrap().remove(0)
+        };
+        let api = |s: &str| format!("https://api.github.com/repos/ada/engine/{s}");
+        for (kind, url, comment, to) in [
+            ("PullRequest", api("pulls/5"), api("pulls/5"), "/pull/5"),
+            ("Issue", api("issues/6"), api("issues/comments/99"), "/issues/6#issuecomment-99"),
+            ("Commit", api("commits/0af1"), String::new(), "/commit/0af1"),
+            ("CheckSuite", String::new(), String::new(), "/actions"),
+            ("Issue", "https://example.com/repos/ada/engine/issues/6".into(), String::new(), ""),
+            ("Something new", api("things/1"), String::new(), ""),
+        ] {
+            assert_eq!(all(kind, &url, &comment, "").page, format!("https://github.com/ada/engine{to}"), "{kind}");
+        }
+        assert_eq!(
+            ["review_requested", "mention", "subscribed", "ci_activity"].map(|r| all("PullRequest", "", "", r).why()),
+            ["Your review is wanted", "You were mentioned", "Pull request", "Pull request"]
+        );
+        assert_eq!(all("CheckSuite", "", "", "ci_activity").why(), "");
+        assert_eq!(News::read(r#"[{"unread":false,"repository":{"full_name":"a/b"}},{"repository":{"full_name":"a"}}]"#), Some(vec![]));
+        assert_eq!(News::read(r#"{"message":"Bad credentials"}"#), None);
+        assert_eq!(branch_page("ada/engine", "fix/ä b"), "https://github.com/ada/engine/tree/fix/%C3%A4%20b");
+    }
+
+    #[test]
+    fn only_what_came_later_is_new() {
+        let mut heard = Heard::default();
+        let mut new = |v: &[&'static str]| heard.fresh(v.to_vec(), |s| s);
+        assert!(new(&["2026-12-30T09:00:00Z", "2026-12-29T09:00:00Z"]).is_empty(), "all of it was there before");
+        assert!(new(&["2026-12-30T09:00:00Z"]).is_empty());
+        assert_eq!(new(&["2026-12-30T09:05:00Z", "2026-12-30T09:01:00Z", "2026-12-30T09:00:00Z"]), ["2026-12-30T09:01:00Z", "2026-12-30T09:05:00Z"]);
+        assert!(new(&[]).is_empty() && new(&["2026-12-30T09:05:00Z"]).is_empty(), "what is read and comes back is not new");
+        let mut nothing = Heard::default();
+        assert!(nothing.fresh(Vec::<&str>::new(), |s| s).is_empty());
+        assert_eq!(nothing.fresh(vec!["2026-12-30T09:05:00Z"], |s| s).len(), 1);
+    }
+}
