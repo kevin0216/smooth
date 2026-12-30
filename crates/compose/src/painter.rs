@@ -250,7 +250,12 @@ impl<'a> Painter<'a> {
         }
         let q = radius.min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
-            unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+            // There may be hundreds of sharp ones, and they are much less work
+            if q == 0.0 {
+                unsafe { self.dc.FillRectangle(&r(a), &b) }
+            } else {
+                unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+            }
         }
     }
     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {

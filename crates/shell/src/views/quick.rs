@@ -4,12 +4,13 @@ use super::details;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_compose::Painter;
+use smooth_compose::{Align, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
 use smooth_core::hotspot::{Band, Flaw, Obstacle};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::ime::Method;
 use smooth_core::mobile::Mobile;
+use smooth_core::qr::Code;
 use smooth_core::{rect, Rect};
 use smooth_platform::net::{Net, Wants, Wifi};
 use smooth_platform::power::{Battery, Mode};
@@ -21,6 +22,8 @@ const TRAY_COLS: usize = 8;
 const INPUT_H: f32 = 52.0;
 /// around the list of Win+Space
 const EDGE: f32 = 8.0;
+/// how high the card with the code of the hotspot is
+const CODE: f32 = 204.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -650,7 +653,42 @@ fn hotspot_height(st: &State) -> f32 {
         return 110.0;
     }
     let bands = if h.bands.len() > 1 { 12.0 + 28.0 + 40.0 } else { 0.0 };
-    28.0 + 40.0 + 6.0 + 40.0 + bands + if h.on { 12.0 + details::height(&[guests(st)]) } else { 0.0 }
+    28.0 + 40.0 + 6.0 + 40.0 + bands + if h.on { 12.0 + sharing_height(st) } else { 0.0 }
+}
+/// what there is to see while others can get in
+fn sharing_height(st: &State) -> f32 {
+    let code = if st.hotspot.invitation().is_some() { CODE + 12.0 } else { 0.0 };
+    code + details::height(&[guests(st)])
+}
+/// a code with which a phone gets in, and what to do with it
+fn invitation(ui: &mut Ui, r: Rect, code: &Code) {
+    let c = ui.c;
+    ui.card(r);
+    let mut a = r.inset(12.0, 12.0);
+    let plate = a.cut_left(a.h);
+    a.cut_left(16.0);
+    // Not every camera understands light dots on something dark
+    ui.p.fill(plate, 10.0, Color::WHITE);
+    let dot = (plate.w * ui.p.scale / (code.size + 8) as f32).floor() / ui.p.scale;
+    let all = dot * code.size as f32;
+    let at = ui.p.snap(plate.center(all, all));
+    for (y, row) in code.rows().enumerate() {
+        let mut x = at.x;
+        for same in row.chunk_by(|a, b| a == b) {
+            let w = dot * same.len() as f32;
+            if same[0] {
+                ui.p.fill(rect(x, at.y + dot * y as f32, w, dot), 0.0, Color::BLACK);
+            }
+            x += w;
+        }
+    }
+    let (title, how) = (tr("Scan to connect"), tr("Point the camera of a phone at the code"));
+    let h = ui.p.height(title, 14.0, 600, a.w);
+    let mut text = a.center(a.w, h + 4.0 + ui.p.height(how, 12.5, 400, a.w));
+    ui.p.text(title, text.cut_top(h), TextStyle { wrap: true, ..Ui::style(14.0, 600, c.text, Align::Left) });
+    text.cut_top(4.0);
+    ui.para(how, text, 12.5, c.dim);
+    ui.reading(r, &format!("{title}. {how}"));
 }
 
 /// how others get into the network this computer opens for them, and who is in
@@ -698,7 +736,7 @@ fn hotspot(ui: &mut Ui, mut a: Rect) {
     }
     if h.on {
         a.cut_top(12.0);
-        ui.out.body = Some((a, details::height(&[guests(st)])));
+        ui.out.body = Some((a, sharing_height(st)));
     }
 }
 
@@ -852,7 +890,13 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Battery => details::draw(ui, a, &details::battery(st)),
         Quick::Thunderbolt => details::draw(ui, a, &details::thunderbolt(st)),
         Quick::Cellular => details::draw(ui, a, &details::cellular(st)),
-        Quick::Hotspot => details::draw(ui, a, &[guests(st)]),
+        Quick::Hotspot => {
+            if let Some(code) = st.hotspot.invitation().and_then(|t| Code::new(&t)) {
+                invitation(ui, a.cut_top(CODE), &code);
+                a.cut_top(12.0);
+            }
+            details::draw(ui, a, &[guests(st)]);
+        }
         Quick::Input => {
             for (i, m) in st.input.methods.iter().enumerate() {
                 let used = st.input.current == Some(i);
@@ -921,6 +965,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::hotspot::Access;
     use smooth_platform::net::Joining;
 
     #[test]
@@ -1049,6 +1094,18 @@ mod tests {
         assert_eq!((hotspot_state(&st).as_str(), barred(&st)), ("On", None), "it can always be switched off");
         st.hotspot.guests = vec![Default::default(); 2];
         assert_eq!(hotspot_state(&st), "2 devices");
+    }
+
+    #[test]
+    fn a_hotspot_shows_its_code_while_others_can_get_in() {
+        let mut st = state();
+        let height = |st: &State| size(st, Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 }, Quick::Hotspot).1;
+        st.hotspot.access = Access { name: "Boat".into(), password: "red-boat".into(), ..Default::default() };
+        let off = height(&st);
+        st.hotspot.on = true;
+        assert!(height(&st) > off + CODE);
+        st.hotspot.access = Default::default();
+        assert!(height(&st) < off + CODE, "Windows has not told the password");
     }
     #[test]
     fn a_modem_says_what_it_is_doing() {
