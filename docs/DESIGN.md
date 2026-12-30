@@ -66,7 +66,7 @@ a visual. Curves, such as a fade or the hop of an icon, may look for their begin
 Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
 oscillation.
 
-Three things move on layers of their own, so that they never have to know about each other:
+Four things move on layers of their own, so that they never have to know about each other:
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
@@ -74,6 +74,12 @@ Three things move on layers of their own, so that they never have to know about 
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
+- A QR code is painted once, as it is in the end. On top of it is a cover with the colours from before, which goes away dot by dot (`play::dissolve`).
+  How opaque a pixel of the cover is says when that is its turn, and the compositor lowers a single number for all of them.
+
+A page can become higher or lower while it is open. If its view has a fold (`Out::fold`), what is above it keeps to the upper edge of the glass and
+what is below it to the lower one. The part between them shrinks into the room that is left, or grows with it. All of that follows the height of the
+glass by expressions, so it is never ahead or behind, and can turn around halfway.
 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
@@ -91,7 +97,7 @@ If Windows is set to show no animations, values jump and only short fades remain
 ## Painting
 
 A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, records what it is made of: clickable spots with their action and
-accessible name, and things that must move (progress, wave, caret, running text). The record is then used for hit
+accessible name, and things that must move (progress, wave, caret, running text, a code). The record is then used for hit
 testing, keyboard focus, hover frames and screen readers. There is no tree of widgets that could disagree with the picture.
 
 Everything that changes has a topic (a bit). A message sets bits, and a surface repaints if it cares about one of them. Long lists are
@@ -438,6 +444,41 @@ Airplane mode is a value in the registry, which is watched. It only changes when
 of Windows. There is no public switch. `platform/net.rs` uses the one behind the quick settings of Windows, which is not documented. If a
 version of Windows should not have it, the tile goes back to what the registry says.
 
+## Signing in to Wi-Fi
+
+Windows has a profile for every network it can join. For the ones of companies and schools, `core/wifi.rs` writes it the way Windows does (PEAP with
+MSCHAPv2). The profile is for everybody who uses the computer. Windows keeps the name and the password apart from it, for the one who has typed them.
+Others, such as the makers of geteduroam, have found that it does not work the other way round.
+
+No network is trusted unasked. The profile tells Windows to check who is at the other end, and to ask when it does not know them. That question is up
+to Windows: there is no documented way for a program to hear that it is being asked, or to answer it. So `platform/net.rs` only waits for the end. If
+that has not come after five seconds, the list says that Windows may be waiting, and a button opens the list of Windows, which is where it asks such
+things. It says "may", because bad reception can take as long. If it does not work, a new network is forgotten again, so a wrong password does not
+stay. A saved one stays, for it holds whom to trust. Only its name and password are replaced, and Smooth asks for them once they have failed.
+
+Windows also says which networks have Passpoint, and lists them once for each provider that gets somebody in. Smooth makes one of them. It takes the
+provider in use, or else one whose own network this is, before one that is only a guest there. They are joined by the name of the profile, because the
+profile of a provider does not know what the network is called. A new one gets a profile for itself, with TTLS, which is what Passpoint has for names
+and passwords. The name goes out only once the connection is encrypted. Before that, everybody around can read along, and the network hears no more
+than `anonymous@example.com`, which is enough to find the provider.
+
+## Mobile hotspot
+
+`platform/hotspot.rs` uses the public interface of Windows, which any program may do without special rights. Nothing announces a change, so there is a look
+whenever quick settings open, and every three seconds while the page is open. It takes up to 0.4 seconds, on a thread of its own. The switch moves at
+once, and a look from before the click no longer counts.
+
+Whether it works depends on the connection to be shared: a provider may forbid it for the modem, and Wi-Fi is still fine. So the tile stays, and its page
+says what is in the way. Only a computer that will never be able to has no tile. Windows does not say whether a new name or password reaches a
+hotspot that is on, so it goes off and on again for them. The password can be read on the page, as in Windows, because somebody has to type it elsewhere.
+
+While it is on, phones get in with a QR code. `core/qr.rs` makes it, without a dependency, for little of the standard is needed: bytes in the nine
+smallest sizes, which is enough for the longest name with the longest password. It takes the smallest size that will do, because large dots can be read
+from further away, and fills the room that is left with protection against misreading. The text is `WIFI:T:WPA;S:name;P:password;;`, with a backslash
+before signs that mean something there. If only WPA3 gets in, it says `SAE`, as Android does for a hotspot of its own. The dots are whole pixels, and dark
+on white in the dark theme as well, with an edge of at least four dots around them. Readers want all of that. The whole section with the code grows out
+of nothing when the hotspot goes on, and shrinks into it when it goes off.
+
 ## Battery and chargers
 
 Health, cycles and what flows in or out come from the driver of the battery (`platform/charge.rs`). What it does not know is left out, so the page is
@@ -576,7 +617,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `mobile`, `cellular`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
+  `month`, `notes`, `start`, `start-folders`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`,
   `menu-system`, `pill-idle`, `pill-dot`, `bar-apps:18` (with so many apps)…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

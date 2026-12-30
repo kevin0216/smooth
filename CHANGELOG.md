@@ -22,6 +22,14 @@ those who use Smooth: what they will notice, in plain words.
 - Mobile data: the bar shows the signal of a modem. Quick settings have a switch for it, and a page that says which network it is in and
   whether it is roaming. A click on the network shows its details: your IP addresses, the cell, and the carriers your modem puts together, each
   with its band, its bandwidth and how strong it is.
+- Wi-Fi of companies and schools: a click on such a network asks for your user name and your password. Windows asks you before it trusts one it does
+  not know, and if that may be what it is waiting for, a button in the list leads there. Behind "Other ways to sign in" is the list of Windows, which
+  also takes certificates and SIM cards.
+- The Wi-Fi list marks networks with Passpoint, also called Hotspot 2.0, and names the provider that gets you in. You can sign in to new ones with a
+  user name and a password too.
+- Quick settings have a switch for the mobile hotspot, which shares your connection with other devices over Wi-Fi. Its page shows the name of the
+  network, its password and who is in it, and you can change the name, the password and the band there. While it is on, there is a QR code too:
+  a phone that looks at it with its camera joins without any typing. If your provider does not allow sharing, it says so.
 - The panel with your AI limits has a button "Refresh now". How often Smooth looks at them by itself is up to you, from every minute to every
   half hour: "Update interval" under Settings → AI limits.
 - The pill shows the brightness when you press its keys, as it does for the volume, and the bubble of Windows stays away. To have that one

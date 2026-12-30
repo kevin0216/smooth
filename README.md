@@ -80,7 +80,7 @@ by itself. They come from what other programs keep on your computer: [T3 Code](h
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
-**Quick settings** hold Wi-Fi, Bluetooth, mobile data, airplane mode, input methods, sound output, a volume for every app,
+**Quick settings** hold Wi-Fi, Bluetooth, mobile data, a mobile hotspot, airplane mode, input methods, sound output, a volume for every app,
 brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
 The headphones or speakers beside the volume are a button that changes where the sound goes.
 A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. On computers with Thunderbolt
@@ -139,6 +139,11 @@ read the numbers.
 With a modem for mobile data, the bar shows its signal: dim while something else is in use, and with the kind of network, such as `LTE`,
 while you are online with it. *Mobile data* in quick settings switches it on and off. Its arrow leads to the network you are in, and a click
 on that shows the IP addresses, the cell, and the carriers the modem puts together, with the signal of each.
+
+A click on a Wi-Fi network joins it, and Smooth asks for what is missing: a password, or a user name and a password in the networks of
+companies and schools. *Passpoint* below a name means that a provider gets you in, and which one, if you are with one of them. Before Windows
+trusts a network it does not know, it asks you itself. The arrow of *Hotspot* leads to the name and the password with which others can use your connection,
+and while it is on, to a QR code that gets a phone in without any typing.
 
 If the icon of the battery is enough for you, turn off *Settings → Bar → Show battery percentage*. The switch after it puts the
 percentage below the icon.
@@ -254,6 +259,10 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 
 - Virtual desktops and Win+Tab stay with Windows.
 - Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Smooth signs in to Wi-Fi with a user name and a password (PEAP, or TTLS for Passpoint, both with MSCHAPv2). For certificates, SIM cards and other
+  methods it opens the list of Windows. Once a network is saved there, Smooth joins it like any other.
+- A name and a password you type for a Passpoint network are saved for that network only. For all networks of a provider, set it up the way they
+  tell you to.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
   Alt+Tab behave as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
@@ -261,7 +270,9 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part.
-- Not tried at all: touch screens, games in exclusive full screen, ARM64, the details of the network with a modem that is not by Qualcomm.
+- Not tried at all: touch screens, games in exclusive full screen, ARM64, the details of the network with a modem that is not by Qualcomm, signing in
+  to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code. Windows accepts what Smooth saves for
+  such networks, though, and other programs can read the code.
 
 ## The code
 
