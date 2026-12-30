@@ -102,6 +102,16 @@ pub struct Hotspot {
     /// how many of them there can be
     pub room: u32,
 }
+impl Hotspot {
+    /// what a phone reads from a code to get in (None: there is nothing to get into)
+    pub fn invitation(&self) -> Option<String> {
+        // As phones write it for a hotspot of their own
+        let kind = if self.wpa3 { "SAE" } else { "WPA" };
+        let part = |s: &str| s.chars().flat_map(|c| r#"\;,:""#.contains(c).then_some('\\').into_iter().chain([c])).collect::<String>();
+        let a = &self.access;
+        (self.on && a.flaw().is_none()).then(|| format!("WIFI:T:{kind};S:{};P:{};;", part(&a.name), part(&a.password)))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -128,6 +138,19 @@ mod tests {
         assert_eq!(guest(&["fe80::1", "", "tablet"]), "tablet");
         assert_eq!(guest(&["192.168.137.23"]), "", "an address is no name");
         assert_eq!(guest(&[]), "");
+    }
+
+    #[test]
+    fn a_code_lets_phones_in() {
+        let access = |name: &str, password: &str| Access { name: name.into(), password: password.into(), band: Band::Auto };
+        let open = |name: &str, password: &str| Hotspot { on: true, access: access(name, password), ..Default::default() };
+        assert_eq!(open("Boat", "red-boat").invitation().unwrap(), "WIFI:T:WPA;S:Boat;P:red-boat;;");
+        assert_eq!(open(r#"a;b,c:d"e\f"#, "12:34;56").invitation().unwrap(), r#"WIFI:T:WPA;S:a\;b\,c\:d\"e\\f;P:12\:34\;56;;"#);
+        assert_eq!(Hotspot { wpa3: true, ..open("電波", "red-boat") }.invitation().unwrap(), "WIFI:T:SAE;S:電波;P:red-boat;;");
+        assert_eq!(Hotspot { on: false, ..open("Boat", "red-boat") }.invitation(), None, "nobody finds it");
+        assert_eq!(open("", "").invitation(), None, "Windows has not told");
+        let longest = open(&";".repeat(32), &":".repeat(63)).invitation().unwrap();
+        assert!(crate::qr::Code::new(&longest).is_some());
     }
 
     #[test]
