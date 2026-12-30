@@ -338,6 +338,27 @@ impl Glass {
         v.StartAnimation(h!("Offset.Y"), &self.expr(&HSTRING::from(format!("g.py - {h} * g.ay")))?)
     }
 
+    /// the same for a page that becomes higher or lower while it is open: it keeps to the upper edge, so nothing on it jumps
+    pub fn hang(&self, v: &ContainerVisual, w: f32) -> Result<()> {
+        v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - g.h * g.ay, 0)")))?)
+    }
+    /// what keeps to the lower edge on such a page, which is `h` high in the end
+    pub fn stand(&self, v: &SpriteVisual, h: f32) -> Result<()> {
+        v.StartAnimation(h!("Offset.Y"), &self.expr(&HSTRING::from(format!("g.h - {h}")))?)
+    }
+    /// what is between the two gets the room that is left of the glass without `rest`
+    pub fn make_room(&self, v: &ContainerVisual, rest: f32) -> Result<()> {
+        v.StartAnimation(h!("Size.Y"), &self.expr(&HSTRING::from(format!("Max(g.h - {rest}, 0)")))?)
+    }
+    /// and something in it that is `h` high becomes as small as that room, until it cannot be seen any more
+    pub fn shrink(&self, v: &ContainerVisual, rest: f32, h: f32) -> Result<()> {
+        // Half a pixel too much, so that in the end it has exactly its own size
+        let size = format!("Clamp((g.h - {rest} + 0.5) / {h}, 0.01, 1)");
+        let x = self.expr(&HSTRING::from(&size))?;
+        SIDES.iter().try_for_each(|n| v.StartAnimation(n, &x))?;
+        v.StartAnimation(h!("Opacity"), &self.expr(&HSTRING::from(format!("Clamp({size} * 2 - 0.6, 0, 1)")))?)
+    }
+
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]

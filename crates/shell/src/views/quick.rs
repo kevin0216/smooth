@@ -735,6 +735,7 @@ fn hotspot(ui: &mut Ui, mut a: Rect) {
         let items: Vec<_> = h.bands.iter().map(|b| (name(*b), *b == h.access.band, Act::Band(*b))).collect();
         ui.segments(a.cut_top(40.0), &items);
     }
+    ui.out.fold = Some(a.y);
     if h.on {
         a.cut_top(12.0);
         ui.out.body = Some((a, sharing_height(st)));
@@ -1107,6 +1108,30 @@ mod tests {
         assert!(height(&st) > off + CODE);
         st.hotspot.access = Default::default();
         assert!(height(&st) < off + CODE, "Windows has not told the password");
+    }
+
+    #[test]
+    fn a_hotspot_folds_at_the_same_place_when_on_and_off() {
+        let (_queue, gfx) = super::super::paper();
+        let mut st = state();
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let fold = |st: &State| {
+            let ((w, h), mut out) = (size(st, ctx, Quick::Hotspot), Out::default());
+            let page = |p: &mut Painter| {
+                let mut ui = Ui::new(p, st, ctx);
+                draw(&mut ui, Quick::Hotspot);
+                out = ui.out;
+            };
+            gfx.offscreen(w as u32, h as u32, 1.0, |p| p.inner(rect(0.0, 0.0, w, h), page)).unwrap();
+            // Below it, the page has the same things at the same distance from its lower edge
+            (out.fold.unwrap(), out.body.map_or(h, |(a, _)| h - a.h - 12.0) - out.fold.unwrap())
+        };
+        for bands in [vec![], vec![Band::Auto, Band::Two]] {
+            (st.hotspot.bands, st.hotspot.on) = (bands, false);
+            let off = fold(&st);
+            st.hotspot.on = true;
+            assert_eq!(fold(&st), off);
+        }
     }
 
     #[test]

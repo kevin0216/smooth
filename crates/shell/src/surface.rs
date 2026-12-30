@@ -214,6 +214,17 @@ impl Body {
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
     }
+    /// make do with the room the glass has for it while that changes its height (`high`: the page with all of this on it,
+    /// `along`: it shrinks into that room, or grows with it)
+    fn squeeze(&self, glass: &Glass, k: f32, high: f32, along: bool) -> Result<()> {
+        let a = px(self.area, k);
+        glass.make_room(&self.clip, high - a.h)?;
+        if along {
+            self.scroller.SetCenterPoint(Vector3 { X: a.w / 2.0, Y: (self.scroll * k).round(), Z: 0.0 })?;
+            glass.shrink(&self.scroller, high - a.h, a.h)?;
+        }
+        Ok(())
+    }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
@@ -260,6 +271,8 @@ pub struct Page {
     /// Where the two are along the edge, if that is not up to the glass.
     poses: [Pose; 2],
     chrome: Layer,
+    /// the same picture again for what is below the fold of the view, if it has one
+    foot: Option<SpriteVisual>,
     lighter: Option<SpriteVisual>,
     size: Rect,
     /// where along the edge it is or is heading, if that is not up to the glass
@@ -293,6 +306,7 @@ impl Page {
             root,
             above,
             chrome,
+            foot: None,
             lighter: None,
             size: Rect::default(),
             x: None,
@@ -349,12 +363,16 @@ impl Page {
     fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let k = cx.scale;
         let p = px(at, k);
-        if (p.w, p.h) != (self.size.w, self.size.h) {
+        let (was, folded) = (self.size, self.out.fold.is_some());
+        if (p.w, p.h) != (was.w, was.h) {
             self.size = p;
             self.pin(glass, w, p)?;
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
+            }
+            if let Some(f) = self.foot.take() {
+                self.drop_part(&f);
             }
         }
         let mut out = Out::default();
@@ -364,21 +382,31 @@ impl Page {
             out = ui.out;
         })?;
         self.out = out;
+        self.fold(cx, folded)?;
+        // The glass has yet to become as high as this, and takes everything along
+        let folds = folded && self.foot.is_some() && p.h != was.h && !cx.motion.reduced;
+        if let Some(f) = self.foot.as_ref().filter(|_| folds) {
+            glass.hang(&self.root, p.w)?;
+            glass.stand(f, p.h)?;
+        }
         self.lighten(cx, w, at)?;
         self.parts(cx)?;
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
-                    let was = self.body.take();
+                    let old = self.body.take();
                     let mut b = Body::new(cx, &self.root, area, total)?;
+                    if folds {
+                        b.squeeze(glass, k, p.h, old.is_none())?;
+                    }
                     if swap {
                         b.scroll = 0.0;
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        if let Some(old) = was {
+                        if let Some(old) = old {
                             self.retire(cx, old)?;
                         }
-                    } else if let Some(old) = was {
+                    } else if let Some(old) = old {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
                     }
@@ -401,6 +429,9 @@ impl Page {
                 if let Some(b) = self.body.take() {
                     if swap {
                         self.retire(cx, b)?;
+                    } else if let Some(s) = cx.motion.panel().filter(|_| folds) {
+                        b.squeeze(glass, k, was.h, true)?;
+                        self.gone.push((self.root.clone(), b.clip.cast()?, Instant::now() + Duration::from_secs_f32(s.settle(0.01))));
                     } else {
                         self.drop_part(&b.clip);
                     }
@@ -416,6 +447,29 @@ impl Page {
         Ok(())
     }
 
+    /// cut the picture in two where the view has its fold, so that each part can keep to its own edge (`folded`: it is cut already)
+    fn fold(&mut self, cx: &Cx, folded: bool) -> Result<()> {
+        let c = &cx.gfx.compositor;
+        let Some(y) = self.out.fold.map(|y| (y * cx.scale).round()) else {
+            if let Some(f) = self.foot.take() {
+                self.drop_part(&f);
+            }
+            return if folded { self.chrome.visual.SetClip(None) } else { Ok(()) };
+        };
+        if self.foot.is_none() {
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(self.chrome.brush())?;
+            self.root.Children()?.InsertBelow(&v, &self.chrome.visual)?;
+            self.foot = Some(v);
+        }
+        let (foot, size) = (self.foot.as_ref().unwrap(), self.chrome.visual.Size()?);
+        let (upper, lower) = (c.CreateInsetClip()?, c.CreateInsetClip()?);
+        upper.SetBottomInset(size.Y - y)?;
+        lower.SetTopInset(y)?;
+        foot.SetSize(size)?;
+        foot.SetClip(&lower)?;
+        self.chrome.visual.SetClip(&upper)
+    }
     /// a code that is new comes out dot by dot, or out of the one that was there
     fn weave(&mut self, cx: &Cx) -> Result<()> {
         let now = self.body.as_ref().and_then(|b| b.out.code.clone());
@@ -1033,6 +1087,28 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Quick;
+    use smooth_core::hotspot::Obstacle;
+
+    #[test]
+    fn a_page_that_loses_its_fold_is_whole_again() {
+        let (_queue, gfx) = views::paper();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let (mut st, lens, glass) = (State::new(Default::default(), look), Lens::new(&gfx).unwrap(), Glass::new(&gfx, (1920.0, 1080.0)).unwrap());
+        let (w, ctx) = (What::Quick(Quick::Hotspot), Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 });
+        let mut page = None;
+        // On, off, and then there is nothing to share. In the end it is back
+        for (on, barred) in [(true, None), (false, None), (false, Some(Obstacle::Offline)), (false, None), (true, None)] {
+            (st.hotspot.on, st.hotspot.barred) = (on, barred);
+            let cx = Cx { gfx: &gfx, st: &st, motion: Motion::default(), ctx, scale: 1.0, lens: &lens };
+            let (wide, high) = views::size(&st, &gfx.shared, ctx, &w);
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
+            let cut = page.chrome.visual.Clip().is_ok();
+            assert_eq!((cut, page.foot.is_some()), (barred.is_none(), barred.is_none()), "on: {on}, {barred:?}");
+        }
+    }
+
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
