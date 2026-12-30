@@ -7,13 +7,14 @@ use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::bubble::About;
 use smooth_core::edit::TextBox;
+use smooth_core::hotspot::Access;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::wifi::Login;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, ime, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, hotspot, ime, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -319,6 +320,12 @@ impl App {
                 let _ = self.bubble.changed(About::Airplane, Instant::now());
                 self.dirty |= topic::NET;
             }
+            Act::Hotspot(on) => {
+                self.st.hotspot.on = on;
+                let _ = self.to.hotspot.send(hotspot::Cmd::Switch(on));
+                self.dirty |= topic::NET;
+            }
+            Act::Band(band) => self.change_hotspot(Access { band, ..self.st.hotspot.access.clone() }),
             Act::Connect(ssid, ask) => {
                 self.forget_password();
                 if ask {
@@ -650,6 +657,13 @@ impl App {
                 self.forget_password();
                 self.dirty |= topic::VIEW;
             }
+            Field::HotspotName | Field::HotspotPassword => {
+                let typed = self.st.hotspot_typed();
+                if typed.flaw().is_none() {
+                    self.set_field(None);
+                    self.change_hotspot(typed);
+                }
+            }
             Field::Town => {
                 if let Some(t) = self.st.towns.first().cloned() {
                     clear(self);
@@ -689,6 +703,13 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+        }
+    }
+    fn change_hotspot(&mut self, to: Access) {
+        if self.st.hotspot.access != to {
+            self.st.hotspot.access = to.clone();
+            let _ = self.to.hotspot.send(hotspot::Cmd::Change(to));
+            self.dirty |= topic::NET;
         }
     }
     /// Fields that hold a setting take effect when they are left.

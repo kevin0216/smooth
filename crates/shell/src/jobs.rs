@@ -41,6 +41,7 @@ pub enum Msg {
     Charge(smooth_core::charge::Charge),
     Thunderbolt(smooth_core::thunderbolt::Thunderbolt),
     Cellular(smooth_core::cellular::Cellular),
+    Hotspot(smooth_core::hotspot::Hotspot),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),

@@ -160,6 +160,7 @@ pub struct Services {
     pub charge: Sender<()>,
     pub thunderbolt: Sender<()>,
     pub cellular: Sender<()>,
+    pub hotspot: Sender<os::hotspot::Cmd>,
     pub stats: Sender<StatsAsk>,
     pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
@@ -344,6 +345,7 @@ impl App {
             charge: os::charge::start(link.post(Msg::Charge)),
             thunderbolt: os::thunderbolt::start(link.post(Msg::Thunderbolt)),
             cellular: os::cellular::start(link.post(Msg::Cellular)),
+            hotspot: os::hotspot::start(link.post(Msg::Hotspot)),
             stats: jobs::stats(&link),
             clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial),
@@ -797,6 +799,10 @@ impl App {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     Some(What::Quick(Quick::Mobile)) => net::Cmd::Refresh,
+                    Some(What::Quick(Quick::Hotspot)) => {
+                        let _ = self.to.hotspot.send(os::hotspot::Cmd::Look);
+                        return self.after(Tick::Rescan, 3000);
+                    }
                     Some(What::Quick(q @ (Quick::Battery | Quick::Thunderbolt | Quick::Cellular))) => {
                         let to = match q {
                             Quick::Battery => &self.to.charge,
@@ -1250,6 +1256,15 @@ impl App {
                 if st.cellular != c {
                     st.cellular = c;
                     self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::Hotspot(mut h) => {
+                let failed = h.failed.take();
+                if st.hotspot_is(h) {
+                    self.dirty |= topic::NET;
+                }
+                if let Some(o) = failed {
+                    self.say(tr("Mobile hotspot"), crate::views::quick::obstacle(o));
                 }
             }
             Msg::InUse(v) => {
@@ -2215,7 +2230,12 @@ impl App {
                     }
                     Quick::Battery | Quick::Thunderbolt => self.after(Tick::Rescan, 2000),
                     Quick::Cellular => self.after(Tick::Rescan, 0),
+                    Quick::Hotspot => {
+                        self.st.fill_hotspot();
+                        self.after(Tick::Rescan, 0);
+                    }
                     Quick::Main => {
+                        let _ = self.to.hotspot.send(os::hotspot::Cmd::Look);
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         let _ = self.to.input.send(ime::Cmd::List);
                     }

@@ -72,6 +72,7 @@ pub mod g {
     pub const SPEAKER: char = '\u{E7F5}';
     pub const KEYBOARD: char = '\u{E765}';
     pub const PERSON: char = '\u{E77B}';
+    pub const HOTSPOT: char = '\u{E704}';
     pub const BRUSH: char = '\u{E771}';
     pub const APPS: char = '\u{E71D}';
     pub const INFO: char = '\u{E946}';

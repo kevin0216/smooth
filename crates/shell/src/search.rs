@@ -15,6 +15,7 @@ const PAGES: &[(&str, &str, char)] = &[
     ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH),
     ("Wi-Fi", "ms-settings:network-wifi", g::WIFI[4]),
     ("Network and internet", "ms-settings:network", g::NETWORK),
+    ("Mobile hotspot", "ms-settings:network-mobilehotspot", g::HOTSPOT),
     ("Wallpaper", "ms-settings:personalization-background", g::PICTURE),
     ("Colours", "ms-settings:personalization-colors", g::BRUSH),
     ("Installed apps", "ms-settings:appsfeatures", g::APPS),

@@ -16,6 +16,7 @@ use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::folders::Folder;
+use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::ime;
@@ -304,6 +305,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 (st.wifi_ask, st.net.joining) = (None, Some(os::net::Joining { ssid, asks: true }));
             }
             What::Quick(Quick::Wifi)
+        }
+        "hotspot" | "hotspot-edit" | "hotspot-save" | "hotspot-tile" => {
+            let access = Access { name: "Harbour 4711".into(), password: "blue-boat-7".into(), band: Band::Auto };
+            let guest = |name: &str, n| Guest { name: name.into(), address: format!("02:00:5E:10:00:0{n}") };
+            let on = matches!(name, "hotspot" | "hotspot-tile");
+            st.hotspot_is(Hotspot { on, access, bands: vec![Band::Auto, Band::Two, Band::Five], guests: vec![guest("Annas-Phone", 1), guest("", 2)], room: 8, ..Default::default() });
+            if !on {
+                st.drafts.insert(Field::HotspotPassword, TextBox::new(if name == "hotspot-edit" { "boat" } else { "red-boat-8" }));
+                st.field = Some(Field::HotspotPassword);
+            }
+            if name == "hotspot-tile" {
+                // Beside the one of the modem there is less room for it
+                st.input = Default::default();
+            }
+            What::Quick(if name == "hotspot-tile" { Quick::Main } else { Quick::Hotspot })
+        }
+        "hotspot-barred" => {
+            st.hotspot.barred = Some(Obstacle::Provider);
+            What::Quick(Quick::Hotspot)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "outputs" => {

@@ -6,7 +6,8 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Painter;
 use smooth_core::color::{Color, Palette};
-use smooth_core::i18n::tr;
+use smooth_core::hotspot::{Band, Flaw, Obstacle};
+use smooth_core::i18n::{plural, tr};
 use smooth_core::ime::Method;
 use smooth_core::mobile::Mobile;
 use smooth_core::{rect, Rect};
@@ -60,9 +61,13 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
-/// wide tiles only some computers have
+/// wide tiles only some computers have, two in a row
 fn extras(st: &State) -> usize {
-    st.net.mobile.is_some() as usize + st.input.matters() as usize
+    st.net.mobile.is_some() as usize + st.input.matters() as usize + shares(st) as usize
+}
+/// can this computer be a hotspot?
+fn shares(st: &State) -> bool {
+    st.net.wifi.is_some() && st.hotspot.barred != Some(Obstacle::Hardware)
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
@@ -70,7 +75,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            let extras = if extras(st) > 0 { 8.0 + 62.0 } else { 0.0 };
+            let extras = extras(st).div_ceil(2) as f32 * (8.0 + 62.0);
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + extras + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
@@ -84,6 +89,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Input => (PAD * 2.0 + 48.0 + if st.input.modes().is_some() { 52.0 } else { 0.0 } + st.input.methods.len() as f32 * INPUT_H + 46.0).min(500.0),
         Quick::Mobile => PAD * 2.0 + 48.0 + 78.0 + 46.0,
         Quick::Cellular => (PAD * 2.0 + 48.0 + 76.0 + details::height(&details::cellular(st))).min(760.0),
+        Quick::Hotspot => (PAD * 2.0 + 48.0 + hotspot_height(st) + 46.0).min(760.0),
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -116,6 +122,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Input => input(ui, a),
         Quick::Mobile => mobile(ui, a),
         Quick::Cellular => cellular(ui, a),
+        Quick::Hotspot => hotspot(ui, a),
     }
 }
 
@@ -230,19 +237,26 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
     let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
     wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
-    let extras = extras(st);
-    if extras > 0 {
+    let mut cells = vec![];
+    for left in (1..=extras(st)).rev().step_by(2) {
         a.cut_top(8.0);
-        let mut row = a.cut_top(62.0).columns(extras, 8.0).into_iter();
-        if let Some((m, r)) = n.mobile.as_ref().and_then(|m| Some((m, row.next()?))) {
-            wide(ui, r, signal_glyph(m), tr("Mobile data"), &mobile_name(m), m.on, Act::Mobile(!m.on), Some(Act::Open(What::Quick(Quick::Mobile))));
-        }
-        if let Some(r) = row.next().filter(|_| st.input.matters()) {
-            let sign = st.input.signs().1.and_then(|s| s.chars().next());
-            let native = st.input.modes().is_some_and(|m| m[0].1);
-            let page = Act::Open(What::Quick(Quick::Input));
-            wide(ui, r, sign.unwrap_or(g::KEYBOARD), tr("Input method"), st.input.method().map_or("", |m| &m.name), native, page.clone(), Some(page));
-        }
+        cells.extend(a.cut_top(62.0).columns(left.min(2), 8.0));
+    }
+    let mut cells = cells.into_iter();
+    if let Some((m, r)) = n.mobile.as_ref().and_then(|m| Some((m, cells.next()?))) {
+        wide(ui, r, signal_glyph(m), tr("Mobile data"), &mobile_name(m), m.on, Act::Mobile(!m.on), Some(Act::Open(What::Quick(Quick::Mobile))));
+    }
+    if let Some(r) = st.input.matters().then(|| cells.next()).flatten() {
+        let sign = st.input.signs().1.and_then(|s| s.chars().next());
+        let native = st.input.modes().is_some_and(|m| m[0].1);
+        let page = Act::Open(What::Quick(Quick::Input));
+        wide(ui, r, sign.unwrap_or(g::KEYBOARD), tr("Input method"), st.input.method().map_or("", |m| &m.name), native, page.clone(), Some(page));
+    }
+    if let Some(r) = shares(st).then(|| cells.next()).flatten() {
+        let (on, page) = (st.hotspot.on, Act::Open(What::Quick(Quick::Hotspot)));
+        // The page tells what is in its way
+        let act = if barred(st).is_some() { page.clone() } else { Act::Hotspot(!on) };
+        wide(ui, r, g::HOTSPOT, tr("Hotspot"), &hotspot_state(st), on, act, Some(page));
     }
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
@@ -598,6 +612,96 @@ fn cellular(ui: &mut Ui, mut a: Rect) {
     ui.out.body = Some((a, details::height(&details::cellular(st))));
 }
 
+/// what keeps the hotspot from being switched on (while it is on, nothing does)
+fn barred(st: &State) -> Option<Obstacle> {
+    st.hotspot.barred.filter(|_| !st.hotspot.on)
+}
+pub fn obstacle(o: Obstacle) -> &'static str {
+    match o {
+        Obstacle::Offline => tr("There is no connection to share"),
+        Obstacle::WifiOff => tr("Wi-Fi is off"),
+        Obstacle::MobileOff => tr("Mobile data is off"),
+        Obstacle::Provider => tr("The provider does not allow it"),
+        Obstacle::Policy => tr("Your organisation does not allow it"),
+        Obstacle::Hardware => tr("Not available"),
+        Obstacle::Unknown => tr("That did not work"),
+    }
+}
+fn hotspot_state(st: &State) -> String {
+    let h = &st.hotspot;
+    match h.guests.len() {
+        _ if barred(st).is_some() => tr("Not available").into(),
+        _ if !h.on => tr("Off").into(),
+        0 => tr("On").into(),
+        n => plural(n as u64, "device", "devices"),
+    }
+}
+fn guests(st: &State) -> details::Group {
+    let (h, mut g) = (&st.hotspot, details::Group::new(tr("Devices")));
+    g.note = format!("{} / {}", h.guests.len(), h.room);
+    for d in &h.guests {
+        g.fact(if d.name.is_empty() { tr("Unknown") } else { &d.name }, &d.address);
+    }
+    g
+}
+fn hotspot_height(st: &State) -> f32 {
+    let h = &st.hotspot;
+    if barred(st).is_some() {
+        return 110.0;
+    }
+    let bands = if h.bands.len() > 1 { 12.0 + 28.0 + 40.0 } else { 0.0 };
+    28.0 + 40.0 + 6.0 + 40.0 + bands + if h.on { 12.0 + details::height(&[guests(st)]) } else { 0.0 }
+}
+
+/// how others get into the network this computer opens for them, and who is in
+fn hotspot(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let (h, barred) = (&st.hotspot, barred(st));
+    head(ui, &mut a, tr("Mobile hotspot"), barred.is_none().then(|| (h.on, Act::Hotspot(!h.on))));
+    ui.button(a.cut_bottom(36.0), None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-mobilehotspot".into()));
+    a.cut_bottom(10.0);
+    if let Some(o) = barred {
+        let why = if o == Obstacle::Unknown { tr("Not available") } else { obstacle(o) };
+        return ui.empty(a, g::HOTSPOT, why, if o == Obstacle::Provider { tr("Other connections can still be shared") } else { "" });
+    }
+    let mut title = a.cut_top(28.0).inset(4.0, 0.0);
+    let typed = st.hotspot_typed();
+    if typed != h.access {
+        let hint = match typed.flaw() {
+            None => {
+                let label = tr("Save");
+                let r = title.cut_right(ui.p.measure(label, 13.0, 600) + 28.0);
+                ui.button(rect(r.x + 4.0, r.y, r.w, r.h - 3.0), None, label, Kind::Primary, Act::Submit(Field::HotspotPassword));
+                ""
+            }
+            Some(Flaw::NoName) => "",
+            Some(Flaw::LongName) => tr("The name is too long"),
+            Some(Flaw::Password) => tr("8 to 63 characters, no accents"),
+        };
+        ui.right(hint, title.cut_right(ui.p.measure(hint, 12.5, 400) + 1.0), 12.5, 400, c.warn);
+    }
+    ui.text(tr("Network"), title, 12.5, 600, c.dim);
+    ui.field(a.cut_top(40.0), Field::HotspotName, tr("Name"), Some(g::WIFI[4]), 13.0);
+    a.cut_top(6.0);
+    ui.field(a.cut_top(40.0), Field::HotspotPassword, tr("Password"), Some(g::KEY), 13.0);
+    if h.bands.len() > 1 {
+        a.cut_top(12.0);
+        ui.text(tr("Band"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+        let name = |b: Band| match b {
+            Band::Auto => tr("Auto").into(),
+            Band::Two => amount(2400, 1, "GHz"),
+            Band::Five => amount(5000, 1, "GHz"),
+            Band::Six => amount(6000, 1, "GHz"),
+        };
+        let items: Vec<_> = h.bands.iter().map(|b| (name(*b), *b == h.access.band, Act::Band(*b))).collect();
+        ui.segments(a.cut_top(40.0), &items);
+    }
+    if h.on {
+        a.cut_top(12.0);
+        ui.out.body = Some((a, details::height(&[guests(st)])));
+    }
+}
+
 fn input(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     head(ui, &mut a, tr("Input method"), None);
@@ -748,6 +852,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Battery => details::draw(ui, a, &details::battery(st)),
         Quick::Thunderbolt => details::draw(ui, a, &details::thunderbolt(st)),
         Quick::Cellular => details::draw(ui, a, &details::cellular(st)),
+        Quick::Hotspot => details::draw(ui, a, &[guests(st)]),
         Quick::Input => {
             for (i, m) in st.input.methods.iter().enumerate() {
                 let used = st.input.current == Some(i);
@@ -914,6 +1019,36 @@ mod tests {
         assert_eq!(about(&st, &Wifi { passpoint: true, ..office(Wants::Login, true) }).0, "Passpoint", "its own name says nothing new");
         st.net.failed = Some("Office".into());
         assert_eq!(about(&st, &new), ("Could not connect · Passpoint".into(), true));
+    }
+
+    #[test]
+    fn a_hotspot_has_a_tile_wherever_there_is_wifi() {
+        let mut st = state();
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let height = |st: &State| size(st, ctx, Quick::Main).1;
+        let plain = height(&st);
+        st.net.wifi = Some(false);
+        assert_eq!(height(&st), plain + 70.0);
+        st.net.mobile = Some(Default::default());
+        assert_eq!(height(&st), plain + 70.0, "beside the modem");
+        st.input.methods = vec![Default::default(); 2];
+        assert_eq!(height(&st), plain + 140.0, "below the two others");
+        st.hotspot.barred = Some(Obstacle::Provider);
+        assert_eq!(height(&st), plain + 140.0, "it may work with another connection");
+        st.hotspot.barred = Some(Obstacle::Hardware);
+        assert_eq!(height(&st), plain + 70.0, "this computer never will");
+    }
+
+    #[test]
+    fn a_hotspot_says_what_it_is_doing() {
+        let mut st = state();
+        assert_eq!(hotspot_state(&st), "Off");
+        st.hotspot.barred = Some(Obstacle::Offline);
+        assert_eq!(hotspot_state(&st), "Not available");
+        st.hotspot.on = true;
+        assert_eq!((hotspot_state(&st).as_str(), barred(&st)), ("On", None), "it can always be switched off");
+        st.hotspot.guests = vec![Default::default(); 2];
+        assert_eq!(hotspot_state(&st), "2 devices");
     }
     #[test]
     fn a_modem_says_what_it_is_doing() {
