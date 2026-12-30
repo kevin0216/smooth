@@ -15,6 +15,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::place::{Here, PAUSE};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -79,6 +80,8 @@ pub enum Tick {
     Towns,
     Rescan,
     Weather,
+    /// where is this computer?
+    Here,
     Calendars,
     Github,
     Limits,
@@ -281,6 +284,13 @@ pub struct App {
     connected: bool,
     /// when the calendars were looked at
     calendars_at: Option<Instant>,
+    /// somebody is finding out where this computer is, and when that was done last
+    locating: bool,
+    located: Option<Instant>,
+    /// how often in a row Windows did not know
+    misses: u32,
+    /// when the user was last shown that it does not tell
+    refusal_seen: Option<Instant>,
     /// how long to wait before each further look at that of Google, the next one last
     pub calendars_again: Vec<u64>,
     /// About updates, from one run to the next.
@@ -416,6 +426,10 @@ impl App {
             apps_again: vec![],
             connected: false,
             calendars_at: None,
+            locating: false,
+            located: None,
+            misses: 0,
+            refusal_seen: None,
             calendars_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
@@ -818,11 +832,22 @@ impl App {
                 self.after(Tick::Rescan, 10_000);
             }
             Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t);
+                let known = self.st.weather_at();
+                if let Some(at) = known {
+                    jobs::weather(&self.link, at);
+                    if let (Here::At(s), true, None) = (self.st.here, self.st.cfg.weather.here, &self.st.here_name) {
+                        jobs::town_at(&self.link, s);
+                    }
+                }
+                if known.is_some() || self.st.cfg.weather.here {
                     self.after(Tick::Weather, 30 * 60_000);
                 }
+                // Without a connection this comes every minute, and that would be too much
+                if self.located.is_none_or(|t| t.elapsed() > PAUSE) {
+                    self.locate(false);
+                }
             }
+            Tick::Here => self.locate(false),
             Tick::Calendars => {
                 let f = &self.st.cfg.feeds;
                 let google = matches!(self.st.google, Google::In(_) | Google::Off | Google::Ended);
@@ -953,6 +978,7 @@ impl App {
                 for t in FEEDS {
                     self.later(t, 8000);
                 }
+                self.elsewhere(8000);
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 let _ = self.to.audio.send(audio::Cmd::Again);
                 let _ = self.to.media.send(media::Cmd::Check);
@@ -1132,6 +1158,47 @@ impl App {
             self.after(Tick::Hop, time.as_millis() as u64 + 40);
         }
     }
+    /// find out where this computer is, if the weather follows it (`ask`: the user is there to answer Windows)
+    pub fn locate(&mut self, ask: bool) {
+        if self.st.cfg.weather.here && !std::mem::replace(&mut self.locating, true) {
+            jobs::locate(&self.link, ask);
+        }
+    }
+    /// it may have been carried somewhere: look `ms` from now
+    fn elsewhere(&mut self, ms: u64) {
+        if self.st.cfg.weather.here {
+            self.misses = 0;
+            self.later(Tick::Here, ms);
+        }
+    }
+    /// what Windows says about where this computer is
+    fn now_at(&mut self, answer: Here) {
+        let st = &mut self.st;
+        let before = st.here;
+        st.here = before.then(answer);
+        let (moved, known) = (st.here != before, st.weather_at().is_some());
+        if matches!(answer, Here::At(_)) {
+            st.here_at = Some(util::local_now());
+        }
+        if moved || known {
+            self.dirty |= topic::VIEW;
+        }
+        if !known && st.weather.take().is_some() {
+            self.dirty |= topic::WEATHER;
+        }
+        if known && moved {
+            self.st.here_name = None;
+            self.later(Tick::Weather, 0);
+        }
+        if !known && matches!(self.panel(), Some(What::Settings(Page::Feeds))) {
+            self.refusal_seen = Some(Instant::now());
+        }
+        // The page closes when they go to the settings of Windows
+        let seen = self.refusal_seen.is_some_and(|t| t.elapsed() < FRESH);
+        if let Some(t) = answer.again(moved, self.misses, seen) {
+            self.after(Tick::Here, t.as_millis() as u64);
+        }
+    }
     /// Another window came to the front.
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
@@ -1205,8 +1272,13 @@ impl App {
                 }
                 if self.st.net != n {
                     let switched = self.st.net.airplane.is_some_and(|was| n.airplane == Some(!was));
+                    // Another network may mean another place
+                    let elsewhere = n.online && (n.name != self.st.net.name || !self.st.net.online);
                     self.st.net = n;
                     self.dirty |= topic::NET;
+                    if elsewhere {
+                        self.elsewhere(4000);
+                    }
                     if switched {
                         let what = self.bubble.changed(About::Airplane, Instant::now());
                         self.instead_of_bubble(what);
@@ -1442,7 +1514,9 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
-            Msg::Weather(w) => match w {
+            // Since then it may have become that of another place
+            Msg::Weather(at, _) if st.weather_at() != Some(at) => {}
+            Msg::Weather(_, w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
                     self.dirty |= topic::WEATHER;
@@ -1450,6 +1524,20 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
+            Msg::Here(answer) => {
+                (self.locating, self.located) = (false, Some(Instant::now()));
+                self.misses = if answer == Here::Unknown { self.misses + 1 } else { 0 };
+                // It may have been switched off while Windows was looking
+                if st.cfg.weather.here {
+                    self.now_at(answer);
+                }
+            }
+            Msg::Place(at, name) => {
+                if st.here == Here::At(at) {
+                    st.here_name = name;
+                    self.dirty |= topic::WEATHER | topic::VIEW;
+                }
+            }
             Msg::Towns(v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
@@ -2260,7 +2348,10 @@ impl App {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
-            What::Settings(_) => {
+            What::Settings(p) => {
+                if *p == Page::Feeds && !matches!(self.st.here, Here::At(_)) {
+                    self.later(Tick::Here, 0);
+                }
                 self.st.folders = os::apps::start_folders();
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
@@ -2690,6 +2781,9 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
+        if was.general.language != now.general.language && self.st.here_name.take().is_some() {
+            self.later(Tick::Weather, 0);
+        }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
@@ -2722,10 +2816,13 @@ impl App {
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        if was.weather.town != now.weather.town {
-            self.st.weather = None;
+        if (was.weather.here, &was.weather.town) != (now.weather.here, &now.weather.town) {
+            (self.st.weather, self.st.here) = (None, Here::Asked);
+            self.dirty |= topic::WEATHER;
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
+            // Whoever has just switched it on is there to answer a question of Windows
+            self.locate(true);
         }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events_from(Source::Addresses, vec![]);

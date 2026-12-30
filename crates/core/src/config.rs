@@ -270,6 +270,8 @@ pub struct Home {
 #[serde(default)]
 pub struct WeatherCfg {
     pub town: Option<Town>,
+    /// wherever this computer is, instead of in that town
+    pub here: bool,
     pub units: Units,
 }
 
@@ -413,7 +415,7 @@ impl Default for Home {
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, units: Units::Celsius }
+        Self { town: None, here: false, units: Units::Celsius }
     }
 }
 impl Default for SearchCfg {
@@ -582,6 +584,8 @@ mod tests {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
+        assert!(!Config::parse("[weather]\nunits = \"celsius\"").weather.here);
+        c.weather.here = true;
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;

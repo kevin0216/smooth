@@ -7,6 +7,7 @@ use smooth_core::dictionary;
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
+use smooth_core::place::{self, Here, Spot};
 use smooth_core::removal::Remove;
 use smooth_core::run::{Command, Entry};
 use smooth_core::stash::{is_shot, Picture, StashKind};
@@ -80,7 +81,11 @@ pub enum Msg {
     Walked(String, Vec<os::files::Hit>, bool),
     /// what the dictionary says about a word
     Meanings(String, Reply),
-    Weather(Option<Weather>),
+    /// the weather at a place, if it could be had
+    Weather((f64, f64), Option<Weather>),
+    Here(Here),
+    /// what the town is called that this is in
+    Place(Spot, Option<String>),
     Towns(Vec<Town>),
     /// what one of the calendars has; nothing at all if Windows does not show its own
     Events(Source, Option<Vec<Event>>),
@@ -575,20 +580,38 @@ pub fn look_up(link: &Link, word: String) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town) {
+/// `at`: latitude and longitude
+pub fn weather(link: &Link, at: (f64, f64)) {
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
-        t.lat, t.lon
+        at.0, at.1
     );
     let link = link.clone();
-    thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    thread("weather", move || link.send(Msg::Weather(at, os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
-pub fn towns(link: &Link, name: &str) {
+pub fn locate(link: &Link, ask: bool) {
+    let link = link.clone();
+    thread("location", move || link.send(Msg::Here(safely(|| os::location::look(ask)).unwrap_or(Here::Unknown))));
+}
+/// up to `count` towns with this name, or one like it, in the language of the user
+fn called(name: &str, count: u32) -> Vec<Town> {
     // It knows `zh`, but not `zh-tw`.
     let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
+    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count={count}&language={lang}&name={}", smooth_core::search::encode(name));
+    os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default()
+}
+pub fn towns(link: &Link, name: &str) {
+    let (link, name) = (link.clone(), name.to_string());
+    thread("towns", move || link.send(Msg::Towns(called(&name, 6))));
+}
+pub fn town_at(link: &Link, at: Spot) {
     let link = link.clone();
-    thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
+    thread("town", move || {
+        let name = os::web::get(&at.question()).ok().and_then(|j| place::town(&j));
+        // There may be many of that name, and this one is not in every list
+        let name = name.map(|n| at.inside(&called(&n, 50)).map_or(n, |t| t.name.clone()));
+        link.send(Msg::Place(at, name));
+    });
 }
 /// The days of which calendars are read.
 pub fn days() -> (Date, Date) {

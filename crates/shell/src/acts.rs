@@ -9,6 +9,7 @@ use smooth_core::bubble::About;
 use smooth_core::edit::TextBox;
 use smooth_core::hotspot::Access;
 use smooth_core::i18n::tr;
+use smooth_core::place::Here;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
@@ -466,6 +467,11 @@ impl App {
                 self.st.drafts.insert(Field::Town, TextBox::default());
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
+            }
+            Act::Locate => {
+                self.st.here = Here::Asked;
+                self.dirty |= topic::VIEW;
+                self.locate(true);
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {

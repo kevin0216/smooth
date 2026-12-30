@@ -8,6 +8,7 @@ use smooth_core::date::minutes;
 use smooth_core::folders::Folder;
 use smooth_core::google::NEW_KEY;
 use smooth_core::i18n::{plural, span, tr};
+use smooth_core::place::Here;
 use smooth_core::release::Version;
 use smooth_core::search::chinese;
 use smooth_core::usage::seats;
@@ -484,7 +485,9 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Feeds => {
             l.section(tr("Weather"));
+            l.toggle(tr("Based on location"), tr("Open-Meteo and Photon are told where you are, to about a kilometre"), cfg.weather.here, |c| c.weather.here ^= true);
             match &cfg.weather.town {
+                _ if cfg.weather.here => here(l),
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
                 None => {
                     l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
@@ -527,7 +530,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, the calendars of your Google account, public contributions from GitHub. Web searches open in your browser."));
+            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo, Photon), calendars at the addresses you add, the calendars of your Google account, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -547,6 +550,22 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
+    }
+}
+
+/// where this computer is, or why that is not known
+fn here(l: &mut List) {
+    let st = l.ui.st;
+    let name = tr("Current location");
+    match st.here {
+        Here::At(s) => {
+            let looked = st.here_at.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
+            l.button(name, &format!("{} · {looked}", st.here_name.clone().unwrap_or_else(|| s.text())), tr("Show on a map"), Act::Url(s.map()));
+        }
+        Here::Asked => drop(l.row(name, tr("Looking for your location…"), 0.0)),
+        Here::Unasked => l.button(name, tr("Windows may be waiting for an answer"), tr("Try again"), Act::Locate),
+        Here::Refused => l.button(tr("Windows is not sharing your location"), tr("Allow location access for desktop apps"), tr("Open settings"), Act::Url("ms-settings:privacy-location".into())),
+        Here::Unknown => l.button(name, tr("Windows does not know where you are"), tr("Try again"), Act::Locate),
     }
 }
 

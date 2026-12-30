@@ -11,6 +11,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::hotspot::{Access, Band, Hotspot};
 use smooth_core::ics::Event;
+use smooth_core::place::Here;
 use smooth_core::release::{Release, Version};
 use smooth_core::run::{Entry, Origin};
 use smooth_core::stash::{Sort, Stash};
@@ -313,6 +314,8 @@ pub enum Act {
     Reveal(String),
     Copy(String),
     Town(Town),
+    /// look where this computer is (Windows may ask about it)
+    Locate,
     Set(Change),
     Autostart(bool),
     Claude(Claude),
@@ -597,6 +600,11 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
+    pub here: Here,
+    /// when Windows has told that last, in local time
+    pub here_at: Option<i64>,
+    /// town it is in, once somebody has told its name
+    pub here_name: Option<String>,
     pub towns: Vec<Town>,
     /// what all of them have, in order
     pub events: Vec<Event>,
@@ -714,6 +722,9 @@ impl State {
             bubble: None,
             tray: vec![],
             weather: None,
+            here: Here::Asked,
+            here_at: None,
+            here_name: None,
             towns: vec![],
             events: vec![],
             from: Default::default(),
@@ -920,6 +931,15 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
+    /// latitude and longitude of the place whose weather is shown
+    pub fn weather_at(&self) -> Option<(f64, f64)> {
+        let w = &self.cfg.weather;
+        match (w.here, self.here, &w.town) {
+            (true, Here::At(s), _) => Some(s.about()),
+            (false, _, Some(t)) => Some((t.lat, t.lon)),
+            _ => None,
+        }
+    }
     /// What one of them has now. Something that is in two calendars is shown once
     pub fn events_from(&mut self, s: Source, v: Vec<Event>) {
         self.from[s as usize] = v;
@@ -971,6 +991,8 @@ fn named(title: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::place::Spot;
+
     #[test]
     fn what_is_typed_for_the_hotspot_stays() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -987,6 +1009,18 @@ mod tests {
         assert_eq!(st.draft(Field::HotspotPassword), "half a pass", "while it is being typed here");
         st.fill_hotspot();
         assert_eq!(st.draft(Field::HotspotPassword), "third one");
+    }
+    #[test]
+    fn the_weather_is_that_of_the_town_or_of_where_it_is() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.here = Here::At(Spot::new(47.497913, 19.040236, 50.0).unwrap());
+        assert_eq!(st.weather_at(), None, "nobody has asked for it");
+        st.cfg.weather.town = Some(Town { name: "Kraków".into(), region: "PL".into(), lat: 50.061, lon: 19.937 });
+        assert_eq!(st.weather_at(), Some((50.061, 19.937)));
+        st.cfg.weather.here = true;
+        assert_eq!(st.weather_at(), Some((47.5, 19.04)));
+        st.here = Here::Refused;
+        assert_eq!(st.weather_at(), None, "and not that of a town where nobody is");
     }
     #[test]
     fn a_hotspot_on_its_way_is_where_it_was_sent() {

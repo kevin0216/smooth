@@ -20,6 +20,7 @@ use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::ime;
+use smooth_core::place::{Here, Spot};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -219,6 +220,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 What::Settings(Page::Feeds)
             } else {
                 What::Home
+            }
+        }
+        "place" | "weather-here" => {
+            st.cfg.weather.here = true;
+            st.here = match value {
+                "asked" => Here::Asked,
+                "unasked" => Here::Unasked,
+                "refused" => Here::Refused,
+                "unknown" => Here::Unknown,
+                _ => Here::At(Spot::new(50.06, 19.94, 100.0)?),
+            };
+            st.here_at = Some(st.now - 300);
+            st.here_name = (value != "unnamed").then(|| "Kraków".into());
+            if name == "place" {
+                What::Settings(Page::Feeds)
+            } else {
+                What::Weather
             }
         }
         "about" => {
