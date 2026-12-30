@@ -21,6 +21,7 @@ pub mod ime;
 pub mod layout;
 pub mod looks;
 pub mod mobile;
+pub mod place;
 pub mod qr;
 pub mod quickadd;
 pub mod release;
