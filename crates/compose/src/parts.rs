@@ -2,7 +2,7 @@
 //! started they cost the program nothing. Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, span, ui_color};
-use crate::painter::TextStyle;
+use crate::painter::{Painter, TextStyle};
 use crate::pose::{go, Pose};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::Color;
@@ -11,6 +11,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
+use windows::Graphics::{IGeometrySource2D, IGeometrySource2D_Impl};
+use windows::Win32::Foundation::E_NOTIMPL;
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_FILL_MODE_ALTERNATE, D2D_RECT_F};
+use windows::Win32::Graphics::Direct2D::{ID2D1Factory, ID2D1Geometry, D2D1_ROUNDED_RECT};
+use windows::Win32::System::WinRT::Graphics::Direct2D::{IGeometrySource2DInterop, IGeometrySource2DInterop_Impl};
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
 
@@ -33,6 +38,12 @@ pub struct Frame {
     sides: [Cell<Animated>; 4],
 }
 const SIDES: [&HSTRING; 4] = [h!("Offset.X"), h!("Offset.Y"), h!("Size.X"), h!("Size.Y")];
+
+/// send something to a place, all four sides of it on the same spring
+fn sides_to(o: &impl Interface, sides: &[Cell<Animated>; 4], a: Rect, on: Option<Spring>) -> Result<()> {
+    let to = SIDES.iter().zip(sides).zip([a.x, a.y, a.w, a.h]);
+    to.into_iter().try_for_each(|((n, at), v)| go(o, &[*n], at, (None, 0.0), v, on, Duration::ZERO))
+}
 
 impl Frame {
     /// `line`: thickness of the outline; 0 for a filled highlight.
@@ -85,22 +96,18 @@ impl Frame {
             self.geo.SetOffset(v2(a.x, a.y))?;
             self.geo.SetSize(v2(a.w, a.h))?;
         }
-        self.shape_to(a, on)
+        sides_to(&self.geo, &self.sides, a, on)
     }
     /// Put it where it was sent, for the reason `Glass::settle` gives.
     pub fn settle(&self) -> Result<()> {
         let (Some(r), i) = (self.at(), self.line / 2.0) else { return Ok(()) };
-        self.shape_to(r.inset(i, i), None)
-    }
-    fn shape_to(&self, a: Rect, on: Option<Spring>) -> Result<()> {
-        let to = SIDES.iter().zip(&self.sides).zip([a.x, a.y, a.w, a.h]);
-        to.into_iter().try_for_each(|((n, at), v)| go(&self.geo, &[*n], at, (None, 0.0), v, on, Duration::ZERO))
+        sides_to(&self.geo, &self.sides, r.inset(i, i), None)
     }
     /// Draw in by `by` under a finger, and out again with 0.
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
         let i = self.line / 2.0 + by;
         match (self.at(), on) {
-            (Some(r), Some(_)) => self.shape_to(r.inset(i, i), on),
+            (Some(r), Some(_)) => sides_to(&self.geo, &self.sides, r.inset(i, i), on),
             _ => Ok(()),
         }
     }
@@ -116,6 +123,107 @@ impl Frame {
         }
         self.at.set(Some((r, Some(gone))));
         fade(&self.visual, None, 0.0, time, wait)
+    }
+}
+
+/// a shape of Direct2D, the way the compositor takes it
+#[implement(IGeometrySource2D, IGeometrySource2DInterop)]
+struct Outline(ID2D1Geometry);
+impl IGeometrySource2D_Impl for Outline_Impl {}
+impl IGeometrySource2DInterop_Impl for Outline_Impl {
+    fn GetGeometry(&self) -> Result<ID2D1Geometry> {
+        Ok(self.0.clone())
+    }
+    fn TryGetGeometryUsingFactory(&self, _: Ref<ID2D1Factory>) -> Result<ID2D1Geometry> {
+        Err(E_NOTIMPL.into())
+    }
+}
+
+/// a picture that goes along with a frame. With less room than all of it takes it shows its beginning and its very end, like a
+/// drawer that is pushed in
+pub struct Rider {
+    pub visual: ContainerVisual,
+    /// for what it goes over: all but the place where it is, as nothing should shine through
+    pub rest: CompositionGeometricClip,
+    face: Layer,
+    /// the same picture again, which keeps to the end of the room
+    end: SpriteVisual,
+    /// what of the two is to be seen
+    cuts: [InsetClip; 2],
+    rtl: bool,
+    /// where it stands, and whether it can be seen there
+    at: Cell<Option<(Rect, bool)>>,
+    sides: [Cell<Animated>; 4],
+}
+/// further than any list is long
+const FAR: f32 = 1e5;
+impl Rider {
+    /// `rtl`: as `Painter::mirror`
+    pub fn new(gfx: &Rc<Gfx>, rtl: bool) -> Result<Rider> {
+        let c = &gfx.compositor;
+        let (visual, room, face, end) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, gfx.layer()?, c.CreateSpriteVisual()?);
+        let cuts = [c.CreateInsetClip()?, c.CreateInsetClip()?];
+        room.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
+        room.SetClip(&cuts[0])?;
+        end.SetClip(&cuts[1])?;
+        end.SetBrush(face.brush())?;
+        // The one on the right stays there, however much room there is
+        let right: Visual = if rtl { face.visual.cast()? } else { end.cast()? };
+        right.SetRelativeOffsetAdjustment(v3(1.0, 0.0))?;
+        right.SetAnchorPoint(v2(1.0, 0.0))?;
+        room.Children()?.InsertAtTop(&face.visual)?;
+        let kids = visual.Children()?;
+        kids.InsertAtTop(&room)?;
+        kids.InsertAtTop(&end)?;
+        visual.SetOpacity(0.0)?;
+        let rest = c.CreateGeometricClip()?;
+        // Out of sight it is in nobody's way
+        let side = if rtl { "v.Offset.X + v.Size.X" } else { "v.Offset.X" };
+        let place = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector2(v.Opacity > 0 ? {side} : {FAR}, v.Offset.Y)")))?;
+        place.SetReferenceParameter(h!("v"), &visual)?;
+        rest.StartAnimation(h!("Offset"), &place)?;
+        Ok(Rider { visual, rest, face, end, cuts, rtl, at: Cell::new(None), sides: [0.0; 4].map(|v| Cell::new(Animated::new(v))) })
+    }
+    /// `w`×`h` is all of it, with `round` corners, and so much of its `end` is always there
+    pub fn paint(&self, gfx: &Gfx, (w, h): (f32, f32), (round, end): (f32, f32), scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<()> {
+        // A hair less than whole pixels, as layers round up
+        let whole = |v: f32| ((v * scale).round() - 0.01) / scale;
+        self.face.paint(whole(w), whole(h), scale, draw)?;
+        let (all, end) = (self.face.visual.Size()?, (end * scale).round());
+        self.end.SetSize(all)?;
+        let cut = |c: &InsetClip, left: bool, by: f32| if left { c.SetLeftInset(by) } else { c.SetRightInset(by) };
+        cut(&self.cuts[0], self.rtl, end)?;
+        cut(&self.cuts[1], !self.rtl, all.X - end)?;
+        // Nothing comes after its end, so the place goes on there however wide it is
+        let (q, (left, right)) = (round * scale, if self.rtl { (-FAR, 0.0) } else { (0.0, FAR) });
+        let place = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left, top: 0.0, right, bottom: all.Y }, radiusX: q, radiusY: q };
+        let whole = D2D_RECT_F { left: -2.0 * FAR, top: -2.0 * FAR, right: 2.0 * FAR, bottom: 2.0 * FAR };
+        let rest: ID2D1Geometry = unsafe {
+            let parts = [gfx.factory.CreateRectangleGeometry(&whole)?.cast()?, gfx.factory.CreateRoundedRectangleGeometry(&place)?.cast()?];
+            gfx.factory.CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &parts.map(Some))?.cast()?
+        };
+        let path = CompositionPath::Create(&IGeometrySource2D::from(Outline(rest)))?;
+        self.rest.SetGeometry(&gfx.compositor.CreatePathGeometryWithPath(&path)?)
+    }
+    /// where it can be seen
+    pub fn at(&self) -> Option<Rect> {
+        self.at.get().filter(|a| a.1).map(|a| a.0)
+    }
+    /// go to a place, also when there is nothing to be `seen` of it, to be found there the next time
+    pub fn go(&self, r: Rect, seen: bool, on: Option<Spring>, time: Duration) -> Result<()> {
+        let was = self.at.replace(Some((r, seen)));
+        if was.map(|w| w.1) != Some(seen) {
+            fade(&self.visual, None, seen as u8 as f32, time, Duration::ZERO)?;
+        }
+        if was.map(|w| w.0) == Some(r) {
+            return Ok(());
+        }
+        let (a, on) = (Rect { h: self.face.visual.Size()?.Y, ..r }, on.filter(|_| was.is_some()));
+        if on.is_none() {
+            self.visual.SetOffset(v3(a.x, a.y))?;
+            self.visual.SetSize(v2(a.w, a.h))?;
+        }
+        sides_to(&self.visual, &self.sides, a, on)
     }
 }
 
@@ -389,5 +497,40 @@ impl Lens {
         a.InsertKeyFrame(1.0, k)?;
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         self.props.StartAnimation(h!("k"), &a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::WinRT::*;
+
+    #[test]
+    fn a_rider_goes_the_way_of_its_frame() {
+        // The compositor wants one on its thread
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let (gfx, on) = (Gfx::new().unwrap(), Some(Spring::new(22.0, 0.82)));
+        for rtl in [false, true] {
+            let (frame, rider) = (Frame::new(&gfx, (400.0, 400.0), 2.0, Color::WHITE).unwrap(), Rider::new(&gfx, rtl).unwrap());
+            rider.paint(&gfx, (150.0, 28.0), (9.0, 8.0), 1.0, |_| ()).unwrap();
+            let go = |row: f32, w: f32, seen| {
+                frame.go(rect(0.0, 44.0 * row, 400.0, 40.0), 12.0, on, Duration::ZERO).unwrap();
+                rider.go(rect(if rtl { 10.0 } else { 390.0 - w }, 44.0 * row + 6.0, w, 28.0), seen, on, Duration::ZERO).unwrap();
+            };
+            // How far it is on each side, and on which spring
+            let ways = |sides: &[Cell<Animated>; 4]| [0, 1, 2, 3].map(|i| sides[i].get()).map(|a| ((a.target() - a.origin()).round(), (a.target() != a.origin()).then_some(a.spring)));
+            go(0.0, 150.0, true);
+            assert_eq!(ways(&rider.sides), [(0.0, None); 4], "the first time it is simply there");
+            go(1.0, 150.0, true);
+            assert_eq!(ways(&rider.sides), [(0.0, None), (44.0, on), (0.0, None), (0.0, None)]);
+            assert_eq!(ways(&rider.sides)[1], ways(&frame.sides)[1]);
+            assert_eq!(rider.at(), Some(rect(if rtl { 10.0 } else { 240.0 }, 50.0, 150.0, 28.0)));
+            // Out of sight it goes along, and its end stays where it is
+            go(2.0, 32.0, false);
+            let [x, y, w, h] = ways(&rider.sides);
+            assert_eq!((x, w, h), (if rtl { (0.0, None) } else { (118.0, on) }, (-118.0, on), (0.0, None)));
+            assert_eq!((y, rider.at()), (ways(&frame.sides)[1], None));
+        }
     }
 }
