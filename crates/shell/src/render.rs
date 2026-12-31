@@ -397,6 +397,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.net.scanning = name == "wifi-refreshing";
             What::Quick(Quick::Wifi)
         }
+        "wifi-passpoint" => {
+            // One that a provider gets somebody into, and one nobody has been to yet
+            let near = os::net::Wifi { ssid: "Ferry Terminal".into(), signal: 90, secure: true, passpoint: true, known: true, connected: true, profile: "Harbour Mobile".into() };
+            let new = os::net::Wifi { ssid: "Airport".into(), signal: 60, secure: true, passpoint: true, ..Default::default() };
+            (st.wifi_ask, st.net.failed, st.net.networks) = (None, None, vec![near, new, st.net.networks.swap_remove(2)]);
+            What::Quick(Quick::Wifi)
+        }
         "wifi-password" => {
             st.drafts.insert(Field::WifiPassword, TextBox::new("correct horse battery"));
             (st.field, st.wifi_show) = (Some(Field::WifiPassword), true);
