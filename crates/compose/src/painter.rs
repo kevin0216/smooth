@@ -400,6 +400,13 @@ impl<'a> Painter<'a> {
             x
         }
     }
+    /// box with its edges on whole pixels, for small things that should look sharp
+    pub fn snap(&self, a: Rect) -> Rect {
+        let at = |v: f32, from: f32| ((v * self.scale + from).round() - from) / self.scale;
+        let a = self.at(a);
+        let (x, y) = (at(a.x, self.base.M31), at(a.y, self.base.M32));
+        self.at(rect(x, y, at(a.right(), self.base.M31) - x, at(a.bottom(), self.base.M32) - y))
+    }
     pub fn shared(&self) -> &'a Shared {
         &self.gfx.shared
     }
@@ -428,7 +435,12 @@ impl<'a> Painter<'a> {
         let a = self.at(a);
         let q = radius.min(a.w / 2.0).min(a.h / 2.0);
         if let Some(b) = self.brush(col) {
-            unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+            // There may be hundreds of sharp ones, and they are much less work
+            if q == 0.0 {
+                unsafe { self.dc.FillRectangle(&r(a), &b) }
+            } else {
+                unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+            }
         }
     }
     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {

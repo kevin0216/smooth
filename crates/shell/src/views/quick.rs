@@ -3,9 +3,11 @@ use super::bar::{battery_color, battery_glyph, device_color, device_glyph, net_g
 use super::details;
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::{Align, TextStyle};
 use smooth_core::config::{Theme, Tile};
 use smooth_core::hotspot::{Band, Flaw, Obstacle};
 use smooth_core::i18n::{pair, plural, tr};
+use smooth_core::qr::{self, Code};
 use smooth_core::{rect, Rect};
 use smooth_platform::drives::Drive;
 use smooth_platform::net::{Bluetooth, Wifi};
@@ -16,6 +18,8 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+/// how high the card with the code of the hotspot is
+const CODE: f32 = 204.0;
 /// Where Windows has its Bluetooth devices, and pairs new ones.
 const DEVICES: &str = "ms-settings:bluetooth";
 
@@ -727,7 +731,24 @@ fn hotspot_height(st: &State) -> f32 {
 }
 /// what there is to see while others can get in
 fn sharing_height(st: &State) -> f32 {
-    details::height(&[guests(st)])
+    let code = if st.hotspot.invitation().is_some() { CODE + 12.0 } else { 0.0 };
+    code + details::height(&[guests(st)])
+}
+/// a code with which a phone gets in, and what to do with it
+fn invitation(ui: &mut Ui, r: Rect, code: &Code) {
+    let c = ui.c;
+    ui.card(r);
+    let mut a = r.inset(12.0, 12.0);
+    let plate = a.cut_left(a.h);
+    a.cut_left(16.0);
+    super::clips::squares(ui, code, plate, 10.0);
+    let (title, how) = (tr("Scan to connect"), tr("Point the camera of a phone at the code"));
+    let h = ui.p.height(title, 14.0, 600, a.w);
+    let mut text = a.center(a.w, h + 4.0 + ui.p.height(how, 12.5, 400, a.w));
+    ui.p.text(title, text.cut_top(h), TextStyle { wrap: true, ..Ui::style(14.0, 600, c.text, Align::Left) });
+    text.cut_top(4.0);
+    ui.para(how, text, 12.5, c.dim);
+    ui.reading(r, &pair(title, how));
 }
 
 /// how others get into the network this computer opens for them, and who is in
@@ -929,7 +950,13 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 line(ui, r, (Tile::Vpn, g::VPN), &v.name, (sub, c.dim), v.connected, None, act);
             }
         }
-        Quick::Hotspot => details::draw(ui, a, &[guests(st)]),
+        Quick::Hotspot => {
+            if let Some(code) = st.hotspot.invitation().and_then(|t| qr::code(&t)) {
+                invitation(ui, a.cut_top(CODE), &code);
+                a.cut_top(12.0);
+            }
+            details::draw(ui, a, &[guests(st)]);
+        }
         Quick::Sound => {
             // Windows also has spatial sound, and an output of its own for each app.
             part(ui, a.cut_top(28.0), tr("Play through"), "ms-settings:sound");
@@ -1089,6 +1116,22 @@ mod tests {
         assert_eq!((hotspot_state(&st).as_str(), barred(&st)), ("On", None), "it can always be switched off");
         st.hotspot.guests = vec![Default::default(); 2];
         assert_eq!(hotspot_state(&st), "2 devices");
+    }
+    /// a hotspot others could get into
+    fn boat() -> State {
+        let mut st = crate::ui::tests::state();
+        st.hotspot.access = smooth_core::hotspot::Access { name: "Boat".into(), password: "red-boat".into(), ..Default::default() };
+        st
+    }
+    #[test]
+    fn a_hotspot_shows_its_code_while_others_can_get_in() {
+        let mut st = boat();
+        let height = |st: &State| size(st, crate::ui::tests::screen(1080.0), Quick::Hotspot).1;
+        let off = height(&st);
+        st.hotspot.on = true;
+        assert!(height(&st) > off + CODE);
+        st.hotspot.access = Default::default();
+        assert!(height(&st) < off + CODE, "Windows has not told the password");
     }
     #[test]
     fn project_opens_the_windows_chooser_and_offers_display_settings() {

@@ -354,7 +354,9 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
                 let mut a = a.center(w, mark + 16.0 + 24.0 + 4.0 + h);
                 let at = a.cut_top(mark).center(mark, mark);
                 match code {
-                    Some(q) => squares(ui, &q, at),
+                    Some(q) => {
+                        squares(ui, &q, at, 14.0);
+                    }
                     None => tile(ui, i, at, 20.0),
                 }
                 a.cut_top(16.0);
@@ -393,24 +395,28 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         _ => tile(ui, i, a.center(96.0, 96.0), 22.0),
     }
 }
-/// A QR code, dark on light in every look: some cameras want it that way.
-fn squares(ui: &Ui, q: &Code, a: Rect) {
+/// A QR code, dark on light in every look: some cameras want it that way. Returns where its squares are, without the empty edge
+/// that belongs to it, and how wide one of them is.
+pub fn squares(ui: &Ui, q: &Code, a: Rect, radius: f32) -> (Rect, f32) {
     use smooth_core::color::Color;
-    // With the empty edge that belongs to it.
-    let k = a.w / (q.size + 8) as f32;
-    ui.p.fill(a, 14.0, Color::WHITE);
+    ui.p.fill(a, radius, Color::WHITE);
+    // Whole pixels make it sharp, but a long text may leave less than one for each.
+    let k = a.w * ui.p.scale / (q.size + 8) as f32;
+    let k = if k < 1.0 { k } else { k.floor() } / ui.p.scale;
+    let all = k * q.size as f32;
+    let at = ui.p.snap(a.center(all, all));
+    let at = rect(at.x, at.y, all, all);
     for y in 0..q.size {
         let mut x = 0;
         while x < q.size {
             let run = (x..q.size).take_while(|x| q.dark(*x, y)).count();
             if run > 0 {
-                // A little too large, so that no light comes through between two of them.
-                let run = rect(a.x + (x + 4) as f32 * k, a.y + (y + 4) as f32 * k, run as f32 * k + 0.2, k + 0.2);
-                ui.p.fill(ui.fixed(run, a), 0.0, Color::BLACK);
+                ui.p.fill(ui.fixed(rect(at.x + x as f32 * k, at.y + y as f32 * k, run as f32 * k, k), at), 0.0, Color::BLACK);
             }
             x += run + 1;
         }
     }
+    (at, k)
 }
 /// A picture as large as fits, but a small one is not blown up much.
 fn framed(ui: &Ui, b: &smooth_compose::Bitmap, a: Rect) {
