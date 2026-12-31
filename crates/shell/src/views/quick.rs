@@ -796,6 +796,7 @@ fn hotspot(ui: &mut Ui, mut a: Rect) {
         let items: Vec<_> = h.bands.iter().map(|b| (name(*b), *b == h.access.band, Act::Band(*b))).collect();
         ui.segments(a.cut_top(40.0), &items);
     }
+    ui.out.fold = Some(a.y);
     if h.on {
         a.cut_top(12.0);
         ui.out.body = Some((a, sharing_height(st)));
@@ -1157,6 +1158,22 @@ mod tests {
                 let light = seen[((r.y as usize + y) * wide + r.x as usize + x) * 4];
                 assert_eq!(light, if dark(x / dot, y / dot) { 0 } else { 255 }, "{x},{y} at {scale}");
             }
+        }
+    }
+    #[test]
+    fn a_hotspot_folds_at_the_same_place_when_on_and_off() {
+        let (easel, mut st, ctx) = (crate::ui::tests::Easel::new(), boat(), crate::ui::tests::screen(1080.0));
+        let fold = |st: &State| {
+            let (w, h) = size(st, ctx, Quick::Hotspot);
+            let out = easel.draw(st, ctx, (w, h), |ui| draw(ui, Quick::Hotspot));
+            // Below it, the page has the same things at the same distance from its lower edge
+            (out.fold.unwrap(), out.body.map_or(h, |(a, _)| h - a.h - 12.0) - out.fold.unwrap())
+        };
+        for bands in [vec![], vec![Band::Auto, Band::Two]] {
+            (st.hotspot.bands, st.hotspot.on) = (bands, false);
+            let off = fold(&st);
+            st.hotspot.on = true;
+            assert_eq!(fold(&st), off);
         }
     }
     #[test]

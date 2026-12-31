@@ -259,6 +259,9 @@ pub struct Out {
     pub edits: Vec<(Field, Rect, f32)>,
     /// a code with one light dot around it, which comes out dot by dot
     pub code: Option<(Rect, Rc<Code>)>,
+    /// when the view becomes higher or lower, what is above this keeps to the upper edge of the glass and what is below it to the
+    /// lower one. The scrolled part between them grows out of nothing, or shrinks into it
+    pub fold: Option<f32>,
 }
 impl Out {
     /// The same on a page of width `w` that is laid out from right to left.

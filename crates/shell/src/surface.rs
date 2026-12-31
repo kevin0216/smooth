@@ -389,6 +389,17 @@ impl Body {
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
     }
+    /// make do with the room the glass has for it while that changes its height (`high`: the page with all of this on it,
+    /// `along`: it shrinks into that room, or grows with it)
+    fn squeeze(&self, glass: &Glass, k: f32, high: f32, along: bool) -> Result<()> {
+        let a = px(self.area, k);
+        glass.make_room(&self.clip, high - a.h)?;
+        if along {
+            self.scroller.SetCenterPoint(Vector3 { X: a.w / 2.0, Y: (self.scroll * k).round(), Z: 0.0 })?;
+            glass.shrink(&self.scroller, high - a.h, a.h)?;
+        }
+        Ok(())
+    }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
@@ -460,6 +471,8 @@ pub struct Page {
     root: ContainerVisual,
     above: ContainerVisual,
     chrome: Layer,
+    /// the same picture again for what is below the fold of the view, if it has one
+    foot: Option<SpriteVisual>,
     size: Rect,
     body: Option<Body>,
     /// The list of the day, which scrolls apart from the other one.
@@ -482,6 +495,16 @@ pub struct Page {
     pub out: Out,
 }
 
+/// how the scrolled part of a page becomes what it is to be now
+#[derive(Clone, Copy)]
+enum Turn<'a> {
+    AtOnce,
+    /// another list under the same chrome: they cross-fade, and the new one starts at its top
+    Swap,
+    /// along with the glass, from the height the page had to the one it gets
+    Fold(&'a Glass, f32, f32),
+}
+
 /// Live window pictures are drawn above our visuals, so a gliding ring would pass behind them.
 fn ring_spring(follow: Option<Spring>, has_thumbs: bool) -> Option<Spring> {
     follow.filter(|_| !has_thumbs)
@@ -499,6 +522,7 @@ impl Page {
             root,
             above,
             chrome,
+            foot: None,
             size: Rect::default(),
             body: None,
             day: None,
@@ -534,19 +558,28 @@ impl Page {
     }
     /// Put a scrolled part where the chrome has left room for it. It stays where it was scrolled to,
     /// unless it shows something else now.
-    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: bool) -> Result<Option<Body>> {
+    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, turn: Turn) -> Result<Option<Body>> {
         let Some((area, total)) = room else {
-            match was {
-                Some(b) if swap => self.retire(cx, b)?,
-                Some(b) => self.drop_part(&b.clip),
-                None => {}
+            match (was, turn) {
+                (Some(b), Turn::Swap) => self.retire(cx, b)?,
+                (Some(b), Turn::Fold(glass, from, _)) => {
+                    b.squeeze(glass, cx.scale, from, true)?;
+                    let time = cx.motion.panel().map_or(Duration::ZERO, |s| Duration::from_secs_f32(s.settle(0.01)));
+                    self.gone.push((self.root.clone(), b.clip.cast()?, Instant::now() + time));
+                }
+                (Some(b), Turn::AtOnce) => self.drop_part(&b.clip),
+                (None, _) => {}
             }
             return Ok(None);
         };
+        let swap = matches!(turn, Turn::Swap);
         let mut b = match was {
             Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
             was => {
                 let mut b = Body::new(cx, &self.root, area, total, day)?;
+                if let Turn::Fold(glass, _, to) = turn {
+                    b.squeeze(glass, cx.scale, to, was.is_none())?;
+                }
                 if swap {
                     b.scroll = 0.0;
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -581,13 +614,17 @@ impl Page {
     fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let k = cx.scale;
         let p = px(at, k);
-        if (p.w, p.h) != (self.size.w, self.size.h) {
+        let (was, folded) = (self.size, self.out.fold.is_some());
+        if (p.w, p.h) != (was.w, was.h) {
             self.size = p;
             glass.pin(&self.root, p.w, p.h)?;
             glass.pin(&self.above, p.w, p.h)?;
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
+            }
+            if let Some(f) = self.foot.take() {
+                self.drop_part(&f);
             }
         }
         // An island a little different: the new picture is there before the old one goes, so what is in both does not move.
@@ -606,11 +643,23 @@ impl Page {
             out = ui.done();
         })?;
         self.out = out;
+        self.fold(cx, folded)?;
+        // The glass has yet to become as high as this, and takes everything along
+        let folds = folded && self.foot.is_some() && p.h != was.h && !cx.motion.reduced;
+        if let Some(f) = self.foot.as_ref().filter(|_| folds) {
+            glass.hang(&self.root, p.w)?;
+            glass.stand(f, p.h)?;
+        }
         self.parts(cx, soft)?;
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
-        self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
-        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), false)?;
+        let turn = match swap {
+            true => Turn::Swap,
+            false if folds => Turn::Fold(glass, was.h, p.h),
+            false => Turn::AtOnce,
+        };
+        self.body = self.lay(cx, w, body, self.out.body, None, turn)?;
+        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), Turn::AtOnce)?;
         self.weave(cx)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
@@ -620,6 +669,29 @@ impl Page {
         Ok(())
     }
 
+    /// cut the picture in two where the view has its fold, so that each part can keep to its own edge (`folded`: it is cut already)
+    fn fold(&mut self, cx: &Cx, folded: bool) -> Result<()> {
+        let c = &cx.gfx.compositor;
+        let Some(y) = self.out.fold.map(|y| (y * cx.scale).round()) else {
+            if let Some(f) = self.foot.take() {
+                self.drop_part(&f);
+            }
+            return if folded { self.chrome.visual.SetClip(None) } else { Ok(()) };
+        };
+        if self.foot.is_none() {
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(self.chrome.brush())?;
+            self.root.Children()?.InsertBelow(&v, &self.chrome.visual)?;
+            self.foot = Some(v);
+        }
+        let (foot, size) = (self.foot.as_ref().unwrap(), self.chrome.visual.Size()?);
+        let (upper, lower) = (c.CreateInsetClip()?, c.CreateInsetClip()?);
+        upper.SetBottomInset(size.Y - y)?;
+        lower.SetTopInset(y)?;
+        foot.SetSize(size)?;
+        foot.SetClip(&lower)?;
+        self.chrome.visual.SetClip(&upper)
+    }
     /// a code that is new comes out dot by dot, or out of the one that was there
     fn weave(&mut self, cx: &Cx) -> Result<()> {
         let now = self.body.as_ref().and_then(|b| b.out.code.clone());
@@ -1451,6 +1523,27 @@ mod tests {
                     assert!(((y * k) - (y * k).round()).abs() < 0.01);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_page_that_loses_its_fold_is_whole_again() {
+        use crate::state::Quick;
+        use smooth_core::hotspot::Obstacle;
+        let (easel, mut st, ctx) = (crate::ui::tests::Easel::new(), crate::ui::tests::state(), crate::ui::tests::screen(1080.0));
+        let gfx = &easel.gfx;
+        let (lens, glass, w) = (Lens::new(gfx).unwrap(), Glass::new(gfx, (1920.0, 1080.0)).unwrap(), What::Quick(Quick::Hotspot));
+        let mut page = None;
+        // On, off, and then there is nothing to share. In the end it is back
+        for (on, barred) in [(true, None), (false, None), (false, Some(Obstacle::Offline)), (false, None), (true, None)] {
+            (st.hotspot.on, st.hotspot.barred) = (on, barred);
+            // Without motion: a spring for a page that is gone by the time it starts is too much for the window manager
+            let cx = Cx { gfx, st: &st, motion: Motion { reduced: true, ..Default::default() }, ctx, scale: 1.0, lens: &lens };
+            let (wide, high) = views::size(&st, &gfx.shared, ctx, &w);
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
+            let cut = page.chrome.visual.Clip().is_ok();
+            assert_eq!((cut, page.foot.is_some()), (barred.is_none(), barred.is_none()), "on: {on}, {barred:?}");
         }
     }
 
