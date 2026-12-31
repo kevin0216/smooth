@@ -13,7 +13,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -155,8 +155,9 @@ fn on_taskbar(h: HWND, away: impl FnOnce() -> bool) -> Option<Option<Aside>> {
         if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())) {
             return None;
         }
-        // The last one is what Windows leaves behind of a file dialog, without any size and with the icon of nothing.
-        let theirs = matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Shell_SystemDialogProxy");
+        // The last but one is what Windows leaves behind of a file dialog, without any size and with the icon of nothing, and
+        // the last one stands for a window that is in the list by itself.
+        let theirs = matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Shell_SystemDialogProxy" | "Ghost");
         if theirs || cloaked(h) && !set_aside(h) && !away() {
             return None;
         }
@@ -257,8 +258,13 @@ impl Lister {
     fn list_from(&self, windows: impl IntoIterator<Item = HWND>, all_desktops: bool) -> Vec<(Win, Option<Aside>)> {
         let mut owners = self.owners.borrow_mut();
         self.away.borrow_mut().retain(|h| elsewhere(*h));
+        let mut known = HashSet::new();
         let out: Vec<(Win, Option<Aside>)> = windows
             .into_iter()
+            .filter(|h| unsafe { IsWindowVisible(*h) }.as_bool())
+            // A window is where its stand-in is, so that is its place among the others
+            .map(|h| hwnd(behind(id(h))))
+            .filter(|h| known.insert(id(*h)))
             .filter_map(|h| Some((h, on_taskbar(h, || all_desktops && self.away(h))?)))
             .filter_map(|(h, aside)| {
                 let t = title(id(h));
@@ -296,11 +302,32 @@ pub fn icon(h: isize) -> Option<Pixels> {
     own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 
+type Other = unsafe extern "system" fn(HWND) -> HWND;
+/// Over a window that no longer answers, Windows lays one of its own with the last picture of it. That one can still be moved,
+/// minimised and closed. user32 knows which belongs to which, but the documentation does not
+static OTHERS: LazyLock<[Option<Other>; 2]> = LazyLock::new(|| {
+    [s!("HungWindowFromGhostWindow"), s!("GhostWindowFromHungWindow")].map(|name| unsafe {
+        let f = GetProcAddress(GetModuleHandleW(w!("user32.dll")).ok()?, name)?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, Other>(f))
+    })
+});
+fn other(which: usize, h: isize) -> isize {
+    OTHERS[which].map(|f| id(unsafe { f(hwnd(h)) })).filter(|o| *o != 0).unwrap_or(h)
+}
+/// the window behind a stand-in; every other window is itself
+pub fn behind(h: isize) -> isize {
+    other(0, h)
+}
+/// the stand-in for a window that does not answer, which is what can be seen and what takes orders; otherwise the window itself
+pub fn stand_in(h: isize) -> isize {
+    other(1, h)
+}
+
 pub fn monitor_of(h: isize) -> isize {
-    id_of(unsafe { MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST) })
+    id_of(unsafe { MonitorFromWindow(hwnd(stand_in(h)), MONITOR_DEFAULTTONEAREST) })
 }
 pub fn foreground() -> isize {
-    unsafe { id(GetForegroundWindow()) }
+    behind(unsafe { id(GetForegroundWindow()) })
 }
 /// Does `other` belong to the program `owner`? Some programs show their tray menu from a helper
 /// process, as Steam does, so a child of the owner counts as the same program.
@@ -369,7 +396,7 @@ pub fn exists(h: isize) -> bool {
 }
 /// Out of sight, although it is still open.
 pub fn minimized(h: isize) -> bool {
-    unsafe { IsIconic(hwnd(h)).as_bool() || cloaked(hwnd(h)) && set_aside(hwnd(h)) }
+    unsafe { IsIconic(hwnd(stand_in(h))).as_bool() || cloaked(hwnd(h)) && set_aside(hwnd(h)) }
 }
 /// Is it the question of Windows whether a program may run as administrator? Asked for in the background it waits minimized.
 pub fn is_consent(h: isize) -> bool {
@@ -377,6 +404,7 @@ pub fn is_consent(h: isize) -> bool {
 }
 fn restore(w: HWND) {
     unsafe {
+        let w = hwnd(stand_in(id(w)));
         // Windows refuses this for programs that run as administrator, but lets us switch to them,
         // which brings them back as well. The question of Windows about an administrator takes neither, only the
         // command of its own menu.
@@ -444,7 +472,7 @@ fn switch_to(h: isize, bring_back: bool) -> Option<Activation> {
     if bring_back && target != w {
         restore(target);
     }
-    crate::util::foreground(target);
+    crate::util::foreground(hwnd(stand_in(id(target))));
     Some(Activation { window: h, process, previous, input: crate::util::last_input() })
 }
 
@@ -454,11 +482,11 @@ impl Activation {
         if pid(w) != self.process || !unsafe { IsWindowVisible(w) }.as_bool() {
             return None;
         }
-        let target = activation_target(w);
+        let target = hwnd(stand_in(id(activation_target(w))));
         let front = unsafe { GetForegroundWindow() };
         if front == target && !unsafe { IsIconic(front) }.as_bool() {
-            raise_if_covered(w, front);
-        } else if self.may_retry(id(front), crate::util::last_input()) && !front_is_locked() {
+            raise_if_covered(hwnd(stand_in(self.window)), front);
+        } else if self.may_retry(behind(id(front)), crate::util::last_input()) && !front_is_locked() {
             // SwitchToThisWindow can activate a window in its own queue while leaving
             // the old queue in front. Request the foreground again if nothing intervened.
             if unsafe { IsIconic(target) }.as_bool() {
@@ -639,15 +667,17 @@ pub fn peek(target: Option<(isize, isize)>) -> bool {
         // DwmpActivateLivePreview
         let Some(entry) = GetModuleHandleW(w!("dwmapi.dll")).ok().and_then(|m| GetProcAddress(m, PCSTR(113 as _))) else { return false };
         let preview = std::mem::transmute::<unsafe extern "system" fn() -> isize, Preview>(entry);
-        preview(target.is_some().into(), hwnd(window), hwnd(above), if window == 0 { 1 } else { 3 }, std::ptr::null()).is_ok()
+        preview(target.is_some().into(), hwnd(stand_in(window)), hwnd(above), if window == 0 { 1 } else { 3 }, std::ptr::null()).is_ok()
     }
 }
 
 pub fn minimize(h: isize) {
     unsafe {
-        // A program that runs as administrator does not take this from us, but it does take the command of its own menu.
-        if !ShowWindowAsync(hwnd(h), SW_MINIMIZE).as_bool() {
-            let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
+        let w = hwnd(stand_in(h));
+        // A program that runs as administrator does not take this from us, but it does take the command of its own menu. So
+        // does a stand-in.
+        if !ShowWindowAsync(w, SW_MINIMIZE).as_bool() {
+            let _ = PostMessageW(Some(w), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
         }
     }
 }
@@ -742,11 +772,12 @@ fn detached_core(w: HWND) -> Option<HWND> {
     pick_core(&Core { hwnd: 0, aumid: &aumid, glom, title: &name }, &refs).map(hwnd)
 }
 
+/// Close it. If it does not answer, Windows asks whether to end the program
 pub fn close(h: isize) {
     let w = hwnd(h);
     let core = detached_core(w);
     unsafe {
-        let _ = PostMessageW(Some(w), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+        let _ = PostMessageW(Some(hwnd(stand_in(h))), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
         if let Some(core) = core {
             let _ = PostMessageW(Some(core), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
@@ -887,7 +918,7 @@ pub fn fullscreen(h: isize) -> Option<isize> {
             return None;
         }
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
-        let full = is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor, || GetForegroundWindow() == w && game_running());
+        let full = is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor, || foreground() == h && game_running());
         (full && !unseen(crate::taskbar::alpha(w), cut(w), r, i.rcMonitor)).then_some(m.0 as isize)
     }
 }
@@ -954,7 +985,7 @@ fn is_scaler(exe: &str) -> bool {
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
-        let w = hwnd(h);
+        let w = hwnd(stand_in(h));
         if cloaked(w) {
             return false;
         }
@@ -982,7 +1013,7 @@ fn covers(r: RECT, q: RECT) -> bool {
 /// title bar only make themselves that large.
 pub fn fills(h: isize, monitor: isize) -> bool {
     unsafe {
-        let w = hwnd(h);
+        let w = hwnd(stand_in(h));
         let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
         if m.0 as isize != monitor || IsIconic(w).as_bool() || cloaked(w) {
             return false;
@@ -1532,6 +1563,66 @@ mod tests {
             s.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::default()).unwrap();
             assert_eq!(window().aumid, initial.aumid);
         }
+    }
+    #[test]
+    #[ignore = "is the program for the test below"]
+    fn does_not_answer() {
+        unsafe {
+            let w = CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("does not answer"), WS_OVERLAPPEDWINDOW, 40, 40, 320, 200, None, None, None, None).unwrap();
+            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+            let answer = |ms| {
+                let (mut m, t) = (MSG::default(), SetTimer(None, 0, ms, None));
+                while GetMessageW(&mut m, None, 0, 0).as_bool() && m.message != WM_TIMER {
+                    DispatchMessageW(&m);
+                }
+                KillTimer(None, t).unwrap();
+            };
+            answer(1500);
+            std::thread::sleep(Duration::from_secs(12));
+            answer(2500);
+            DestroyWindow(w).unwrap();
+        }
+    }
+    #[test]
+    #[ignore = "shows a window for some seconds that does not answer"]
+    fn a_window_that_does_not_answer_stays_one_window() {
+        let me = std::env::current_exe().unwrap();
+        let mut program = std::process::Command::new(me).args(["--ignored", "--exact", "wins::tests::does_not_answer"]).spawn().unwrap();
+        let list = Lister::default();
+        // The windows with this title, whoever has laid them there, and whether they are minimised
+        let seen = || list.list(false).into_iter().map(|w| w.0).filter(|w| w.title == "does not answer").map(|w| (w.hwnd, w.pid, w.minimized)).collect::<Vec<_>>();
+        let until = |what: &dyn Fn() -> bool| {
+            (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                what()
+            })
+        };
+        assert!(until(&|| !seen().is_empty()));
+        let (h, pid, _) = seen()[0];
+        assert_eq!((pid, stand_in(h), behind(h)), (program.id(), h, h));
+        // Windows lays something over it once somebody takes an interest
+        assert!(until(&|| hung(h) && stand_in(h) != h), "there is nothing over it");
+        let over = stand_in(h);
+        assert_eq!((behind(over), class(hwnd(over)).as_str(), on_taskbar(hwnd(over), || false)), (h, "Ghost", None));
+        assert_eq!(seen(), [(h, pid, false)]);
+        minimize(h);
+        assert!(until(&|| minimized(h)));
+        assert_eq!((seen(), unsafe { IsIconic(hwnd(h)) }.as_bool()), (vec![(h, pid, true)], false), "only the stand-in knows");
+        activate(h);
+        assert!(until(&|| !minimized(h)), "it does not come back");
+        minimize(h);
+        assert!(until(&|| minimized(h)) && stand_in(h) != h);
+        assert!(until(&|| stand_in(h) == h));
+        assert_eq!(seen(), [(h, pid, true)], "it stays where it was put");
+        program.wait().unwrap();
+        assert_eq!(seen(), []);
+    }
+    #[test]
+    fn a_window_that_answers_stands_for_itself() {
+        let h = id(unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap());
+        assert_eq!([behind(h), stand_in(h), behind(0), stand_in(0)], [h, h, 0, 0]);
+        assert!(OTHERS.iter().all(Option::is_some), "Windows can say so");
+        let _ = unsafe { DestroyWindow(hwnd(h)) };
     }
     #[test]
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {
