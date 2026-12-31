@@ -2,6 +2,7 @@
 use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
+use smooth_core::bubble::About;
 use smooth_core::calendars::{self, Day};
 use smooth_core::color::{Color, Contrast, Palette};
 use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
@@ -566,10 +567,10 @@ const SILENCE: Duration = Duration::from_secs(300);
 pub enum Pill {
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
-    Volume,
+    /// said instead of a bubble of Windows
+    Bubble(About),
     /// The language the keyboard has changed to.
     Keyboard,
-    Light,
     /// Something small that has just changed.
     Hint,
     Toast,
@@ -703,7 +704,8 @@ pub struct State {
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
-    pub volume_until: Option<Instant>,
+    /// what the pill says instead of Windows, and until when
+    pub bubble: Option<(About, Instant)>,
     /// The app whose volume the pill shows, and how loud it is, if it is not that of everything.
     pub louder: Option<(String, f32)>,
     /// A new song, or one that was stopped or went on, is shown until then.
@@ -714,12 +716,10 @@ pub struct State {
     pub no_place: Cell<Option<isize>>,
     /// The words of the song that plays. None of them can be known, too; `None` means nobody has said yet.
     pub lyrics: Option<Arc<[Line]>>,
-    /// The brightness, 0–1, after its keys were pressed, and until when the pill shows it.
-    pub light: Option<(f32, Instant)>,
     pub hint: Option<Hint>,
     pub keys: Option<Keys>,
-    /// How bright the panel is in percent, if Windows tells.
-    pub bright: Option<u8>,
+    /// how bright the panel of a laptop is, 0–1, once Windows has said so
+    pub light: Option<f32>,
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
 
@@ -913,16 +913,15 @@ impl State {
             toast: None,
             code: None,
             shot: None,
-            volume_until: None,
+            bubble: None,
             louder: None,
             song_until: None,
             told_until: None,
             no_place: Cell::new(None),
             lyrics: None,
-            light: None,
             hint: None,
             keys: None,
-            bright: None,
+            light: None,
             tray: vec![],
             tray_drag: None,
             weather: None,
@@ -1303,7 +1302,7 @@ impl State {
     }
     /// Of the small things that change the pill says only the last one.
     pub fn hush(&mut self) {
-        (self.volume_until, self.light, self.hint, self.keyboard_until) = (None, None, None, None);
+        (self.bubble, self.hint, self.keyboard_until) = (None, None, None);
     }
     /// The music, if the pill is to show it.
     pub fn music(&self) -> Option<&os::media::Track> {
@@ -1328,10 +1327,8 @@ impl State {
     /// What the pill of that screen shows.
     pub fn pill(&self, monitor: isize) -> Pill {
         let now = Instant::now();
-        if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
-        } else if self.light.is_some_and(|l| l.1 > now) {
-            Pill::Light
+        if let Some((what, _)) = self.bubble.filter(|b| b.1 > now) {
+            Pill::Bubble(what)
         } else if self.keyboard_until.is_some_and(|t| t > now) && self.keyboard.layout().is_some() {
             Pill::Keyboard
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
@@ -1674,8 +1671,8 @@ pub mod tests {
         st.told_on = Some(2);
         assert_eq!([st.pill(1), st.pill(2)], [Pill::Idle, Pill::Code]);
         // The volume belongs to whoever turns it, wherever they look.
-        st.volume_until = Some(until);
-        assert_eq!([st.pill(1), st.pill(2)], [Pill::Volume, Pill::Volume]);
+        st.bubble = Some((About::Volume, until));
+        assert_eq!([st.pill(1), st.pill(2)], [Pill::Bubble(About::Volume), Pill::Bubble(About::Volume)]);
     }
     #[test]
     fn a_stopwatch_counts_up_and_never_ends() {
@@ -1722,15 +1719,16 @@ pub mod tests {
         let mut st = State::new(Default::default(), look);
         st.track = Some(track("player", true));
         let soon = Some(Instant::now() + Duration::from_secs(60));
-        st.volume_until = soon;
+        let volume = soon.map(|t| (About::Volume, t));
+        st.bubble = volume;
         assert!(!st.pill_lies(1), "it always does on the others");
         for edge in [Edge::Left, Edge::Right] {
-            (st.cfg.bar.edge, st.volume_until) = (edge, soon);
+            (st.cfg.bar.edge, st.bubble) = (edge, volume);
             assert!(st.pill_lies(1) && st.pill_lies(2));
             // A panel is open there, on one of the screens.
             st.no_place.set(Some(1));
             assert!(!st.pill_lies(1) && st.pill_lies(2));
-            (st.volume_until, st.no_place) = (None, Cell::new(None));
+            (st.bubble, st.no_place) = (None, Cell::new(None));
             assert!(!st.pill_lies(1), "music can go on for hours");
             st.told_until = soon;
             assert!(st.pill_lies(1));
@@ -1812,7 +1810,7 @@ pub mod tests {
         assert_eq!((st.pill(0), st.pill_away(0)), (Pill::Media, false));
         st.track = None;
         assert!(st.pill_away(0));
-        st.volume_until = Some(Instant::now() + Duration::from_secs(60));
+        st.bubble = Some((About::Volume, Instant::now() + Duration::from_secs(60)));
         assert!(!st.pill_away(0));
     }
     #[test]

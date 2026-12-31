@@ -8,6 +8,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
+use smooth_core::bubble::About;
 use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
@@ -506,7 +507,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         _ => match name.split_once('-') {
             Some(("settings", "pill")) => {
                 (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
-                st.bright = Some(70);
                 let player = |key, app: &str| os::media::Player { key, app: app.into(), playing: true, can_play_pause: true, can_prev: true, can_next: true };
                 st.players = vec![player(1, "MSEdge"), player(2, "Spotify.exe")];
                 st.cfg.pill.quiet = vec!["MSEdge".into()];
@@ -562,12 +562,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         (t.title, t.artist, t.playing, t.can_prev) = ("Lights".into(), "Quiet".into(), false, false);
                         st.keys = Some(Keys { monitor: 1, width: 0.0, hold: true });
                     }
-                    "volume" => st.volume_until = Some(soon),
-                    "louder" => (st.volume_until, st.louder) = (Some(soon), st.tasks.iter().find(|t| !t.windows.is_empty()).map(|t| (t.id.clone(), 0.4))),
+                    "volume" => st.bubble = Some((About::Volume, soon)),
+                    "louder" => (st.bubble, st.louder) = (Some((About::Volume, soon)), st.tasks.iter().find(|t| !t.windows.is_empty()).map(|t| (t.id.clone(), 0.4))),
                     "keyboard" => st.keyboard_until = Some(soon),
                     "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), until: soon }),
                     "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", until: soon }),
-                    "light" => st.light = Some((0.7, soon)),
+                    "brightness" => st.bubble = Some((About::Brightness, soon)),
+                    "airplane" => (st.bubble, st.net.airplane, st.net.flight) = (Some((About::Airplane, soon)), Some(true), true),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);
                         st.cfg.pill.words = "Back at two".into();
@@ -1095,7 +1096,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.desks.shown = 1;
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
-    st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
+    st.screens = vec![os::power::Screen { monitor: 1, level: 0.7, own: true }];
+    st.light = Some(0.7);
     st.displays = [(1, "DELL U2723QE"), (2, "LG ULTRAGEAR (1)"), (3, "LG ULTRAGEAR (2)")].map(|(monitor, name)| Display { monitor, key: name.into(), name: name.into() }).to_vec();
     st.bars = vec![1, 2, 3];
     st.mode = Some(os::power::Mode::Balanced);

@@ -7,6 +7,7 @@ use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use crate::win;
 use smooth_core::agents::Maker;
+use smooth_core::bubble::About;
 use smooth_core::config::{Island, Several, Tool, Tools};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -548,7 +549,13 @@ impl App {
                 self.dirty |= topic::NET;
             }
             Act::RefreshWifi => self.after(Tick::Rescan, 0),
-            Act::Airplane(on) => self.switch(net::Cmd::Airplane(on)),
+            Act::Airplane(on) => {
+                (self.st.net.airplane, self.st.net.flight) = (Some(on), on);
+                self.switch(net::Cmd::Airplane(on));
+                // The tile says it already, so this is only about a bubble that may follow
+                let _ = self.bubble.changed(About::Airplane, Instant::now());
+                self.dirty |= topic::NET;
+            }
             Act::Hotspot(on) => {
                 self.st.net.hotspot = Some(on);
                 self.switch(net::Cmd::Hotspot(on));

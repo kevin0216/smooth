@@ -5,6 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
+use smooth_core::bubble::About;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
@@ -1236,10 +1237,10 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
-    let level = matches!(now, Pill::Volume | Pill::Light);
+    let level = matches!(now, Pill::Bubble(About::Volume | About::Brightness));
     // From an upright bar it comes out over the windows, where nobody has a place to keep.
     let free = level && st.pill_lies(ctx.monitor);
-    let wide = if !free && (level || matches!(now, Pill::Keyboard | Pill::Hint)) {
+    let wide = if !free && matches!(now, Pill::Bubble(_) | Pill::Keyboard | Pill::Hint) {
         let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
         says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
@@ -1478,9 +1479,17 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
             f.gap(18.0);
         }
-        Pill::Volume => {
+        Pill::Bubble(About::Airplane) => {
+            let on = st.net.airplane == Some(true);
+            hint(f, g::AIRPLANE, if on { c.accent } else { c.dim }, tr("Airplane mode"), if on { tr("On") } else { tr("Off") }, wide);
+        }
+        Pill::Bubble(what) => {
             f.gap(16.0);
             let v = match &st.louder {
+                _ if what != About::Volume => {
+                    f.icon(g::SUN, 16.0, c.text);
+                    st.light.unwrap_or_default()
+                }
                 Some((id, v)) => {
                     f.add(18.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(18.0, 18.0)));
                     *v
@@ -1497,20 +1506,13 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(12.0);
             level(f, v, wide);
         }
-        Pill::Light => {
-            let Some((v, _)) = st.light else { return };
-            f.gap(16.0);
-            f.icon(g::SUN, 16.0, c.text);
-            f.gap(12.0);
-            level(f, v, wide);
-        }
         Pill::Keyboard => {
             let Some(l) = st.keyboard.layout() else { return };
-            hint(f, g::KEYBOARD, &l.name, "", wide);
+            hint(f, g::KEYBOARD, c.dim, &l.name, "", wide);
         }
         Pill::Hint => {
             let Some(Hint { glyph, what, how, .. }) = &st.hint else { return };
-            hint(f, *glyph, what, how, wide);
+            hint(f, *glyph, c.dim, what, how, wide);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
@@ -1634,8 +1636,12 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
             let Some(t) = &st.toast else { return };
             f.add(PILL_H, |ui, r| super::note::face(ui, t, r));
         }
-        Pill::Volume => level(f, volume_glyph(st), st.louder.as_ref().map_or(if st.sound.muted { 0.0 } else { st.sound.volume }, |l| l.1)),
-        Pill::Light => level(f, g::SUN, st.light.map_or(0.0, |l| l.0)),
+        Pill::Bubble(About::Volume) => level(f, volume_glyph(st), st.louder.as_ref().map_or(if st.sound.muted { 0.0 } else { st.sound.volume }, |l| l.1)),
+        Pill::Bubble(About::Brightness) => level(f, g::SUN, st.light.unwrap_or_default()),
+        Pill::Bubble(About::Airplane) => {
+            let col = if st.net.airplane == Some(true) { c.accent } else { c.dim };
+            f.add(PILL_H, |ui, r| ui.p.icon(g::AIRPLANE, r, 17.0, col));
+        }
         Pill::Keyboard => {
             let l = st.keyboard.layout().map_or("", |l| &l.short);
             f.add(PILL_H, |ui, r| ui.center(l, r, 14.0, 600, c.text));
@@ -1664,13 +1670,13 @@ fn lines(f: &mut Flow, time: &str, date: &str) {
 }
 
 /// What has changed, in the middle of the pill.
-fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
+fn hint(f: &mut Flow, glyph: char, tint: Color, what: &str, how: &str, wide: f32) {
     let c = f.c;
     let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
     let more = if how.is_empty() { 0.0 } else { 9.0 + f.wide(how, 12.5, 400).ceil() };
     let side = ((wide - 63.0 - w - more) / 2.0).max(0.0);
     f.gap(16.0 + side);
-    f.icon(glyph, 16.0, c.dim);
+    f.icon(glyph, 16.0, tint);
     f.gap(11.0);
     f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
     if more > 0.0 {
@@ -1803,14 +1809,15 @@ mod tests {
         let gfx = smooth_compose::Gfx::fonts().unwrap();
         let mut st = State::new(Default::default(), plain());
         let wide = |st: &State| size(st, &gfx, crate::ui::tests::screen(1080.0), Island::Pill).0;
-        let soon = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        st.light = Some(0.4);
         let check = |st: &mut State, what: &str| {
             let rest = wide(st);
-            st.volume_until = soon;
-            assert_eq!(wide(st), rest, "volume over {what}");
-            (st.volume_until, st.light) = (None, soon.map(|t| (0.4, t)));
-            assert_eq!(wide(st), rest, "brightness over {what}");
-            st.light = None;
+            for about in [About::Volume, About::Brightness] {
+                st.bubble = Some((about, soon));
+                assert_eq!(wide(st), rest, "{about:?} over {what}");
+            }
+            st.bubble = None;
         };
         for rest in [AtRest::Greeting, AtRest::Date, AtRest::Dot] {
             st.cfg.pill.at_rest = rest;

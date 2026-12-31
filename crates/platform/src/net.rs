@@ -191,6 +191,12 @@ fn power(on: bool, which: impl Fn(&Radio) -> bool) {
 fn is(r: &Radio, kind: RadioKind) -> bool {
     r.Kind().is_ok_and(|k| k == kind)
 }
+/// how long the radios may take
+const SWITCHING: Duration = Duration::from_secs(3);
+/// has airplane mode been switched a moment ago?
+pub(crate) fn airplane_lately() -> bool {
+    crate::util::reg_changed(HKEY_LOCAL_MACHINE, AIRPLANE).is_some_and(|at| crate::util::now() - at <= SWITCHING.as_secs() as i64)
+}
 // The undocumented Windows Radio Management service. Keep the two slots before
 // get_system_radio_state in their original order. Never write the registry directly.
 #[interface("db3afbfb-08e6-46c6-aa70-bf9a34c30ab7")]

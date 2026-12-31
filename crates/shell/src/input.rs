@@ -12,6 +12,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
+use smooth_core::bubble::About;
 use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
@@ -123,8 +124,6 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
-/// How long the pill shows the volume or the brightness.
-const LEVEL: Duration = Duration::from_millis(1500);
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -1243,18 +1242,15 @@ impl App {
         if steps > 0 {
             self.st.sound.muted = false;
         }
-        self.volume_shown();
+        self.pill_says(About::Volume);
     }
-    pub fn volume_shown(&mut self) {
+    pub fn pill_says(&mut self, what: About) {
+        // Words take longer than a line to be read
+        let ms = if what == About::Airplane { 2500 } else { 1500 };
         self.st.hush();
-        self.st.volume_until = Some(Instant::now() + LEVEL);
+        self.st.bubble = Some((what, Instant::now() + Duration::from_millis(ms)));
         self.st.louder = None;
         self.dirty |= topic::SOUND | topic::PILL;
-    }
-    pub fn brightness_shown(&mut self, percent: u8) {
-        self.st.hush();
-        self.st.light = Some((percent as f32 / 100.0, Instant::now() + LEVEL));
-        self.dirty |= topic::PILL;
     }
 
     // Text.
@@ -1860,7 +1856,7 @@ impl App {
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;
-                self.volume_shown();
+                self.pill_says(About::Volume);
             }
             Key::Lock(num, on) => self.hint(g::KEYBOARD, if num { "Num Lock" } else { "Caps Lock" }, if on { tr("On") } else { tr("Off") }),
             Key::Switch(back) | Key::SwitchApp(back) => {

@@ -1593,6 +1593,7 @@ fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::bubble::About;
     #[test]
     fn an_icon_has_a_place_on_the_desktop() {
         let icon = rect(300.0, 20.0, 24.0, 24.0);
@@ -1677,7 +1678,7 @@ mod tests {
             let mut st = State::new(Default::default(), look);
             let mut ctx = Ctx { apps: 0, monitor: 0, w, h };
             st.cfg.bar.edge = edge;
-            st.volume_until = Some(Instant::now() + Duration::from_secs(60));
+            st.bubble = Some((About::Volume, Instant::now() + Duration::from_secs(60)));
             let place = |all: &[(Island, Rect)], i: Island| all.iter().find(|p| p.0 == i).map(|p| p.1).unwrap();
             let free = arrange(&st, &sh, &mut ctx, None, None);
             assert!(st.pill_lies(0) && place(&free, Island::Pill).w > views::bar::PILL_H, "it has room");

@@ -13,6 +13,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::blink::{Blinks, REST};
+use smooth_core::bubble::{About, Bubble};
 use smooth_core::color::Color;
 use smooth_core::config::{
     Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
@@ -29,7 +30,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, badges, keyboard, keys, media, net, notify, power, stats, taskbar, tray, util, vault, wins};
+use smooth_platform::{audio, badges, bubble, keyboard, keys, media, net, notify, power, stats, taskbar, tray, util, vault, wins};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -429,8 +430,8 @@ pub struct App {
     pub shots: smooth_core::stash::ShotOffers,
     /// The Start menu of Windows; see `start`.
     pub theirs: crate::start::Theirs,
-    /// What Windows shows the volume in, and whether the pill does it instead.
-    bubble: (isize, smooth_core::bubble::Bubble),
+    /// Whether the pill says it instead of Windows.
+    pub bubble: Bubble,
     keyboard_notice: smooth_core::keyboard::Notice,
     /// Where the sound went when it was last heard of.
     output: String,
@@ -938,17 +939,15 @@ impl App {
         } else if (card || self.progress()) && self.st.track.as_ref().is_some_and(|t| progress_moves(t.playing, t.now(), t.duration)) {
             self.after(Tick::Second, 1000);
         }
-        let light = self.tells_brightness();
-        smooth_platform::indicator::replace(light, || self.link.post(Msg::Brightness));
+        bubble::SPEAKS.store(self.speaks(), Relaxed);
         // When does what the pill shows run out?
         let now = Instant::now();
         let st = &self.st;
         let ends = [
-            st.volume_until,
+            st.bubble.map(|b| b.1),
             st.keyboard_until,
             st.song_until,
             st.told_until,
-            st.light.map(|l| l.1),
             st.hint.as_ref().map(|h| h.until),
             st.toast.as_ref().map(|t| t.until),
             st.code.as_ref().map(|c| c.until),
@@ -1416,23 +1415,12 @@ impl App {
             Ev::Plan => {
                 let _ = self.to.power.send(power::Pick::Refresh);
             }
-            Ev::Brightness(v) => {
-                let was = self.st.bright.replace(v);
-                smooth_platform::indicator::told(v, was.is_some_and(|b| b != v));
-                // The slider in the panel follows.
-                if matches!(self.panel(), Some(What::Quick(_))) && !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
-                    let _ = self.to.light.send(power::Cmd::Refresh);
-                }
-                if was.is_none() {
-                    self.dirty |= topic::VIEW;
-                }
-            }
+            Ev::Brightness(percent) => self.light(percent as f32 / 100.0),
             Ev::Explorer => {
                 // Each of our windows hears this, and also when the tray asks programs for their icons. Every strip that is
                 // given back and asked for again moves maximised windows and the icons of the desktop.
                 let now = taskbar::main_bar();
                 if now != 0 && std::mem::replace(&mut self.explorer, now) != now {
-                    smooth_platform::indicator::wake();
                     win::rehook();
                     // A new taskbar knows nothing about the old one, nor about our strips.
                     if !self.run.trial {
@@ -1469,8 +1457,14 @@ impl App {
         const REDRAW: u32 = 6;
         const FLASH: u32 = 0x8006;
         const LANGUAGE: u32 = 8;
+        // One of its keys was pressed, which is worth knowing where it changes nothing any more (not documented)
+        const BRIGHTNESS: u32 = 55;
         if code == LANGUAGE {
             return self.look_at_keyboard();
+        }
+        if code == BRIGHTNESS {
+            let what = self.bubble.changed(About::Brightness, Instant::now());
+            return self.instead_of_bubble(what);
         }
         if code == FLASH && self.pass_to(h) {
             return;
@@ -1774,7 +1768,6 @@ impl App {
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
-                    smooth_platform::indicator::volume_ends(s.volume <= 0.0 || s.volume >= 1.0);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     // The first news only says how things are.
@@ -1783,29 +1776,30 @@ impl App {
                         let (glyph, name) = (if d.headphones { g::HEADPHONES } else { g::SPEAKER }, d.name.clone());
                         self.hint(glyph, &name, "");
                     }
-                    if turned && self.bubble.1.volume(Instant::now()) {
-                        self.instead_of_bubble();
+                    if turned {
+                        let what = self.bubble.changed(About::Volume, Instant::now());
+                        self.instead_of_bubble(what);
                     }
                 }
                 if louder.is_some() {
-                    self.volume_shown();
+                    self.pill_says(About::Volume);
                     self.st.louder = louder;
                 }
             }
             // One connection is reported many times.
             Msg::Device => self.device_came(1500),
-            Msg::Brightness(v) => {
-                if self.tells_brightness() {
-                    self.brightness_shown(v);
-                }
-            }
             Msg::Net(mut n) => {
                 if n.switched != self.switched {
                     n.keep_switches(&st.net);
                 }
                 if st.net != n {
+                    let switched = st.net.airplane.is_some_and(|was| n.airplane == Some(!was));
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if switched {
+                        let what = self.bubble.changed(About::Airplane, Instant::now());
+                        self.instead_of_bubble(what);
+                    }
                 }
             }
             Msg::Screens(v) => {
@@ -1866,11 +1860,9 @@ impl App {
                 }
                 self.later(Tick::Banner, 2500);
             }
-            Msg::Windows(wins::Change::Bubble(h)) => {
-                self.bubble.0 = h;
-                if self.bubble.1.window(Instant::now()) {
-                    self.instead_of_bubble();
-                }
+            Msg::Windows(wins::Change::Bubble(what)) => {
+                let what = self.bubble.window(what, Instant::now());
+                self.instead_of_bubble(what);
             }
             Msg::Windows(wins::Change::Capture(h)) => {
                 for s in &mut self.screens {
@@ -2422,16 +2414,38 @@ impl App {
             self.dirty |= topic::PILL;
         }
     }
-    /// Whether the pill shows the brightness, and not Windows. That needs a bar that can be seen: on the lock screen there is none.
-    fn tells_brightness(&self) -> bool {
-        self.st.cfg.pill.brightness && self.st.bright.is_some() && self.visible && !self.game && !self.run.trial && !self.screens.is_empty()
+    /// Whether the pill shows the brightness and airplane mode, and not Windows. That needs a bar that can be seen: on the lock
+    /// screen there is none.
+    fn speaks(&self) -> bool {
+        self.st.cfg.pill.brightness && self.visible && !self.game && !self.run.trial && !self.screens.is_empty()
     }
-    /// Something other than the keys has changed the volume, and Windows is about to say so.
-    fn instead_of_bubble(&mut self) {
+    /// Something other than the keys has changed it, and Windows is about to say so.
+    fn instead_of_bubble(&mut self, what: Option<About>) {
         // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
-        if keys::VOLUME.load(Relaxed) && !self.game {
-            wins::hide_bubble(self.bubble.0);
-            self.volume_shown();
+        if let Some(what) = what.filter(|w| bubble::ours(*w)) {
+            bubble::hide();
+            self.pill_says(what);
+        }
+    }
+    /// the panel has become brighter or darker, by whatever means
+    fn light(&mut self, level: f32) {
+        let was = self.st.light.replace(level);
+        if was.is_none() {
+            // Now there is something to choose in the settings
+            self.dirty |= topic::VIEW;
+        }
+        // While its slider is being dragged it knows better
+        if was == Some(level) || matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+            return;
+        }
+        for s in self.st.screens.iter_mut().filter(|s| s.own) {
+            s.level = level;
+        }
+        self.dirty |= topic::SOUND | topic::PILL;
+        // Windows tells the first one by itself
+        if was.is_some() {
+            let what = self.bubble.changed(About::Brightness, Instant::now());
+            self.instead_of_bubble(what);
         }
     }
     fn take_keys(&self) {
@@ -2793,7 +2807,7 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are,
+    /// Has the pill something to say that is worth coming out for? Over a video only what is said instead of a bubble is,
     /// unless notifications are wanted there too.
     fn news(&self, monitor: isize, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
@@ -2803,7 +2817,7 @@ impl App {
         let shot = st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
         let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
-        let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
+        let level = st.bubble.is_some_and(|b| b.1 > now);
         let toast = st.cfg.alerts.card == Corner::Off && st.toast.as_ref().is_some_and(|t| t.until > now);
         let told = st.tells(monitor) && (code || toast);
         level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
@@ -3955,9 +3969,9 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
-        smooth_platform::indicator::stop();
         self.tray_hover.end();
         self.screens.clear();
+        bubble::restore();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
             self.rooms.clone().follow_soon();

@@ -266,6 +266,7 @@ pub fn aside(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> (Rect, (f32, f32)) {
 mod tests {
     use super::*;
     use smooth_compose::Gfx;
+    use smooth_core::bubble::About;
     use smooth_core::config::DiskShows;
     use smooth_platform::power::Battery;
     use smooth_platform::stats::{Disk, Stats};
@@ -310,7 +311,7 @@ mod tests {
         assert!(!shown(&st, None));
         assert!(!shown(&st, Some((Island::Status, (384.0, 500.0)))));
         assert!(shown(&st, Some((Island::Pill, (456.0, 700.0)))));
-        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        st.bubble = Some((About::Volume, std::time::Instant::now() + std::time::Duration::from_secs(60)));
         assert!(shown(&st, None));
     }
     #[test]
@@ -664,7 +665,7 @@ mod tests {
                     // Whatever little it says at rest.
                     st.cfg.pill.at_rest = AtRest::Dot;
                     let rest = islands(&st, &sh, &mut ctx, None);
-                    st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+                    st.bubble = Some((About::Volume, std::time::Instant::now() + std::time::Duration::from_secs(60)));
                     let told = islands(&st, &sh, &mut ctx, None);
                     let pill = |v: &[(Island, Rect)]| v.iter().find(|i| i.0 == Island::Pill).unwrap().1;
                     let others = |v: &[(Island, Rect)]| v.iter().filter(|i| i.0 != Island::Pill).copied().collect::<Vec<_>>();
@@ -688,7 +689,7 @@ mod tests {
             (st.cfg.bar.edge, st.cfg.pill.at_rest) = (edge, AtRest::Nothing);
             let rest = islands(&st, &sh, &mut ctx, None);
             assert!(rest.iter().all(|i| i.0 != Island::Pill));
-            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            st.bubble = Some((About::Volume, std::time::Instant::now() + std::time::Duration::from_secs(60)));
             let told = islands(&st, &sh, &mut ctx, None);
             assert_eq!(told[..rest.len()], rest[..]);
             let pill = told.last().unwrap();
