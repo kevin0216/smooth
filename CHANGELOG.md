@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- The Wi-Fi list marks networks with Passpoint, also called Hotspot 2.0, and names the provider that gets you in. A click on a new one opens the list
+  of Windows, where you can sign in.
+
+### Better
+
+- If several providers get you into a network, Smooth takes the one you are with before one that is only a guest there.
+
 ## 0.7.2
 
 Only repairs this time, more than 160 of them, and most were sent in by you.

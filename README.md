@@ -151,6 +151,9 @@ leave its notifications in the notification center on: Smooth reads them there.
 A right click on a message, in the pill or in the home panel, keeps its app quiet from then on. If it only said that a window or an icon flashes, that
 alone can be ignored. *Settings → Notifications* lists both.
 
+*Passpoint* below a Wi-Fi network means that a provider gets you in, and which one, if you are with one of them. A click on a new one opens
+the list of Windows, where you can sign in or sign up.
+
 ## Your taskbar always comes back
 
 Replacing a part of the system is only acceptable if it can never leave you without one.
@@ -296,6 +299,7 @@ that one, because Google does not want other programs to.
 
 - Virtual desktops and Win+Tab stay with Windows. The island for them presses its shortcuts, which does nothing while a program that runs as
   administrator is in front.
+- Networks with Passpoint have only been tested with made-up data.
 - Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
   otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start

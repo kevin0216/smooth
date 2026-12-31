@@ -183,6 +183,15 @@ What would leave with the pointer, such as a bar called from the edge, stays fou
 Tapping a field calls the keyboard of Windows. Where it covers the bottom of a screen, that screen is that much lower until the field is left, so
 the bar and its panels move above it. In other programs Windows shows that keyboard by itself, and has no public way to ask for it there.
 
+## Passpoint
+
+Windows says which networks have Passpoint, and lists them once for each provider that gets somebody in. `platform/net.rs` makes one of them. It takes
+the provider in use, or else one whose own network this is, before one that is only a guest there. They are joined by the name of the profile, because
+the profile of a provider does not know what the network is called.
+
+A new one is left to the list of Windows. Some want a name and a password there, others a certificate or a SIM card, and with a few one has to sign up
+first, which only Windows can do.
+
 ## The language of the keyboard
 
 Windows has one for every thread, so the label tells about the thread that is typed into (`platform/keyboard.rs`). That is not always the
@@ -637,7 +646,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `wifi-passpoint`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
