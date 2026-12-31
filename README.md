@@ -32,7 +32,8 @@ light up from the point of the click, islands rise to meet the pointer. There is
 three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
+notification, a change of volume, brightness or airplane mode, a microphone or camera in use, a login code to copy. Click it and it
+becomes the home panel:
 
 - player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
@@ -301,7 +302,7 @@ that one, because Google does not want other programs to.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
-  battery, laptop brightness, joining a Wi-Fi network.
+  battery, the key for airplane mode, joining a Wi-Fi network.
 - Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
 
 ## The code

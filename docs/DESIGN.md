@@ -162,14 +162,21 @@ ours was open already, the key was meant to close it, and it stays closed. Win+E
 Who wants the Start menu of Windows can have it. Then the hook leaves Win alone and Ctrl+Esc to Windows, nothing is closed any more, and our button
 presses Ctrl+Esc: a hidden taskbar may not listen to its own command.
 
-Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
-appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
-somebody else's business, such as a program that sets the volume by itself.
+Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. The keys for the
+brightness never reach a program either. So the pill speaks instead of that window, which is hidden (`platform/bubble.rs`).
 
-The keys for the brightness never reach a program at all, and by the time Windows tells of a change its bubble has been seen. So
-`platform/indicator.rs` keeps that window transparent for as long as the pill does the talking. When it opens and the brightness changes at the
-same moment, it is closed and the pill speaks; otherwise it is about something else, such as flight mode, and can be seen 150 ms later. A
-brightness that changes by itself has no window, and nothing is said. The guard and `--restore` make the window visible again.
+Hiding it is not enough. Explorer has one window for all its bubbles and shows it again at every key. The first time it takes 30 ms to come up, but
+from the second one on it is on the screen before anybody hears of it. So it is see-through as well (alpha 0), until Explorer has been done with it
+for a while. What it is about can be read the way a screen reader does, from its slider, but only while it is shown. If it is about something else,
+such as the camera, it is given back, 10 to 20 ms late. The guard and `--restore` give it back, too.
+
+A window that cannot be read is judged by the time (`core/bubble.rs`): it is about what changes at the moment it appears. One without the other is
+somebody else's business, such as a program that sets the volume by itself. Windows tells every new brightness as a power setting. The light sensor
+and the charger change it without that window, and the pill says nothing. At the end of the scale a key changes nothing any more. Then only the
+message for the key itself can tell (55 for shell windows, not documented, and maybe not sent by every version of Windows).
+
+Airplane mode is a value in the registry, which is watched. It only changes when somebody wants it to, so the pill speaks without waiting for a window
+of Windows.
 
 ## Fingers
 
@@ -637,7 +644,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-brightness`, `pill-airplane`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
