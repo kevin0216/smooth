@@ -24,6 +24,8 @@ pub struct Wifi {
     /// 0–100.
     pub signal: u32,
     pub secure: bool,
+    /// people who are with one of its providers get in everywhere (also called Hotspot 2.0)
+    pub passpoint: bool,
     pub known: bool,
     pub connected: bool,
     /// What Windows calls it; not always the name of the network.
@@ -265,6 +267,8 @@ fn status(n: &mut Net) {
 
 struct Entry {
     wifi: Wifi,
+    /// how well its profile fits among several: whether it is in use, and at home there
+    fits: (bool, bool),
     auth: DOT11_AUTH_ALGORITHM,
     cipher: DOT11_CIPHER_ALGORITHM,
 }
@@ -305,39 +309,7 @@ impl Wlan {
             if r != 0 || l.is_null() {
                 return Err(r);
             }
-            let mut out: Vec<Entry> = vec![];
-            for n in std::slice::from_raw_parts((*l).Network.as_ptr(), (*l).dwNumberOfItems as usize) {
-                let s = &n.dot11Ssid;
-                let ssid = String::from_utf8_lossy(&s.ucSSID[..(s.uSSIDLength as usize).min(32)]).into_owned();
-                if ssid.is_empty() {
-                    continue;
-                }
-                let w = Wifi {
-                    ssid,
-                    signal: n.wlanSignalQuality,
-                    secure: n.bSecurityEnabled.as_bool(),
-                    known: n.dwFlags & 2 != 0,
-                    connected: n.dwFlags & 1 != 0,
-                    profile: crate::util::text(&n.strProfileName),
-                };
-                match out.iter_mut().find(|o| o.wifi.ssid == w.ssid) {
-                    Some(o) => {
-                        if (!o.wifi.secure && w.secure) || (w.secure == o.wifi.secure && w.signal > o.wifi.signal) {
-                            o.auth = n.dot11DefaultAuthAlgorithm;
-                            o.cipher = n.dot11DefaultCipherAlgorithm;
-                        }
-                        o.wifi.signal = o.wifi.signal.max(w.signal);
-                        o.wifi.known |= w.known;
-                        // Two different ones can have the same name. Better to ask for a password in vain.
-                        o.wifi.secure |= w.secure;
-                        if o.wifi.profile.is_empty() {
-                            o.wifi.profile = w.profile;
-                        }
-                        o.wifi.connected |= w.connected;
-                    }
-                    None => out.push(Entry { wifi: w, auth: n.dot11DefaultAuthAlgorithm, cipher: n.dot11DefaultCipherAlgorithm }),
-                }
-            }
+            let out = merged(std::slice::from_raw_parts((*l).Network.as_ptr(), (*l).dwNumberOfItems as usize));
             WlanFreeMemory(l as _);
             Ok(out)
         }
@@ -442,6 +414,50 @@ impl Scan {
             Err(RecvTimeoutError::Disconnected) => None,
         }
     }
+}
+
+/// the networks around, each of them once
+fn merged(all: &[WLAN_AVAILABLE_NETWORK]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = vec![];
+    for n in all {
+        let s = &n.dot11Ssid;
+        let ssid = String::from_utf8_lossy(&s.ucSSID[..(s.uSSIDLength as usize).min(32)]).into_owned();
+        if ssid.is_empty() {
+            continue;
+        }
+        let is = |flag| n.dwFlags & flag != 0;
+        let w = Wifi {
+            ssid,
+            signal: n.wlanSignalQuality,
+            secure: n.bSecurityEnabled.as_bool(),
+            passpoint: is(WLAN_AVAILABLE_NETWORK_HOTSPOT2_ENABLED),
+            known: is(WLAN_AVAILABLE_NETWORK_HAS_PROFILE),
+            connected: is(WLAN_AVAILABLE_NETWORK_CONNECTED),
+            profile: crate::util::text(&n.strProfileName),
+        };
+        let fits = (w.connected, !is(WLAN_AVAILABLE_NETWORK_HOTSPOT2_ROAMING));
+        match out.iter_mut().find(|o| o.wifi.ssid == w.ssid) {
+            Some(o) => {
+                if (!o.wifi.secure && w.secure) || (w.secure == o.wifi.secure && w.signal > o.wifi.signal) {
+                    o.auth = n.dot11DefaultAuthAlgorithm;
+                    o.cipher = n.dot11DefaultCipherAlgorithm;
+                }
+                o.wifi.signal = o.wifi.signal.max(w.signal);
+                o.wifi.known |= w.known;
+                // Two different ones can have the same name. Better to ask for a password in vain.
+                o.wifi.secure |= w.secure;
+                o.wifi.passpoint |= w.passpoint;
+                // It is there once for every provider that gets somebody in. The one in use counts, then one who does not
+                // need another for it, which may cost something
+                if !w.profile.is_empty() && (o.wifi.profile.is_empty() || fits > o.fits) {
+                    (o.wifi.profile, o.fits) = (w.profile, fits);
+                }
+                o.wifi.connected |= w.connected;
+            }
+            None => out.push(Entry { wifi: w, fits, auth: n.dot11DefaultAuthAlgorithm, cipher: n.dot11DefaultCipherAlgorithm }),
+        }
+    }
+    out
 }
 
 fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: DOT11_CIPHER_ALGORITHM) -> Option<String> {
@@ -870,7 +886,7 @@ mod tests {
     #[test]
     fn a_network_goes_only_when_it_is_missing_for_a_while() {
         let w = |ssid: &str, signal, connected| Wifi { ssid: ssid.into(), signal, connected, ..Default::default() };
-        let e = |wifi| Entry { wifi, auth: DOT11_AUTH_ALGO_WPA3_SAE, cipher: DOT11_CIPHER_ALGO_CCMP };
+        let e = |wifi| Entry { wifi, fits: (false, false), auth: DOT11_AUTH_ALGO_WPA3_SAE, cipher: DOT11_CIPHER_ALGO_CCMP };
         let (mut seen, start) = (Seen::default(), Instant::now());
         let at = |s| start + Duration::from_secs(s);
         seen.update(vec![e(w("far", 20, false)), e(w("old", 90, true)), e(w("new", 50, false))], at(0));
@@ -891,7 +907,7 @@ mod tests {
         let mut seen = Seen::default();
         let wifi = Wifi { ssid: "home".into(), known: true, ..Default::default() };
         let now = Instant::now();
-        seen.update(vec![Entry { wifi, auth: DOT11_AUTH_ALGO_RSNA_PSK, cipher: DOT11_CIPHER_ALGO_CCMP }], now);
+        seen.update(vec![Entry { wifi, fits: (false, false), auth: DOT11_AUTH_ALGO_RSNA_PSK, cipher: DOT11_CIPHER_ALGO_CCMP }], now);
         seen.forgotten("home");
         assert!(!seen.update(vec![], now)[0].known);
     }
@@ -900,6 +916,39 @@ mod tests {
     fn names_cannot_break_the_profile() {
         let p = profile_for("a<b>&\"c", "p&<w\">", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
         assert!(p.contains("<name>a&lt;b&gt;&amp;&quot;c</name>") && p.contains("<keyMaterial>p&amp;&lt;w&quot;&gt;</keyMaterial>"));
+    }
+    /// what Windows tells about a network
+    fn around(ssid: &str, profile: &str, signal: u32, flags: u32) -> WLAN_AVAILABLE_NETWORK {
+        let mut n = WLAN_AVAILABLE_NETWORK { wlanSignalQuality: signal, bSecurityEnabled: true.into(), dot11DefaultAuthAlgorithm: DOT11_AUTH_ALGO_RSNA, dwFlags: flags, ..Default::default() };
+        n.dot11Ssid.uSSIDLength = ssid.len() as u32;
+        n.dot11Ssid.ucSSID[..ssid.len()].copy_from_slice(ssid.as_bytes());
+        profile.encode_utf16().enumerate().for_each(|(i, c)| n.strProfileName[i] = c);
+        n
+    }
+    const SAVED: u32 = WLAN_AVAILABLE_NETWORK_HAS_PROFILE;
+    const PASSPOINT: u32 = WLAN_AVAILABLE_NETWORK_HOTSPOT2_ENABLED;
+    #[test]
+    fn passpoint_networks_are_told_apart() {
+        let all = merged(&[around("Airport", "", 60, PASSPOINT), around("Office", "", 90, WLAN_AVAILABLE_NETWORK_INTERWORKING_SUPPORTED), around("", "", 99, 0)]);
+        let seen: Vec<_> = all.iter().map(|e| (e.wifi.ssid.as_str(), e.wifi.passpoint, e.wifi.known)).collect();
+        assert_eq!(seen, [("Airport", true, false), ("Office", false, false)], "and one without a name is none");
+    }
+    #[test]
+    fn of_several_providers_the_nearest_gets_somebody_in() {
+        let saved = PASSPOINT | SAVED;
+        let (home, away) = (saved | WLAN_AVAILABLE_NETWORK_HOTSPOT2_DOMAIN, saved | WLAN_AVAILABLE_NETWORK_HOTSPOT2_ROAMING);
+        let picked = |all: &[(&str, u32)]| {
+            let all: Vec<_> = all.iter().map(|(profile, flags)| around("Airport", profile, 60, *flags)).collect();
+            let mut all = merged(&all);
+            assert_eq!(all.len(), 1, "it is one network");
+            all.remove(0).wifi
+        };
+        assert_eq!(picked(&[("Far", away), ("Near", home)]).profile, "Near");
+        assert_eq!(picked(&[("Near", home), ("Far", away)]).profile, "Near");
+        assert_eq!(picked(&[("One", home), ("Two", home)]).profile, "One", "Windows has its own order");
+        let used = picked(&[("Near", home), ("Far", away | WLAN_AVAILABLE_NETWORK_CONNECTED)]);
+        assert_eq!((used.profile.as_str(), used.connected, used.known, used.passpoint), ("Far", true, true, true), "this is how it is now");
+        assert_eq!(picked(&[("", PASSPOINT), ("Far", away)]).profile, "Far", "better than none");
     }
     #[test]
     fn enterprise_and_empty_password_rejected() {
