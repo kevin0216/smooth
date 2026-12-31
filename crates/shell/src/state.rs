@@ -458,8 +458,8 @@ pub enum Act {
     Url(String),
     /// start a program, with these arguments, as administrator or not
     Run(String, String, bool),
-    /// what the Run box offers in this place
-    Line(usize),
+    /// what the Run box offers in this place, as administrator or not
+    Line(usize, bool),
     Reveal(String),
     /// Take a file off the list of those opened last. The file itself stays.
     Unlist(String),
@@ -551,6 +551,8 @@ pub struct RunBox {
     pub rows: Vec<Offer>,
     /// the row that was chosen
     pub chosen: Option<usize>,
+    /// the row under the pointer
+    pub pointed: Option<usize>,
     /// the row that Enter takes as long as none is chosen, unless it takes what was typed
     pub likely: Option<usize>,
     /// what went wrong

@@ -474,6 +474,12 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
         }
+        if self.panel() == Some(&What::Run) {
+            let over = spot.as_ref().and_then(|s| line_of(&s.act));
+            if std::mem::replace(&mut self.st.run.pointed, over) != over {
+                self.dirty |= topic::SEARCH;
+            }
+        }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
     }
 
@@ -1827,6 +1833,13 @@ impl App {
                 self.hover = None;
             }
         }
+        if self.panel() == Some(&What::Run) {
+            // After more has been typed too, until the pointer moves
+            let over = self.hover.and_then(|(w, s, p)| line_of(&self.screens[self.index(w)?].spot(s, p?)?.0.act));
+            if over != self.st.run.pointed {
+                self.hover = None;
+            }
+        }
         if let Some(h) = self.focus_heading.take() {
             let first = self.front().and_then(|(n, slot)| {
                 let page = &self.screens[n].surface(slot)?.page;
@@ -2588,6 +2601,14 @@ fn inside(slot: Slot, own: Option<Island>) -> bool {
 fn window_of(act: &Act) -> Option<isize> {
     match act {
         Act::Window(h) | Act::CloseWindow(h) => Some(*h),
+        _ => None,
+    }
+}
+
+/// the row of the Run box that something belongs to
+fn line_of(act: &Act) -> Option<usize> {
+    match act {
+        Act::Line(i, _) => Some(*i),
         _ => None,
     }
 }

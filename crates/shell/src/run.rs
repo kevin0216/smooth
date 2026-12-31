@@ -47,6 +47,10 @@ fn picture(st: &State, line: &str) -> IconRef {
         (None, None) => IconRef::Glyph(g::WINDOW),
     }
 }
+/// whether a line starts a program, as far as anybody here knows. Others open the same way for an administrator
+pub fn program(l: &Offer) -> bool {
+    matches!(l.icon, IconRef::App(_) | IconRef::Glyph(g::WINDOW))
+}
 /// look up what goes with what has been typed, and what Enter does
 pub fn offer(st: &mut State) {
     let typed = st.run.typed.trim();
@@ -79,7 +83,7 @@ impl App {
             self.st.run.folder = (folder, vec![]);
         }
         let r = &mut self.st.run;
-        (r.typed, r.chosen, r.trouble, r.asked) = (typed, None, None, None);
+        (r.typed, r.chosen, r.pointed, r.trouble, r.asked) = (typed, None, None, None, None);
         self.reveal = true;
         self.offer_again();
     }
@@ -147,18 +151,18 @@ impl App {
     /// run what the line says, or what it is going to say
     pub fn run_line(&mut self) {
         match self.st.run.on() {
-            Some(i) => self.run_row(i),
-            None => self.run_this(self.st.draft(Field::Run).trim().to_string()),
+            Some(i) => self.run_row(i, false),
+            None => self.run_this(self.st.draft(Field::Run).trim().to_string(), false),
         }
     }
-    pub fn run_row(&mut self, i: usize) {
+    pub fn run_row(&mut self, i: usize, admin: bool) {
         if let Some(l) = self.st.run.rows.get(i) {
-            self.run_this(l.text.clone());
+            self.run_this(l.text.clone(), admin);
         }
     }
-    fn run_this(&mut self, line: String) {
-        // Ctrl+Shift as in the box of Windows, and Ctrl alone as in Start
-        let admin = win::held(VK_CONTROL);
+    fn run_this(&mut self, line: String, admin: bool) {
+        // Shift is the short way, Ctrl+Shift is for those who know the box of Windows, and Ctrl alone does it in Start
+        let admin = admin || win::held(VK_SHIFT) || win::held(VK_CONTROL);
         if self.st.run.asked.is_some() {
             return;
         }

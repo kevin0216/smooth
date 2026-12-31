@@ -767,7 +767,7 @@ impl App {
                     let _ = util::run_typed(&program, &args, admin, false);
                 });
             }
-            Act::Line(i) => self.run_row(i),
+            Act::Line(i, admin) => self.run_row(i, admin),
             Act::Unlist(p) => {
                 self.st.recent.retain(|r| !r.1.eq_ignore_ascii_case(&p));
                 self.dirty |= topic::SEARCH;

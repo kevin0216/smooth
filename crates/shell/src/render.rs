@@ -363,13 +363,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
-        "run" | "run-chosen" | "run-missing" => {
+        "run" | "run-chosen" | "run-missing" | "run-pointed" => {
             ran(st, value);
             match name {
                 "run-chosen" => {
                     st.run.chosen = Some(1);
                     st.drafts.insert(Field::Run, TextBox::new(&st.run.rows.get(1)?.text));
                 }
+                "run-pointed" => st.run.pointed = Some(2),
                 "run-missing" => st.run.trouble = Some(tr("“{}” was not found").replace("{}", value)),
                 _ => {}
             }
@@ -875,7 +876,9 @@ fn walked(words: &str) -> Walk {
 fn ran(st: &mut State, typed: &str) {
     let entry = |name: &str| smooth_core::run::Entry { name: name.into(), folder: !name.contains('.'), hidden: false };
     st.run = RunBox {
-        before: ["cmd", "notepad", "control", r"C:\Users\Public", "ms-settings:display", "shell:startup", "example.com"].map(String::from).to_vec(),
+        before: ["cmd", "notepad", "control", r"C:\Users\Public", "ms-settings:display", "shell:startup", "example.com", r"powershell -NoProfile -ExecutionPolicy Bypass -File D:\Office\Backup.ps1"]
+            .map(String::from)
+            .to_vec(),
         typed: typed.into(),
         folder: (String::new(), ["PerfLogs", "Program Files", "Program Files (x86)", "Users", "Windows", "Packing list.txt"].map(entry).to_vec()),
         ..Default::default()
