@@ -312,6 +312,8 @@ pub struct Services {
     pub hotspot: Sender<os::hotspot::Cmd>,
     /// whether to look out for what Git does
     pub repos: Sender<bool>,
+    /// the same for what Phone Link says about the phone
+    pub phone: Sender<bool>,
     pub stats: Sender<Option<stats::Ask>>,
     pub clips: jobs::Board,
     pub startup: Sender<Option<bool>>,
@@ -349,6 +351,8 @@ pub struct App {
     pub screens: Vec<Overlay>,
     pub shown: Shown,
     pub hub: crate::github::Hub,
+    /// somebody can see the island of the phone
+    pub sees_phone: bool,
     pub dirty: u32,
     /// How many times something of the network was switched on or off.
     pub switched: u32,
@@ -613,6 +617,7 @@ impl App {
             cellular: os::cellular::start(link.post(Msg::Cellular)),
             hotspot: os::hotspot::start(link.post(Msg::Hotspot)),
             repos: os::repos::watch(link.post(Msg::Repos)),
+            phone: os::phone::watch(link.post(Msg::Phone)),
             stats: jobs::stats(&link),
             clips: jobs::Board::new(&link, run.hands_off),
             startup: jobs::startup(&link, run.trial || run.hands_off),
@@ -636,6 +641,7 @@ impl App {
             screens: vec![],
             shown: Shown::default(),
             hub: Default::default(),
+            sees_phone: false,
             dirty: topic::ALL,
             switched: 0,
             microphones: false,
@@ -1001,6 +1007,7 @@ impl App {
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
         self.demand_github();
+        self.demand_phone();
         self.media_keys();
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -2401,6 +2408,7 @@ impl App {
             Msg::Github(_, found) => self.found_github(found),
             Msg::News(answer) => self.found_news(answer),
             Msg::Repos(all) => self.git_did(all),
+            Msg::Phone(found) => self.found_phone(found),
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.

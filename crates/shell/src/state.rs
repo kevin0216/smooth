@@ -16,6 +16,7 @@ use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
 use smooth_core::lyrics::{self, Line};
+use smooth_core::phone::Card;
 use smooth_core::place::Here;
 use smooth_core::release::{Release, Version};
 use smooth_core::run::{self, Origin};
@@ -651,6 +652,23 @@ pub enum Subject {
     Pull,
     News,
 }
+/// What Phone Link says about the phone.
+#[derive(Default)]
+pub struct PhoneLink {
+    /// whether it is on this computer, once somebody has looked
+    pub here: Option<bool>,
+    pub card: Card,
+    /// those of the card, painted
+    pub pictures: Vec<Option<Rc<Bitmap>>>,
+    /// when that was written
+    pub at: i64,
+}
+impl PhoneLink {
+    pub fn picture(&self, n: usize) -> Option<Rc<Bitmap>> {
+        self.pictures.get(n)?.clone()
+    }
+}
+
 /// something an island tells for a few seconds, next to what it always shows
 #[derive(Clone, Debug)]
 pub struct Notice {
@@ -953,6 +971,7 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     /// who has signed in to GitHub on this computer
     pub github_account: Option<String>,
+    pub phone: PhoneLink,
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
@@ -1181,6 +1200,7 @@ impl State {
             refreshing: false,
             github: vec![],
             github_account: None,
+            phone: Default::default(),
             update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),

@@ -6,6 +6,7 @@ pub mod home;
 pub mod marks;
 pub mod menu;
 pub mod note;
+pub mod phone;
 pub mod quick;
 pub mod run;
 pub mod settings;
@@ -56,6 +57,7 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    pub const PHONE: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -111,6 +113,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
+        What::Island(I::Phone) | What::Widget(I::Phone) => PHONE | CLOCK,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,

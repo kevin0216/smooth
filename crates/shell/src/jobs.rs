@@ -152,6 +152,8 @@ pub enum Msg {
     News(Option<os::web::Answer>),
     /// what Git has done in the repositories here
     Repos(Vec<os::repos::Event>),
+    /// what Phone Link says about the phone
+    Phone(os::phone::Found),
     Limits(Vec<Plan>, Found),
     /// everything has been looked at that was asked for
     Refreshed,

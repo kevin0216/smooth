@@ -24,6 +24,7 @@ use smooth_core::i18n::{plural, tr};
 use smooth_core::ics::Event;
 use smooth_core::ime;
 use smooth_core::layout::Seat;
+use smooth_core::phone::{self, Card, Phone, Recent, Sign, Way};
 use smooth_core::place::{Here, Spot};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
@@ -638,6 +639,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Island(Island::Github)
         }
+        "phone" | "phone-bar" => {
+            st.phone = linked(value);
+            // It takes the place of another one
+            st.cfg.bar.order.iter_mut().filter(|i| **i == Island::Github).for_each(|i| *i = Island::Phone);
+            if name == "phone-bar" {
+                return Some(vec![]);
+            }
+            What::Widget(Island::Phone)
+        }
         "battery-slow" | "battery-slow-home" => {
             let b = st.battery.as_mut()?;
             (b.charging, b.plugged, b.minutes) = (true, true, None);
@@ -1243,6 +1253,58 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
         }
     })?;
     Ok((pw, ph, px))
+}
+
+/// What Phone Link could say about a made-up phone. `how`: what is different about it
+fn linked(how: &str) -> PhoneLink {
+    let here = PhoneLink { here: Some(how != "gone"), at: os::util::now(), ..Default::default() };
+    let way = |name: &str, glyph: char, new| Way { name: name.into(), sign: Sign::Glyph(glyph), to: phone::OPEN.into(), new };
+    match how {
+        "gone" | "silent" => return here,
+        "new" => {
+            let begin = vec![way("Android", g::PHONE, false), way("iPhone", g::PHONE, false)];
+            return PhoneLink { card: Card { begin, ..Default::default() }, ..here };
+        }
+        _ => {}
+    }
+    let link = |words: &str, up, ask: bool| phone::Link { words: words.into(), up, to: ask.then(|| phone::OPEN.into()) };
+    let recent = |title: &str, lines: &[&str], sign, person| Recent { title: title.into(), lines: lines.iter().map(|l| l.to_string()).collect(), sign, person, to: Some(phone::OPEN.into()) };
+    let mut p = Phone {
+        name: "Ada's phone".into(),
+        battery: Some(85),
+        links: vec![link("Connected", true, false)],
+        near: true,
+        ways: vec![way("Messages", '\u{E8BD}', true), way("Calls", '\u{E717}', false), way("Photos", g::PHOTO, false), way("Apps", g::APPS, false), way("Send files", '\u{E724}', false)],
+        heading: "Recent".into(),
+        nothing: "What happens on your phone shows up here".into(),
+        recent: vec![
+            recent("Ola", &["5 min ago", "Are we still meeting at the harbour?"], Sign::Picture(1, 1), true),
+            recent("Missed call", &["Dentist, 14:05"], Sign::Glyph('\u{E717}'), false),
+            recent("Ferry", &["Your ticket is ready"], Sign::None, false),
+        ],
+        face: Some(0),
+        ..Default::default()
+    };
+    let mut at = here.at;
+    match how {
+        "charging" => (p.battery, p.charging) = (Some(48), true),
+        "low" => (p.battery, p.recent) = (Some(9), vec![]),
+        "away" => (p.near, p.battery, p.links) = (false, None, vec![link("Not connected", false, true)]),
+        "old" => at -= 5 * 3600,
+        "long" => (p.links, at) = (vec![link("Mit mobilen Daten verbunden", true, false), link("Bluetooth ist deaktiviert", false, true)], at - 1200),
+        "plain" => (p.face, p.links, p.nothing) = (None, vec![], String::new()),
+        _ => {}
+    }
+    if how == "plain" {
+        (p.ways, p.recent) = (vec![], vec![]);
+    }
+    // A wallpaper and a face, or at least their colours
+    let blend = |from: Color, to: Color| {
+        let px = (0..128u32).flat_map(|y| [from.mix(to, y as f32 / 127.0); 64]).flat_map(|c| [c.b, c.g, c.r, 1.0].map(|v| (v * 255.0) as u8));
+        Some(Bitmap::new(64, 128, px.collect()))
+    };
+    let pictures = vec![blend(rgb(0x3b6fd4), rgb(0xf2a5b8)), blend(rgb(0xf5b36b), rgb(0xc2507a))];
+    PhoneLink { card: Card { phone: Some(p), ..Default::default() }, pictures, at, ..here }
 }
 
 /// A made-up day, so that every view has something to show.

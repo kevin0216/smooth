@@ -64,7 +64,11 @@ pub enum Form {
     Ring,
 }
 pub fn shrinks(i: Island) -> bool {
-    i.meter()
+    i.meter() || i == Island::Phone
+}
+/// a phone whose battery is not known has nothing but its sign
+fn wordless(st: &State, i: Island) -> bool {
+    i == Island::Phone && super::phone::phone(st).is_some_and(|(p, _)| p.battery.is_none())
 }
 
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
@@ -251,6 +255,8 @@ fn usual(ui: &mut Ui, i: Island, from: f32) {
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full || form != Form::Full) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::Phone if form == Form::Ring || wordless(st, i) => Some(s.detail.clone()),
+            Island::Phone if upright && super::phone::phone(st).is_none() => Some(s.label.clone()),
             Island::Pill if st.pill(ctx.monitor) != Pill::Idle => None,
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
             Island::Pill if upright => Some(s.detail.clone()),
@@ -384,6 +390,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                 .collect();
             all.join(comma())
         }
+        Island::Phone => super::phone::detail(st),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
@@ -417,6 +424,9 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        // With a card that cannot be read there is nothing to show, but Phone Link can still be opened
+        Island::Phone if st.phone.here == Some(true) && !st.phone.card.known() => Some((tr("Phone").into(), Act::Url(smooth_core::phone::OPEN.into()))),
+        Island::Phone => w("Phone"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -506,12 +516,17 @@ fn sign(ui: &Ui, glyph: char, r: Rect, size: f32, col: Color) {
     }
     ui.p.fill(line(-5.0, 5.3, 6.5, 1.6), 0.5 * k, col);
 }
-fn gauge(f: &mut Flow, v: f32, glyph: char, round: f32) {
+/// a ring in that colour around a sign
+fn ring(f: &mut Flow, v: f32, col: Color, glyph: char, round: f32) {
     let c = f.c;
     f.add(round * 2.0 + 2.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), round, 2.4, v, load_color(&c, v), c.track);
+        ui.p.ring(r.cx(), r.cy(), round, 2.4, v, col, c.track);
         sign(ui, glyph, r, round - 1.0, c.dim);
     });
+}
+fn gauge(f: &mut Flow, v: f32, glyph: char, round: f32) {
+    let col = load_color(&f.c, v);
+    ring(f, v, col, glyph, round);
 }
 /// The last `n` loads.
 pub fn curve(ui: &Ui, r: Rect, loads: &std::collections::VecDeque<f32>, n: usize, width: f32) {
@@ -1007,11 +1022,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
         }
         _ => {}
     }
-    if let (Form::Ring, Some((v, glyph))) = (form, load(st, i)) {
-        // As the sign says it all, both are larger
-        f.gap(6.0);
-        gauge(f, v, glyph, 13.0);
-        return f.gap(6.0);
+    if form == Form::Ring || wordless(st, i) {
+        let phone = (i == Island::Phone).then(|| (super::phone::charge(st, &c), g::PHONE));
+        if let Some(((v, col), glyph)) = phone.or_else(|| load(st, i).map(|(v, glyph)| ((v, load_color(&c, v)), glyph))) {
+            // As the sign says it all, both are larger
+            f.gap(6.0);
+            ring(f, v, col, glyph, 13.0);
+            return f.gap(6.0);
+        }
     }
     let form = match form {
         _ if !i.meter() => Meters::Full,
@@ -1202,6 +1220,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, form: Form) {
                 f.text(part, 12.5, 600, c.text);
             }
         }
+        Island::Phone => match super::phone::phone(st) {
+            Some((_, near)) => {
+                let (v, col) = super::phone::charge(st, &c);
+                ring(f, v, col, g::PHONE, 11.0);
+                f.step(8.0);
+                f.text(&percent(v), 13.0, 600, if near { c.text } else { c.dim });
+            }
+            None if f.down => f.add(23.0, |ui, r| ui.p.icon(g::PHONE, r, 15.0, c.dim)),
+            None => {
+                f.icon(g::PHONE, 14.0, c.dim);
+                f.gap(7.0);
+                f.text(tr("Phone"), 12.5, 400, c.dim);
+            }
+        },
         Island::ScreenTime => {
             for (id, _) in st.screen.top(day, 3) {
                 f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
@@ -2275,6 +2307,9 @@ mod tests {
             (st.cfg.bar.edge, st.cfg.bar.meters) = (edge, meters);
             for shows in GpuShows::ALL {
                 st.cfg.bar.gpu = *shows;
+                // With a phone, and without
+                let phone = smooth_core::phone::Phone { battery: Some(85), ..Default::default() };
+                st.phone.card.phone = (*shows != GpuShows::Load).then_some(phone);
                 for i in Island::ALL.iter().copied().filter(|i| shrinks(*i)) {
                     let long = |form| width(&st, &sh, ctx, i, form);
                     let [full, number, ring] = [Form::Full, Form::Number, Form::Ring].map(long);
