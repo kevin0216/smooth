@@ -13,6 +13,7 @@ use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine,
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
+use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
@@ -410,6 +411,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "wifi-joining" => {
             (st.wifi_ask, st.wifi_open, st.net.joining) = (None, Some("Lighthouse".into()), Some("Library".into()));
             What::Quick(Quick::Wifi)
+        }
+        "hotspot" | "hotspot-edit" | "hotspot-save" | "hotspot-tile" => {
+            let access = Access { name: "Harbour 4711".into(), password: "blue-boat-7".into(), band: Band::Auto };
+            let guest = |name: &str, n| Guest { name: name.into(), address: format!("02:00:5E:10:00:0{n}") };
+            let on = matches!(name, "hotspot" | "hotspot-tile");
+            st.hotspot_is(Hotspot { on, access, bands: vec![Band::Auto, Band::Two, Band::Five], guests: vec![guest("Annas-Phone", 1), guest("", 2)], room: 8, ..Default::default() });
+            if !on {
+                st.drafts.insert(Field::HotspotPassword, TextBox::new(if name == "hotspot-edit" { "boat" } else { "red-boat-8" }));
+                st.field = Some(Field::HotspotPassword);
+            }
+            What::Quick(if name == "hotspot-tile" { Quick::Main } else { Quick::Hotspot })
+        }
+        "hotspot-barred" => {
+            st.hotspot.barred = Some(Obstacle::Provider);
+            What::Quick(Quick::Hotspot)
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "bluetooth-asked" => {
@@ -1072,7 +1088,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         bluetooth: Some(true),
         airplane: Some(false),
         flight: false,
-        hotspot: Some(false),
         vpns: vec![vpn("Office", true), vpn("Home", false), vpn("University", false)],
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
         blocked: false,

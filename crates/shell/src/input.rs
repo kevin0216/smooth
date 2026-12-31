@@ -1486,6 +1486,11 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    Some(Field::HotspotName | Field::HotspotPassword) => {
+                        self.set_field(None);
+                        self.st.fill_hotspot();
+                        self.dirty |= topic::VIEW;
+                    }
                     _ => self.close(true),
                 }
                 return;

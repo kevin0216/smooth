@@ -9,6 +9,7 @@ use crate::win;
 use smooth_core::agents::Maker;
 use smooth_core::config::{Island, Several, Tool, Tools};
 use smooth_core::edit::TextBox;
+use smooth_core::hotspot::Access;
 use smooth_core::i18n::tr;
 use smooth_core::layout::Seat;
 use smooth_core::removal::Remove;
@@ -17,7 +18,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
 use smooth_core::{feeds, quickadd, rect, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, vault, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, desks, hotspot, media, net, notify, power, stats, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -550,10 +551,11 @@ impl App {
             Act::RefreshWifi => self.after(Tick::Rescan, 0),
             Act::Airplane(on) => self.switch(net::Cmd::Airplane(on)),
             Act::Hotspot(on) => {
-                self.st.net.hotspot = Some(on);
-                self.switch(net::Cmd::Hotspot(on));
+                self.st.hotspot.on = on;
+                let _ = self.to.hotspot.send(hotspot::Cmd::Switch(on));
                 self.dirty |= topic::NET;
             }
+            Act::Band(band) => self.change_hotspot(Access { band, ..self.st.hotspot.access.clone() }),
             Act::Vpn(name, on) => {
                 let _ = self.to.net.send(net::Cmd::Vpn(name, on));
             }
@@ -1060,6 +1062,13 @@ impl App {
                 self.set_field(None);
                 self.dirty |= topic::VIEW;
             }
+            Field::HotspotName | Field::HotspotPassword => {
+                let typed = self.st.hotspot_typed();
+                if typed.flaw().is_none() {
+                    self.set_field(None);
+                    self.change_hotspot(typed);
+                }
+            }
             Field::Town => {
                 if let Some(t) = self.st.towns.first().cloned() {
                     clear(self);
@@ -1100,6 +1109,13 @@ impl App {
                 }
             }
             Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+        }
+    }
+    fn change_hotspot(&mut self, to: Access) {
+        if self.st.hotspot.access != to {
+            self.st.hotspot.access = to.clone();
+            let _ = self.to.hotspot.send(hotspot::Cmd::Change(to));
+            self.dirty |= topic::NET;
         }
     }
     /// Fields that hold a setting take effect when they are left.

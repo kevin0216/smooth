@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{channel, sync_channel, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -680,6 +680,21 @@ impl<T: Copy + Send + 'static> Question<T> {
     }
 }
 
+/// an answer of Windows that takes its time, as in `answer(|f| Radio::GetRadiosAsync()?.when(f))`. A service that hangs
+/// never gives one, and must not keep the thread that has asked
+pub fn answer<T: 'static>(ask: impl FnOnce(Box<dyn FnOnce(Result<T>) + Send>) -> Result<()>) -> Result<T> {
+    answer_within(Duration::from_secs(15), ask)
+}
+/// the same for what may take longer than usual
+pub fn answer_within<T: 'static>(time: Duration, ask: impl FnOnce(Box<dyn FnOnce(Result<T>) + Send>) -> Result<()>) -> Result<T> {
+    struct Sent<T>(T);
+    // Our threads and the one that brings the answer share their objects, see `thread`
+    unsafe impl<T> Send for Sent<T> {}
+    let (tx, rx) = channel();
+    ask(Box::new(move |r| drop(tx.send(Sent(r)))))?;
+    rx.recv_timeout(time).map_or_else(|_| Err(ERROR_TIMEOUT.into()), |r| r.0)
+}
+
 /// Ends the thread this runs on, here and now. What it holds stays as it is.
 pub fn end_thread() -> ! {
     unsafe { ExitThread(0) }
@@ -940,6 +955,13 @@ mod tests {
         let (say, q) = question(Duration::ZERO);
         say.send(1).unwrap();
         assert_eq!([q.ask(long), q.ask(moment)], [1, 0], "but not for ever");
+    }
+    #[test]
+    fn an_answer_arrives_or_says_why_not() {
+        let known = std::env::temp_dir().canonicalize().unwrap();
+        let folder = |p: &str| super::answer(|f| windows::Storage::StorageFolder::GetFolderFromPathAsync(&p.into())?.when(f));
+        assert!(folder(known.to_string_lossy().trim_start_matches(r"\\?\")).is_ok());
+        assert!(folder(r"C:\There is no such folder").is_err());
     }
     #[test]
     fn no_whole_drive_goes_to_the_recycle_bin() {

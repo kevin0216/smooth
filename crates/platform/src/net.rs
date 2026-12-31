@@ -1,6 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::vpn::{self, Vpn};
-use crate::{headset, hotspot, Post};
+use crate::{headset, Post};
 pub use smooth_core::bluetooth::Bluetooth;
 use smooth_core::bluetooth::{devices, kind, Level, Paired};
 use std::collections::HashMap;
@@ -54,9 +54,7 @@ pub struct Net {
     pub airplane: Option<bool>,
     /// The bar can still show the registry state when the radio manager is unavailable.
     pub flight: bool,
-    /// Whether the connection is shared, as far as that is watched.
-    pub hotspot: Option<bool>,
-    /// Also only those that are watched.
+    /// Only those that are watched.
     pub vpns: Vec<Vpn>,
     /// The one that is being connected, or let go.
     pub dialing: Option<(String, bool)>,
@@ -78,7 +76,7 @@ impl Net {
     /// Leave the switches as they are shown, because this was read before one of them was used.
     pub fn keep_switches(&mut self, shown: &Net) {
         (self.wifi, self.bluetooth) = (shown.wifi, shown.bluetooth);
-        (self.airplane, self.flight, self.hotspot) = (shown.airplane, shown.flight, shown.hotspot);
+        (self.airplane, self.flight) = (shown.airplane, shown.flight);
     }
     pub fn asked(&self, d: &Bluetooth) -> Option<Asked> {
         self.asked.iter().find(|a| a.device == d.container).copied()
@@ -141,7 +139,6 @@ impl Seen {
 /// What is read only while somebody looks at it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Watch {
-    pub hotspot: bool,
     pub vpn: bool,
 }
 #[derive(Clone, Debug)]
@@ -158,7 +155,6 @@ pub enum Cmd {
     BluetoothPower(bool),
     /// Switch off everything that sends, or bring back what was on.
     Airplane(bool),
-    Hotspot(bool),
     /// Connect a VPN, or let it go.
     Vpn(String, bool),
     /// Whether that worked.
@@ -605,7 +601,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices);
-            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_) | Cmd::Hotspot(_)) as u32;
+            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
@@ -618,12 +614,6 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     power(on, |r| is(r, RadioKind::Bluetooth));
                     net.asked.clear();
                     devices = true;
-                }
-                Cmd::Hotspot(on) => {
-                    if !hotspot::switch(on) {
-                        // There it says what is missing.
-                        crate::util::open(hotspot::PAGE);
-                    }
                 }
                 Cmd::Vpn(name, on) => {
                     net.dialing = Some((name.clone(), on));
@@ -735,9 +725,6 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
             let on = |k| all.iter().find(|r| is(r, k)).map(sends);
             (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
             net.flight = net.airplane.unwrap_or_else(|| crate::util::reg_u32(HKEY_LOCAL_MACHINE, AIRPLANE, "") == Some(1));
-            if watch.hotspot {
-                net.hotspot = hotspot::get();
-            }
             if watch.vpn {
                 net.vpns = vpn::list();
             }

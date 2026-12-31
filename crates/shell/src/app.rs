@@ -269,6 +269,7 @@ pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
+    pub hotspot: Sender<os::hotspot::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     /// The same for the numbers on the icons.
@@ -522,6 +523,7 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
+            hotspot: os::hotspot::start(link.post(Msg::Hotspot)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
             keyboard: None,
@@ -1173,6 +1175,10 @@ impl App {
             }
             Tick::Rescan => {
                 let cmd = match self.panel() {
+                    Some(What::Quick(Quick::Hotspot)) => {
+                        let _ = self.to.hotspot.send(os::hotspot::Cmd::Look);
+                        return self.after(Tick::Rescan, 3000);
+                    }
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
                     _ => return,
@@ -1806,6 +1812,15 @@ impl App {
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                }
+            }
+            Msg::Hotspot(mut h) => {
+                let failed = h.failed.take();
+                if st.hotspot_is(h) {
+                    self.dirty |= topic::NET;
+                }
+                if let Some(o) = failed {
+                    self.say(tr("Mobile hotspot"), views::quick::obstacle(o));
                 }
             }
             Msg::Screens(v) => {
@@ -2978,7 +2993,7 @@ impl App {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
         let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
         let microphones = has(Tile::Microphones);
-        let net = net::Watch { hotspot: has(Tile::Hotspot), vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))) };
+        let net = net::Watch { vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))) };
         if std::mem::replace(&mut self.microphones, microphones) != microphones {
             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
         }
@@ -3038,6 +3053,13 @@ impl App {
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         // The tile names the one that is connected.
                         let _ = self.to.net.send(net::Cmd::Devices);
+                        if self.st.cfg.quick.tiles.contains(&Tile::Hotspot) {
+                            let _ = self.to.hotspot.send(os::hotspot::Cmd::Look);
+                        }
+                    }
+                    Quick::Hotspot => {
+                        self.st.fill_hotspot();
+                        self.after(Tick::Rescan, 0);
                     }
                     _ => {}
                 }

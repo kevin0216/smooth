@@ -9,6 +9,7 @@ use smooth_core::date::{countdown, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::habits::Habits;
+use smooth_core::hotspot::{Access, Band, Hotspot};
 use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
@@ -66,6 +67,7 @@ pub enum Quick {
     Main,
     Tray,
     Wifi,
+    Hotspot,
     Bluetooth,
     Vpn,
     Sound,
@@ -170,6 +172,8 @@ pub enum Field {
     Agenda,
     Timer,
     WifiPassword,
+    HotspotName,
+    HotspotPassword,
     Town,
     Github,
     Calendar,
@@ -346,6 +350,8 @@ pub enum Act {
     Bluetooth(bool),
     Airplane(bool),
     Hotspot(bool),
+    /// where the hotspot sends
+    Band(Band),
     /// Connect a VPN, or let it go.
     Vpn(String, bool),
     Night(bool),
@@ -666,6 +672,8 @@ pub struct State {
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub net: os::net::Net,
+    /// what Windows has told about the mobile hotspot, once somebody has looked
+    pub hotspot: Hotspot,
     pub battery: Option<os::power::Battery>,
     /// Not 0 while Windows saves energy, see `Ev::Saver`.
     pub saver: u8,
@@ -888,6 +896,7 @@ impl State {
             sound: Default::default(),
             mixer: false,
             net: Default::default(),
+            hotspot: Default::default(),
             battery: None,
             saver: 0,
             can_hibernate: false,
@@ -1032,6 +1041,32 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    /// take over how the hotspot is (false: nothing new)
+    pub fn hotspot_is(&mut self, mut h: Hotspot) -> bool {
+        if h.busy {
+            // It is on its way to where it was sent
+            h.on = self.hotspot.on;
+        }
+        // What somebody is typing stays
+        let typing = self.hotspot_typed() != self.hotspot.access;
+        let (new, other) = (self.hotspot != h, self.hotspot.access != h.access);
+        self.hotspot = h;
+        if other && !typing {
+            self.fill_hotspot();
+        }
+        new
+    }
+    /// into the fields with what is saved
+    pub fn fill_hotspot(&mut self) {
+        let a = &self.hotspot.access;
+        self.drafts.insert(Field::HotspotName, TextBox::new(&a.name));
+        self.drafts.insert(Field::HotspotPassword, TextBox::new(&a.password));
+    }
+    /// name and password of the hotspot as they are in the fields
+    pub fn hotspot_typed(&self) -> Access {
+        let (name, password) = (self.draft(Field::HotspotName).into(), self.draft(Field::HotspotPassword).into());
+        Access { name, password, band: self.hotspot.access.band }
     }
     /// Whether dots stand for what is typed here.
     pub fn masked(&self, f: Field) -> bool {
@@ -1523,6 +1558,34 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.apps = apps;
         st
+    }
+    #[test]
+    fn what_is_typed_for_the_hotspot_stays() {
+        let mut st = with(vec![]);
+        let seen = |password: &str, on| Hotspot { on, access: Access { name: "Boat".into(), password: password.into(), band: Band::Auto }, ..Default::default() };
+        assert!(st.hotspot_is(seen("first one", false)));
+        assert_eq!((st.draft(Field::HotspotName), st.draft(Field::HotspotPassword)), ("Boat", "first one"));
+        assert!(!st.hotspot_is(seen("first one", false)), "nothing new");
+
+        // Somebody has changed it in Windows
+        st.hotspot_is(seen("second one", false));
+        assert_eq!(st.draft(Field::HotspotPassword), "second one");
+        st.drafts.insert(Field::HotspotPassword, TextBox::new("half a pass"));
+        st.hotspot_is(seen("third one", true));
+        assert_eq!(st.draft(Field::HotspotPassword), "half a pass", "while it is being typed here");
+        st.fill_hotspot();
+        assert_eq!(st.draft(Field::HotspotPassword), "third one");
+    }
+    #[test]
+    fn a_hotspot_on_its_way_is_where_it_was_sent() {
+        let mut st = with(vec![]);
+        for sent in [true, false] {
+            st.hotspot.on = sent;
+            st.hotspot_is(Hotspot { busy: true, on: !sent, ..Default::default() });
+            assert_eq!(st.hotspot.on, sent);
+            st.hotspot_is(Hotspot { on: !sent, ..Default::default() });
+            assert_eq!(st.hotspot.on, !sent, "it has not arrived there");
+        }
     }
     #[test]
     fn movement_and_saving_follow_windows_unless_told_otherwise() {

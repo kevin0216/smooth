@@ -1,9 +1,11 @@
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_color, battery_glyph, device_color, device_glyph, net_glyph, percent, volume_glyph};
+use super::details;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Theme, Tile};
-use smooth_core::i18n::{pair, tr};
+use smooth_core::hotspot::{Band, Flaw, Obstacle};
+use smooth_core::i18n::{pair, plural, tr};
 use smooth_core::{rect, Rect};
 use smooth_platform::drives::Drive;
 use smooth_platform::net::{Bluetooth, Wifi};
@@ -182,7 +184,15 @@ fn page(t: Tile) -> Act {
 }
 /// Whether this computer has any use for it.
 pub fn useful(st: &State, t: Tile) -> bool {
-    t != Tile::BatterySaver || st.battery.is_some()
+    match t {
+        Tile::BatterySaver => st.battery.is_some(),
+        Tile::Hotspot => shares(st),
+        _ => true,
+    }
+}
+/// can this computer be a hotspot?
+fn shares(st: &State) -> bool {
+    st.net.wifi.is_some() && st.hotspot.barred != Some(Obstacle::Hardware)
 }
 /// Those of one kind that are shown, in their order.
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
@@ -230,6 +240,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
+        Quick::Hotspot => (PAD * 2.0 + 48.0 + hotspot_height(st) + 46.0).min(760.0),
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
         Quick::Tray => (PAD * 2.0 + 48.0 + every_tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
@@ -256,6 +267,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Wifi => wifi(ui, a),
+        Quick::Hotspot => hotspot(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Vpn => {
             let mut a = a;
@@ -398,6 +410,12 @@ fn wide_tile(ui: &mut Ui, r: Rect, t: Tile) {
             let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
             wide(ui, r, t, if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, open(Quick::Power), Some(open(Quick::Power)));
         }
+        Tile::Hotspot => {
+            let on = st.hotspot.on;
+            // The page tells what is in its way
+            let act = if barred(st).is_some() { open(Quick::Hotspot) } else { Act::Hotspot(!on) };
+            wide(ui, r, t, g::HOTSPOT, tr("Hotspot"), &hotspot_state(st), on, act, Some(open(Quick::Hotspot)));
+        }
         Tile::Vpn => {
             let on = n.vpns.iter().find(|v| v.connected);
             let sub = match &n.dialing {
@@ -428,7 +446,6 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::NightLight => (st.night, st.night.map_or(page(t), |on| Act::Night(!on))),
         Tile::DarkMode => (Some(st.all_dark), Act::AllDark(!st.all_dark)),
         Tile::Airplane => (st.net.airplane, st.net.airplane.map_or(page(t), |on| Act::Airplane(!on))),
-        Tile::Hotspot => (st.net.hotspot, st.net.hotspot.map_or(page(t), |on| Act::Hotspot(!on))),
         // Windows lets nobody else switch it.
         Tile::BatterySaver => (st.battery.map(|b| b.saver), page(t)),
         Tile::Microphones => {
@@ -668,6 +685,101 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// what keeps the hotspot from being switched on (while it is on, nothing does)
+fn barred(st: &State) -> Option<Obstacle> {
+    st.hotspot.barred.filter(|_| !st.hotspot.on)
+}
+pub fn obstacle(o: Obstacle) -> &'static str {
+    match o {
+        Obstacle::Offline => tr("There is no connection to share"),
+        Obstacle::WifiOff => tr("Wi-Fi is off"),
+        Obstacle::MobileOff => tr("Mobile data is off"),
+        Obstacle::Provider => tr("The provider does not allow it"),
+        Obstacle::Policy => tr("Your organisation does not allow it"),
+        Obstacle::Hardware => tr("Not available"),
+        Obstacle::Unknown => tr("That did not work"),
+    }
+}
+fn hotspot_state(st: &State) -> String {
+    let h = &st.hotspot;
+    match h.guests.len() {
+        _ if barred(st).is_some() => tr("Not available").into(),
+        _ if !h.on => tr("Off").into(),
+        0 => tr("On").into(),
+        n => plural(n as u64, "device", "devices"),
+    }
+}
+fn guests(st: &State) -> details::Group {
+    let (h, mut g) = (&st.hotspot, details::Group::new(tr("Devices")));
+    g.note = format!("{} / {}", h.guests.len(), h.room);
+    for d in &h.guests {
+        g.fact(if d.name.is_empty() { tr("Unknown") } else { &d.name }, &d.address);
+    }
+    g
+}
+fn hotspot_height(st: &State) -> f32 {
+    let h = &st.hotspot;
+    if barred(st).is_some() {
+        return 110.0;
+    }
+    let bands = if h.bands.len() > 1 { 12.0 + 28.0 + 40.0 } else { 0.0 };
+    28.0 + 40.0 + 6.0 + 40.0 + bands + if h.on { 12.0 + sharing_height(st) } else { 0.0 }
+}
+/// what there is to see while others can get in
+fn sharing_height(st: &State) -> f32 {
+    details::height(&[guests(st)])
+}
+
+/// how others get into the network this computer opens for them, and who is in
+fn hotspot(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let (h, barred) = (&st.hotspot, barred(st));
+    head(ui, &mut a, tr("Mobile hotspot"), barred.is_none().then(|| (h.on, Act::Hotspot(!h.on))));
+    ui.button(a.cut_bottom(36.0), None, tr("Network settings"), Kind::Normal, page(Tile::Hotspot));
+    a.cut_bottom(10.0);
+    if let Some(o) = barred {
+        let why = if o == Obstacle::Unknown { tr("Not available") } else { obstacle(o) };
+        return ui.empty(a, g::HOTSPOT, why, if o == Obstacle::Provider { tr("Other connections can still be shared") } else { "" });
+    }
+    let mut title = a.cut_top(28.0).inset(4.0, 0.0);
+    let typed = st.hotspot_typed();
+    if typed != h.access {
+        let hint = match typed.flaw() {
+            None => {
+                let label = tr("Save");
+                let r = title.cut_right(ui.p.measure(label, 13.0, 600) + 28.0);
+                ui.button(rect(r.x + 4.0, r.y, r.w, r.h - 3.0), None, label, Kind::Primary, Act::Submit(Field::HotspotPassword));
+                ""
+            }
+            Some(Flaw::NoName) => "",
+            Some(Flaw::LongName) => tr("The name is too long"),
+            Some(Flaw::Password) => tr("8 to 63 characters, no accents"),
+        };
+        ui.right(hint, title.cut_right(ui.p.measure(hint, 12.5, 400) + 1.0), 12.5, 400, c.warn);
+    }
+    ui.text(tr("Network"), title, 12.5, 600, c.dim);
+    ui.field(a.cut_top(40.0), Field::HotspotName, tr("Name"), Some(g::WIFI[4]), 13.0);
+    a.cut_top(6.0);
+    ui.field(a.cut_top(40.0), Field::HotspotPassword, tr("Password"), Some(g::KEY), 13.0);
+    if h.bands.len() > 1 {
+        a.cut_top(12.0);
+        ui.text(tr("Band"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+        let ghz = |n: f64| format!("{} {}", smooth_core::calc::show(n, smooth_core::i18n::decimal_comma()), tr("GHz"));
+        let name = |b: Band| match b {
+            Band::Auto => tr("Auto").into(),
+            Band::Two => ghz(2.4),
+            Band::Five => ghz(5.0),
+            Band::Six => ghz(6.0),
+        };
+        let items: Vec<_> = h.bands.iter().map(|b| (name(*b), *b == h.access.band, Act::Band(*b))).collect();
+        ui.segments(a.cut_top(40.0), &items);
+    }
+    if h.on {
+        a.cut_top(12.0);
+        ui.out.body = Some((a, sharing_height(st)));
+    }
+}
+
 fn power(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     head(ui, &mut a, tr("Power"), None);
@@ -817,6 +929,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 line(ui, r, (Tile::Vpn, g::VPN), &v.name, (sub, c.dim), v.connected, None, act);
             }
         }
+        Quick::Hotspot => details::draw(ui, a, &[guests(st)]),
         Quick::Sound => {
             // Windows also has spatial sound, and an output of its own for each app.
             part(ui, a.cut_top(28.0), tr("Play through"), "ms-settings:sound");
@@ -956,6 +1069,28 @@ mod tests {
         assert_eq!(session_height(&st), 560.0);
     }
     #[test]
+    fn a_hotspot_has_a_tile_wherever_there_is_wifi() {
+        let mut st = crate::ui::tests::state();
+        assert!(!useful(&st, Tile::Hotspot));
+        st.net.wifi = Some(false);
+        assert!(useful(&st, Tile::Hotspot));
+        st.hotspot.barred = Some(Obstacle::Provider);
+        assert!(useful(&st, Tile::Hotspot), "it may work with another connection");
+        st.hotspot.barred = Some(Obstacle::Hardware);
+        assert!(!useful(&st, Tile::Hotspot), "this computer never will");
+    }
+    #[test]
+    fn a_hotspot_says_what_it_is_doing() {
+        let mut st = crate::ui::tests::state();
+        assert_eq!(hotspot_state(&st), "Off");
+        st.hotspot.barred = Some(Obstacle::Offline);
+        assert_eq!(hotspot_state(&st), "Not available");
+        st.hotspot.on = true;
+        assert_eq!((hotspot_state(&st).as_str(), barred(&st)), ("On", None), "it can always be switched off");
+        st.hotspot.guests = vec![Default::default(); 2];
+        assert_eq!(hotspot_state(&st), "2 devices");
+    }
+    #[test]
     fn project_opens_the_windows_chooser_and_offers_display_settings() {
         use crate::ui::tests::{screen, state, Easel};
         let mut st = state();
@@ -972,6 +1107,7 @@ mod tests {
         use crate::ui::tests::{screen, state, Easel};
         let easel = Easel::new();
         let mut st = state();
+        st.net.wifi = Some(false);
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
