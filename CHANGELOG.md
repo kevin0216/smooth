@@ -33,6 +33,10 @@ those who use Smooth: what they will notice, in plain words.
   more. When you commit or push, open a pull request, or get a notification from GitHub, the island grows and says so. A click opens it on GitHub.
   To keep it quiet, turn off "GitHub" under Settings → Notifications. To leave the account alone, turn off "GitHub account of this PC" under
   Settings → Weather and accounts.
+- There is an island for your phone. If the phone is linked in Phone Link, the bar shows its battery and whether it is connected. A click shows how it
+  is connected, with two dots beside the sign of what connects it, and what has happened on it, and leads to its messages, calls and whatever else
+  Phone Link offers for it. Messages only show up there, never on the bar.
+  Turn it on with "Phone" under Settings → Islands.
 - A charger that is too weak is pointed out: if the battery gets less than 3 W for two minutes, the bar says so, and the bolt in the battery flashes in
   yellow until that gets better. The switch is "Slow charger" under Settings → Notifications.
 - The panel with your AI limits has a button "Refresh now". How often Smooth looks at them by itself is up to you, from every minute to every

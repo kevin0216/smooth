@@ -16,7 +16,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan
-limits, GitHub activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
+limits, GitHub activity, your phone, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
 ends, or put them all on one strip of glass from side to side. Icons grow under the pointer, windows show live previews
 that can be dragged to where the window should go, a program that wants you turns amber. It appears on every screen, at
 the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
@@ -98,6 +98,11 @@ under *Notifications*.
 computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
 GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
 branch, the pull request or what the notification is about on GitHub.
+
+**Phone.** If your phone is linked in Phone Link, its island shows the battery of the phone and whether it is connected. A click shows how, with two
+dots beside the sign of what connects it, such as Bluetooth, what has happened on it, and the ways into Phone Link, such as messages or calls. Each
+opens Phone Link at that place, and everything else happens there. Messages only show up in that panel, never on the bar. Off until you put it on the
+bar under *Settings → Islands*.
 
 **Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, mobile data, a mobile hotspot, airplane mode, input methods, sound
 output, a volume for every app, brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in
@@ -317,6 +322,8 @@ A program in the place of the taskbar sees more than most. None of this leaves y
 - **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
   what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
   file beside it, and the shortcut to a recent file that you take off the list.
+- **Your phone.** What its island shows is in a file Phone Link keeps on your computer for the Start menu, and may contain the beginning of messages.
+  Smooth only reads it while that island is on the bar, and neither keeps it nor sends it anywhere.
 
 ## Several accounts of Claude Code
 
@@ -399,6 +406,8 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 - Touch screens have been tried on one computer only. Not tried at all: games in exclusive full screen, the details of the network with a modem
   that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code.
   Windows accepts what Smooth saves for such networks, though, and other programs can read the code.
+- The island of the phone is as new as the file Phone Link writes, which is no official interface: after an update of Phone Link it may be that a click
+  on the island only opens Phone Link.
 
 ## The code
 

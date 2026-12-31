@@ -492,7 +492,7 @@ The bar has three rows of islands: one in the middle of the screen, and one at e
 one of them at most). `core/layout.rs` places them.
 
 - The middle row is centred, whatever is at the ends. It steps aside only when one of them needs the room, and they never lie on each other.
-- When there is not enough room, the meters say less: first a ring and a number, then only the ring with the sign in it (`views/bar.rs`, `Form`). The
+- Without enough room the meters and the phone say less: first a ring and a number, then only the ring with the sign in it (`views/bar.rs`, `Form`). The
   one furthest from the pill begins, and all of them are rings before anybody has to go. Which form an island has follows from the width it was given,
   so the row is the only one to decide. Then the apps take fewer places, down to four. Then islands go: those that are read before those that are
   clicked, and of these the one furthest from the pill. The pill, the apps and the clock always stay.
@@ -844,6 +844,29 @@ put these in front (`core/tools.rs`). Then nothing else is looked through.
   that menu opens, and the first thing in it that is not a shortcut ends the reading. Many apps list no files there and leave them to Windows; those come from
   `IApplicationDocumentLists`, which is documented, and only the ones on a disk of this computer that are still there.
 
+## Phone
+
+Phone Link has no interface for other programs. What the island shows is on the card Phone Link keeps for the place beside Start: an Adaptive Card with
+its values under `$data`, in `StartMenuCompanion.json` among the files of its package. `core/phone.rs` takes the values and leaves the layout alone.
+`platform/phone.rs` looks at the size and the time of the file every two seconds, and only while somebody can see the island. Nothing of the card is
+written down, and once the island leaves the bar all of it is forgotten.
+
+- None of this is documented. What is missing is left out. If nothing can be made of the card, a click on the island opens Phone Link instead of the
+  panel.
+- A phone is linked if the card tells about its connection and does not ask to set it up. One that still has to be set up may have a name already.
+- An address is only opened if it begins with `ms-phone:`, and a picture is only shown if it is in the card itself.
+- The battery is grey when both the connection and Bluetooth are, as beside Start, and also once the card is an hour old. After ten minutes the panel
+  says when it was written.
+- Only the glyph of the battery tells whether it is being charged or saves energy.
+- In the panel two dots are beside the sign of whatever connects the phone. For Bluetooth that is up to Windows, as the card only says whether it is on:
+  the phone is the one of its Bluetooth devices that is called like it, or else any phone. So Windows is listened to while somebody can see the island.
+- The card says that there is a connection over a network, not whether that is Wi-Fi or a mobile one, nor how strong it is. So both share one sign,
+  unless the card has one of theirs. It never shows a strength that nobody has measured.
+- Messages are in the panel and nowhere else. What the island says on the bar, to screen readers too, is the name of the phone, its connection, its
+  battery, and when that was if it is a while ago.
+- Start can ask for a new card by opening an address of Phone Link (`RefreshCardLaunchUri` in its manifest). Smooth does not, as nobody says whether
+  that opens a window.
+
 ## Limits and faces
 
 Plan limits are read, not asked for, unless the user wants it (below). `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
@@ -1009,7 +1032,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
