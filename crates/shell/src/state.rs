@@ -830,6 +830,8 @@ pub struct State {
     pub wins: Vec<os::wins::Win>,
     /// Those of them on other virtual desktops, if Windows is set to show them in Alt+Tab only and not on the bar.
     pub away: Vec<isize>,
+    /// those that do not answer any more
+    pub frozen: Vec<isize>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     /// Apps with windows that ask to be left out, and why. Those that are shown all the same are among them.
@@ -1107,6 +1109,7 @@ impl State {
             programs: Default::default(),
             wins: vec![],
             away: vec![],
+            frozen: vec![],
             owner: Default::default(),
             left_out: vec![],
             names: Default::default(),

@@ -461,7 +461,8 @@ struct MinRect {
 }
 fn answer(q: &mut MinRect) -> bool {
     let all = ICONS.lock().unwrap_or_else(|e| e.into_inner());
-    let icon = all.iter().find(|i| i.0 == q.window);
+    let window = smooth_platform::wins::behind(q.window);
+    let icon = all.iter().find(|i| i.0 == window);
     icon.map(|i| q.rect = i.1).is_some()
 }
 

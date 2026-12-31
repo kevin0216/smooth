@@ -1105,7 +1105,8 @@ impl Overlay {
             }
             return Ok(());
         };
-        let hand = s.page.out.hand.as_ref().map(|h| h.scaled(k)).unwrap_or_default();
+        let mut hand = s.page.out.hand.as_ref().map(|h| h.scaled(k)).unwrap_or_default();
+        hand.cards.iter_mut().for_each(|c| c.win = smooth_platform::wins::stand_in(c.win));
         let face = |p: &mut Painter, i: usize, pictured: bool| views::switcher::face(p, st, i, pictured, 1.0);
         let look = Look { scale: k, motion, woken, ring: st.pal.text, face: &face };
         if self.thumbs.deal(s.glass.way(), &hand, &look) {
@@ -1117,7 +1118,10 @@ impl Overlay {
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
         let k = self.scale;
-        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().chain(self.switcher()).flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
+        // A window that does not answer has no picture any more, but its stand-in has the last one
+        let of = |s: &Surface, h: isize, r: &Rect| (smooth_platform::wins::stand_in(h), px(r.offset(s.rect.x, s.rect.y), k));
+        let on = [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().chain(self.switcher());
+        on.flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| of(s, *h, r))).collect()
     }
 
     /// How thick the part of a hidden bar is that waits for the pointer.

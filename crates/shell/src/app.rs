@@ -1679,6 +1679,7 @@ impl App {
             let what = self.bubble.changed(About::Brightness, Instant::now());
             return self.instead_of_bubble(what);
         }
+        let h = wins::behind(h);
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -3033,6 +3034,11 @@ impl App {
         // From here on the others do not exist.
         owner.retain(|h, _| list.iter().any(|w| w.hwnd == *h));
         st.away = list.iter().map(|w| w.hwnd).filter(|h| !on_bar && wins::elsewhere(*h)).collect();
+        let frozen: Vec<isize> = list.iter().map(|w| w.hwnd).filter(|h| wins::stand_in(*h) != *h).collect();
+        if std::mem::replace(&mut st.frozen, frozen) != st.frozen {
+            // Their pictures come from somewhere else now
+            self.dirty |= topic::APPS;
+        }
         let pairs: Vec<(isize, String)> = list.iter().filter(|w| !st.away.contains(&w.hwnd)).map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
