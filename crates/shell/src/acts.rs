@@ -343,6 +343,8 @@ impl App {
 
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
+                    // The press may have come before the key did
+                    self.rest_on_music();
                     // Do not wait for the player to answer.
                     if let Some(t) = &mut self.st.track {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);

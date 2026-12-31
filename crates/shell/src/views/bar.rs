@@ -1508,9 +1508,10 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-/// How wide a key of the music is, and what is before the title.
+/// How wide a key of the music is, what is before the title, and what is after it without them: the wave.
 const KEY: f32 = 30.0;
 const COVER: f32 = 48.0;
+const WAVE: f32 = 56.0;
 
 fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let c = ui.c;
@@ -1525,6 +1526,27 @@ fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     if let Some(a) = artist {
         ui.text(&t.artist, a, 11.5, 400, c.dim);
     }
+}
+
+/// the key that stops the music or goes on with it
+fn play_key(playing: bool) -> (char, &'static str) {
+    if playing {
+        (g::PAUSE, tr("Pause"))
+    } else {
+        (g::PLAY, tr("Play"))
+    }
+}
+/// The wave of the music. It is such a key as well, and looks like one while the pointer rests on it
+fn wave(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect, pointed: bool) {
+    let (glyph, label) = play_key(t.playing);
+    if pointed {
+        ui.p.icon(glyph, r, 16.0, ui.c.text);
+    } else {
+        ui.out.wave = Some((r.center(26.0, 20.0), music_color(st)));
+    }
+    let s = ui.spot(r.inset(-9.0, 0.0), label, 17.0, Act::Media(Cmd::Toggle));
+    s.lit = r.center(34.0, 34.0);
+    s.alt = Act::Open(What::Menu(Menu::Bar));
 }
 
 /// How wide the words of a song may be. One width for all of them, or the neighbours would move with every line.
@@ -1656,15 +1678,18 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
             let shown = w.clamp(60.0, 210.0);
-            let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
+            let keys = st.keys.filter(|k| k.monitor == ctx.monitor);
+            let Some(keys) = keys.filter(|_| st.cfg.pill.keys) else {
+                // While it is pointed at the wave keeps its place, as the keys do
+                let room = keys.map(|k| k.width - COVER - WAVE);
                 if lyric_room(st) {
-                    f.add(LYRIC.min(ctx.w * 0.16), |ui, r| sung(ui, st, t, r));
+                    f.add(room.unwrap_or(LYRIC.min(ctx.w * 0.16)), |ui, r| sung(ui, st, t, r));
                 } else {
-                    f.add(shown, |ui, r| song(ui, st, t, r));
+                    f.add(room.unwrap_or(shown), |ui, r| song(ui, st, t, r));
                 }
                 f.gap(14.0);
-                f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-                f.gap(16.0);
+                f.add(26.0, |ui, r| wave(ui, st, t, r, keys.is_some_and(|k| k.wave)));
+                f.gap(WAVE - 40.0);
                 return;
             };
             // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
@@ -1679,7 +1704,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
                 step
             };
-            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+            let play = play_key(t.playing);
             let mut all = [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)];
             if st.rtl {
                 // A song runs from left to right in every language.
@@ -2362,6 +2387,41 @@ mod tests {
     }
 
     #[test]
+    fn the_wave_is_a_key() {
+        use super::*;
+        let (easel, sh) = (crate::ui::tests::Easel::new(), smooth_compose::Gfx::fonts().unwrap());
+        let ctx = crate::ui::tests::screen(1080.0);
+        let mut st = State::new(Default::default(), plain());
+        // Where the key is, what it is called, and whether the wave can be seen there
+        let key = |st: &State, w: f32| {
+            let mut out = easel.draw(st, ctx, (w, PILL_H), |ui| draw(ui, Island::Pill));
+            let i = out.spots.iter().position(|s| matches!(s.act, Act::Media(Cmd::Toggle))).unwrap();
+            assert!(i > 0 && matches!(out.spots[0].act, Act::Toggle(What::Home)), "the rest of the pill does what it did");
+            let s = out.spots.remove(i);
+            (s.r, s.label, out.wave.map(|w| w.0))
+        };
+        for (rtl, playing) in [(false, true), (false, false), (true, true)] {
+            (st.rtl, st.keys) = (rtl, None);
+            st.track = Some(crate::state::tests::track("player", playing));
+            let wide = pill_width(&st, &sh, ctx);
+            let (at, label, wave) = key(&st, wide);
+            assert_eq!(label, if playing { "Pause" } else { "Play" });
+            let wave = wave.unwrap();
+            assert!(at.x <= wave.x && wave.right() <= at.right() && at.h == PILL_H, "{at:?} {wave:?}");
+            // The pointer passes by, and then it rests
+            for on in [false, true] {
+                st.keys = Some(Keys { monitor: ctx.monitor, width: wide, wave: on, hold: false });
+                assert_eq!(key(&st, wide), (at, label.clone(), (!on).then_some(wave)));
+            }
+            // The next song may well have another title, and nothing moves
+            st.track.as_mut().unwrap().title = "A song with a title that is a good deal longer than the one before".into();
+            assert_eq!((pill_width(&st, &sh, ctx), key(&st, wide).0), (wide, at));
+            st.keys = None;
+            assert!(pill_width(&st, &sh, ctx) > wide);
+        }
+    }
+
+    #[test]
     fn the_battery_looks_the_same_in_every_language() {
         use super::*;
         let easel = crate::ui::tests::Easel::new();
@@ -2428,7 +2488,7 @@ mod tests {
             }
             assert_eq!(size(&st, &sh, ctx, Island::Pill).1, pill_slot(&st, &sh));
             // Pointed at it says all, and is as wide as on a bar that lies.
-            st.keys = Some(Keys { monitor: 0, width: pill_width(&st, &sh, ctx), hold: false });
+            st.keys = Some(Keys { monitor: 0, width: pill_width(&st, &sh, ctx), ..Default::default() });
             let told = size(&st, &sh, ctx, Island::Pill);
             st.cfg.bar.edge = Edge::Bottom;
             assert_eq!(told, size(&st, &sh, ctx, Island::Pill));

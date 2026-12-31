@@ -180,16 +180,10 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
                 Pill::Idle => format!("{:?}", st.cfg.pill.at_rest),
                 p => format!("{p:?}"),
             },
-            match st.keys {
+            match st.keys.filter(|k| k.monitor == monitor) {
                 _ if st.pill(monitor) != Pill::Media => String::new(),
-                Some(k) if k.monitor == monitor => "keys".into(),
-                _ => {
-                    if bar::singing(st) {
-                        "words".into()
-                    } else {
-                        String::new()
-                    }
-                }
+                Some(_) if st.cfg.pill.keys => "keys".into(),
+                k => [if bar::singing(st) { "words" } else { "" }, if k.is_some_and(|k| k.wave) { " key" } else { "" }].concat(),
             } + if st.pill_lies(monitor) { " lies" } else { "" },
         ),
         // What it always shows stays, only what it tells comes and goes
@@ -390,7 +384,11 @@ mod tests {
         let pill = |st: &State, monitor| key(st, &What::Island(smooth_core::config::Island::Pill), monitor);
         st.track = Some(crate::state::tests::track("player", true));
         let plain = pill(&st, 1);
-        st.keys = Some(Keys { monitor: 1, width: 200.0, hold: false });
+        st.keys = Some(Keys { monitor: 1, width: 200.0, ..Default::default() });
+        assert_eq!(change(&plain, &pill(&st, 1)), Change::InPlace, "nothing is different before the pointer is on the wave");
+        st.keys = Some(Keys { monitor: 1, width: 200.0, wave: true, ..Default::default() });
+        assert_eq!((change(&plain, &pill(&st, 1)), change(&plain, &pill(&st, 2))), (Change::Content, Change::InPlace));
+        (st.cfg.pill.keys, st.keys) = (true, Some(Keys { monitor: 1, width: 200.0, ..Default::default() }));
         assert_eq!((change(&plain, &pill(&st, 1)), change(&plain, &pill(&st, 2))), (Change::Content, Change::InPlace));
         // The words take the place of the title, and that of the next line is no news.
         let line = |at| smooth_core::lyrics::Line { at, text: "La".into() };

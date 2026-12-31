@@ -782,10 +782,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "music-line" => st.cfg.pill.progress = true,
                     "music-lyrics" => sing(st),
-                    "music-keys" => st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false }),
+                    "music-wave" => st.keys = Some(Keys { monitor: 1, wave: true, ..Default::default() }),
+                    "music-paused" => {
+                        st.track.as_mut()?.playing = false;
+                        st.keys = Some(Keys { monitor: 1, wave: true, hold: true, ..Default::default() });
+                    }
+                    "music-keys" => (st.cfg.pill.keys, st.keys) = (true, Some(Keys { monitor: 1, ..Default::default() })),
                     "music-long" => {
                         st.track.as_mut()?.title = "Northern Lights over the Old Harbour".into();
-                        st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false });
+                        (st.cfg.pill.keys, st.keys) = (true, Some(Keys { monitor: 1, ..Default::default() }));
                     }
                     "music-short" => {
                         st.events.clear();
@@ -793,7 +798,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         st.agents = None;
                         let t = st.track.as_mut()?;
                         (t.title, t.artist, t.playing, t.can_prev) = ("Lights".into(), "Quiet".into(), false, false);
-                        st.keys = Some(Keys { monitor: 1, width: 0.0, hold: true });
+                        (st.cfg.pill.keys, st.keys) = (true, Some(Keys { monitor: 1, hold: true, ..Default::default() }));
                     }
                     "volume" => st.bubble = Some((About::Volume, soon)),
                     "louder" => (st.bubble, st.louder) = (Some((About::Volume, soon)), st.tasks.iter().find(|t| !t.windows.is_empty()).map(|t| (t.id.clone(), 0.4))),

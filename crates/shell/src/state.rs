@@ -740,11 +740,13 @@ pub struct Shot {
 
 /// The pill of one screen is pointed at while it shows music, and has keys for it. On an upright bar it lies down for the
 /// pointer whatever it shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Keys {
     pub monitor: isize,
     /// How wide it was. It stays that way, or the keys would run away from the pointer with the next song.
     pub width: f32,
+    /// the pointer is on the wave, which is the only key if nobody wants more
+    pub wave: bool,
     /// Paused with them: the music stays, whatever else there is to show, so that it can go on.
     pub hold: bool,
 }
@@ -2161,7 +2163,7 @@ pub mod tests {
             assert!(!st.pill_lies(1), "music can go on for hours");
             st.told_until = soon;
             assert!(st.pill_lies(1));
-            (st.told_until, st.keys) = (None, Some(Keys { monitor: 2, width: 200.0, hold: false }));
+            (st.told_until, st.keys) = (None, Some(Keys { monitor: 2, width: 200.0, ..Default::default() }));
             assert!(!st.pill_lies(1) && st.pill_lies(2), "where it is pointed at");
             st.keys = None;
         }
@@ -2221,7 +2223,7 @@ pub mod tests {
         st.track = Some(track("player", false));
         st.events = vec![Event { title: "Dentist".into(), place: String::new(), start: st.now + 600, end: st.now + 1200, all_day: false, link: None }];
         assert!(matches!(st.pill(0), Pill::Next(..)));
-        st.keys = Some(Keys { monitor: 1, width: 200.0, hold: true });
+        st.keys = Some(Keys { monitor: 1, width: 200.0, hold: true, ..Default::default() });
         assert_eq!(st.pill(0), Pill::Media);
         st.track = None;
         assert!(matches!(st.pill(0), Pill::Next(..)));

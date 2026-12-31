@@ -1270,12 +1270,7 @@ impl App {
             Tick::Lyrics => self.ask_lyrics(),
             // Nothing may change between press and release.
             Tick::Keys if !matches!(self.grab, crate::input::Grab::None) => self.after(Tick::Keys, 140),
-            Tick::Keys => {
-                if let Some((monitor, width)) = self.over_music() {
-                    self.st.keys = Some(Keys { monitor, width, hold: false });
-                    self.dirty |= topic::PILL;
-                }
-            }
+            Tick::Keys => self.rest_on_music(),
             Tick::Unhover => {
                 if self.soft && self.shown.menu.is_none() && matches!(self.grab, crate::input::Grab::None) {
                     self.close(false);
@@ -2783,19 +2778,41 @@ impl App {
         if s.edge.upright() {
             return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
+        (what == Pill::Media).then_some((s.m.id, f.rect.w))
+    }
+    /// whether it is on the wave there, and that is a key
+    fn over_wave(&self) -> bool {
+        let act = self.hover.and_then(|(win, slot, place)| Some(self.screens.iter().find(|s| s.input == win)?.spot(slot, place?)?.0.act.clone()));
+        !self.st.cfg.pill.keys && matches!(act, Some(Act::Media(media::Cmd::Toggle)))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
-        match (self.over_music(), self.st.keys) {
-            (Some(o), Some(k)) if o.0 == k.monitor => {}
-            (None, None) => self.cancel(Tick::Keys),
-            (_, Some(_)) => {
-                self.st.keys = None;
+        let wave = self.over_wave();
+        match (self.over_music(), &mut self.st.keys) {
+            (Some(o), Some(k)) if o.0 == k.monitor && k.wave == wave => self.cancel(Tick::Keys),
+            (Some(o), Some(k)) if o.0 == k.monitor && k.wave => {
+                k.wave = false;
                 self.dirty |= topic::PILL;
             }
-            (Some(_), None) if !self.waiting(Tick::Keys) => self.after(Tick::Keys, 140),
-            _ => {}
+            (Some(o), k) if k.is_none_or(|k| k.monitor == o.0) => {
+                if !self.waiting(Tick::Keys) {
+                    self.after(Tick::Keys, 140);
+                }
+            }
+            (_, k) => {
+                if k.take().is_some() {
+                    self.dirty |= topic::PILL;
+                }
+                self.cancel(Tick::Keys);
+            }
+        }
+    }
+    /// The pointer has rested on the music, or presses something there.
+    pub fn rest_on_music(&mut self) {
+        if let Some((monitor, width)) = self.over_music() {
+            let hold = self.st.keys.is_some_and(|k| k.hold && k.monitor == monitor);
+            self.st.keys = Some(Keys { monitor, width, wave: self.over_wave(), hold });
+            self.dirty |= topic::PILL;
         }
     }
     /// Show for a moment that something small has changed.
