@@ -1749,12 +1749,14 @@ impl App {
     }
     /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
     fn look_at_devices(&mut self) {
-        let on = self.st.cfg.status.devices && self.visible;
+        // The phone on its island may be one of them
+        let phone = self.sees_phone;
+        let on = self.visible && (self.st.cfg.status.devices || phone);
         if on != self.devices.watched {
             (self.devices.watched, self.devices.next) = (on, Instant::now());
             let _ = self.to.net.send(net::Cmd::WatchDevices(on));
         }
-        if on && self.shows(|i| i == Island::Status) && !self.game {
+        if on && (phone || self.shows(|i| i == Island::Status)) && !self.game {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);

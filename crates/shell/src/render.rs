@@ -24,7 +24,7 @@ use smooth_core::i18n::{plural, tr};
 use smooth_core::ics::Event;
 use smooth_core::ime;
 use smooth_core::layout::Seat;
-use smooth_core::phone::{self, Card, Phone, Recent, Sign, Way};
+use smooth_core::phone::{self, Card, Over, Phone, Recent, Sign, Way};
 use smooth_core::place::{Here, Spot};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
@@ -641,6 +641,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "phone" | "phone-bar" => {
             st.phone = linked(value);
+            let near = !matches!(value, "" | "away" | "mobile");
+            st.net.devices.push(os::net::Bluetooth { name: "Ada's phone".into(), connected: near, kind: DeviceKind::Phone, ..Default::default() });
             // It takes the place of another one
             st.cfg.bar.order.iter_mut().filter(|i| **i == Island::Github).for_each(|i| *i = Island::Phone);
             if name == "phone-bar" {
@@ -1267,12 +1269,12 @@ fn linked(how: &str) -> PhoneLink {
         }
         _ => {}
     }
-    let link = |words: &str, up, ask: bool| phone::Link { words: words.into(), up, to: ask.then(|| phone::OPEN.into()) };
+    let link = |words: &str, over, up, ask: bool| phone::Link { words: words.into(), over, up, to: ask.then(|| phone::OPEN.into()) };
     let recent = |title: &str, lines: &[&str], sign, person| Recent { title: title.into(), lines: lines.iter().map(|l| l.to_string()).collect(), sign, person, to: Some(phone::OPEN.into()) };
     let mut p = Phone {
         name: "Ada's phone".into(),
         battery: Some(85),
-        links: vec![link("Connected", true, false)],
+        links: vec![link("Connected", Over::Network, true, false), link("Bluetooth is on", Over::Bluetooth, true, false)],
         near: true,
         ways: vec![way("Messages", '\u{E8BD}', true), way("Calls", '\u{E717}', false), way("Photos", g::PHOTO, false), way("Apps", g::APPS, false), way("Send files", '\u{E724}', false)],
         heading: "Recent".into(),
@@ -1289,9 +1291,12 @@ fn linked(how: &str) -> PhoneLink {
     match how {
         "charging" => (p.battery, p.charging) = (Some(48), true),
         "low" => (p.battery, p.recent) = (Some(9), vec![]),
-        "away" => (p.near, p.battery, p.links) = (false, None, vec![link("Not connected", false, true)]),
+        "saving" => (p.battery, p.saving) = (Some(54), true),
+        "wifi" => p.links[0] = link("Connected", Over::Wifi(g::WIFI[3]), true, false),
+        "mobile" => p.links[0] = link("Connected", Over::Mobile(g::SIGNAL[4]), true, false),
+        "away" => (p.near, p.battery, p.links) = (false, None, vec![link("Not connected", Over::Network, false, true)]),
         "old" => at -= 5 * 3600,
-        "long" => (p.links, at) = (vec![link("Mit mobilen Daten verbunden", true, false), link("Bluetooth ist deaktiviert", false, true)], at - 1200),
+        "long" => (p.links, at) = (vec![link("Mit mobilen Daten verbunden", Over::Network, true, false), link("Bluetooth ist deaktiviert", Over::Bluetooth, false, true)], at - 1200),
         "plain" => (p.face, p.links, p.nothing) = (None, vec![], String::new()),
         _ => {}
     }

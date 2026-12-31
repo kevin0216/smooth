@@ -25,6 +25,8 @@ pub struct Phone {
     /// in percent
     pub battery: Option<u32>,
     pub charging: bool,
+    /// it does without some things, so that the battery lasts longer
+    pub saving: bool,
     /// over the network and by Bluetooth, as far as the card shows them
     pub links: Vec<Link>,
     /// whether one of them is up
@@ -42,9 +44,21 @@ pub struct Phone {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Link {
     pub words: String,
+    pub over: Over,
     pub up: bool,
     /// where something can be done about it
     pub to: Option<String>,
+}
+/// what a connection goes over
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Over {
+    /// a network, and the card does not say which one
+    #[default]
+    Network,
+    Bluetooth,
+    /// with the sign on the card, which tells how strong it is
+    Wifi(char),
+    Mobile(char),
 }
 /// A place in Phone Link
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -101,7 +115,8 @@ impl Card {
         let grey = |of: &str| yes(&on[format!("{of}IsSubtle")]) || matches!(on[format!("{of}Color")].as_str(), Some("attention" | "warning"));
         let link = |(of, show): &(&str, &str)| {
             let (press, to) = (yes(&on[format!("{of}IsActionable")]), address(&on[format!("{of}LaunchUrl")]));
-            (press || yes(&on[*show])).then(|| Link { words: words(&on[format!("{of}Label")]), up: !grey(of), to: to.filter(|_| press) })
+            let over = if *of == "bluetooth" { Over::Bluetooth } else { glyph(&on[format!("{of}Icon")]).map_or(Over::Network, network) };
+            (press || yes(&on[*show])).then(|| Link { words: words(&on[format!("{of}Label")]), over, up: !grey(of), to: to.filter(|_| press) })
         };
         let links: Vec<_> = [("connectivity", "showConnectivity"), ("bluetooth", "showBluetooth")].iter().filter_map(link).collect();
         let near = if links.is_empty() { !(grey("connectivity") && grey("bluetooth")) } else { links.iter().any(|l| l.up) };
@@ -111,6 +126,7 @@ impl Card {
             to: address(&device["deviceIconLaunchUrl"]),
             battery: percent(&on["batteryPercent"]).filter(|_| battery),
             charging: glyph(&on["batteryIcon"]).is_some_and(bolt),
+            saving: glyph(&on["batteryIcon"]).is_some_and(leaf),
             links,
             near,
             ways: ["features", "actions"].iter().flat_map(|of| list(&d[*of])).filter_map(|w| self.way(w)).take(MOST).collect(),
@@ -177,6 +193,18 @@ fn glyph(v: &Value) -> Option<char> {
 /// the batteries with a bolt, in the three forms they come in
 fn bolt(c: char) -> bool {
     matches!(c, '\u{e85a}'..='\u{e862}' | '\u{e83e}' | '\u{ea93}' | '\u{ebab}'..='\u{ebb5}' | '\u{f5fd}'..='\u{f607}')
+}
+/// and those with a leaf
+fn leaf(c: char) -> bool {
+    matches!(c, '\u{e863}'..='\u{e86b}' | '\u{ea94}' | '\u{ea95}' | '\u{ebb6}'..='\u{ebc0}')
+}
+/// which network a sign stands for
+fn network(c: char) -> Over {
+    match c {
+        '\u{e701}' | '\u{e872}'..='\u{e874}' | '\u{ec3c}'..='\u{ec3f}' => Over::Wifi(c),
+        '\u{e86c}'..='\u{e870}' | '\u{ec37}'..='\u{ec3b}' => Over::Mobile(c),
+        _ => Over::Network,
+    }
 }
 /// What Start shows beside something that is pointed at. That is a card again, or the text of one
 fn preview(v: &Value) -> Option<String> {
@@ -250,8 +278,8 @@ mod tests {
         assert!(card.known() && card.begin.is_empty());
         let p = card.phone.unwrap();
         assert_eq!((p.name.as_str(), p.to.as_deref(), p.battery, p.charging, p.near), ("Ada's phone", Some("ms-phone:?ref=a"), Some(85), true, true));
-        let link = |words: &str, up, to: Option<&str>| Link { words: words.into(), up, to: to.map(String::from) };
-        assert_eq!(p.links, [link("Connected", true, None), link("Bluetooth is off", false, Some("ms-phone:?ref=b"))]);
+        let link = |words: &str, over, up, to: Option<&str>| Link { words: words.into(), over, up, to: to.map(String::from) };
+        assert_eq!(p.links, [link("Connected", Over::Wifi('\u{e701}'), true, None), link("Bluetooth is off", Over::Bluetooth, false, Some("ms-phone:?ref=b"))]);
         let way = |name: &str, sign, to: &str, new| Way { name: name.into(), sign, to: to.into(), new };
         assert_eq!(p.ways, [way("Messages", Sign::Picture(0, 1), "ms-phone:messages", true), way("Send files", Sign::Glyph('\u{e724}'), "ms-phone:send", false)]);
         assert_eq!((p.heading.as_str(), p.nothing.as_str()), ("Recent", "Nothing new"));
@@ -310,6 +338,10 @@ mod tests {
         assert_eq!([of("".into()), of("101%".into()), of("full".into()), of(Value::Null), of("99999999999".into())], [None; 5]);
         assert_eq!(['\u{e85a}', '\u{e83e}', '\u{ebb5}', '\u{f600}'].map(bolt), [true; 4]);
         assert_eq!(['\u{e859}', '\u{e863}', '\u{ebaa}', '\u{f5fc}', '\u{e83f}'].map(bolt), [false; 5]);
+        assert_eq!(['\u{e863}', '\u{ea95}', '\u{ebbb}', '\u{ebc0}'].map(leaf), [true; 4]);
+        assert_eq!(['\u{e862}', '\u{e86c}', '\u{ebb5}', '\u{ebc1}'].map(leaf), [false; 4]);
+        // A tick, as Phone Link has it beside Start, only says that there is a connection
+        assert_eq!(['\u{e873}', '\u{e86f}', '\u{ec61}'].map(network), [Over::Wifi('\u{e873}'), Over::Mobile('\u{e86f}'), Over::Network]);
         for n in 0..9u8 {
             let some: Vec<u8> = (0..n).map(|i| i.wrapping_mul(97) ^ 0xf5).collect();
             assert_eq!(bytes(&crate::google::base64url(&some)), Some(some));

@@ -2,10 +2,11 @@
 use super::bar::utc;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{Color, Palette};
 use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{comma, percent, short_date, tr};
-use smooth_core::phone::{Link, Phone, Recent, Sign, OPEN};
+use smooth_core::phone::{Link, Over, Phone, Recent, Sign, OPEN};
 use smooth_core::{rect, Rect};
 use smooth_platform::phone::FAMILY;
 use smooth_platform::util::to_local;
@@ -14,6 +15,9 @@ const PAD: f32 = 18.0;
 const GAP: f32 = 8.0;
 /// the phone, with a screen that is as high as twice its width
 const HEAD: f32 = 64.0;
+/// the signs below its name, and how large each is
+const SIGNS: f32 = 24.0;
+const SIGN: f32 = 16.0;
 const WAY: f32 = 44.0;
 const FOOT: f32 = 36.0;
 const HEADING: f32 = 30.0;
@@ -48,10 +52,55 @@ pub fn charge(st: &State, c: &Palette) -> (f32, Color) {
 }
 /// All of that in words. Nobody's messages are among them: this is what the island says on the bar
 pub fn detail(st: &State) -> String {
-    let Some((p, _)) = phone(st) else { return String::new() };
-    let links = p.links.iter().map(|l| words(l).to_string());
-    let all = [p.name.clone()].into_iter().chain(links).chain(p.battery.map(percent)).chain(since(st));
+    let Some((p, near)) = phone(st) else { return String::new() };
+    let ties = ties(st, p, near).into_iter().map(|t| t.words);
+    let all = [p.name.clone()].into_iter().chain(ties).chain(p.battery.map(percent)).chain(since(st));
     all.filter(|s| !s.is_empty()).collect::<Vec<_>>().join(comma())
+}
+/// Whether Windows is connected to it by Bluetooth. The card only says whether Bluetooth is on
+fn paired(st: &State, p: &Phone) -> bool {
+    let phones = || st.net.devices.iter().filter(|d| d.kind == DeviceKind::Phone);
+    // If none is called like that it goes by another name there
+    let named = phones().any(|d| d.name == p.name);
+    phones().any(|d| d.connected && (!named || d.name == p.name))
+}
+/// a connection as a sign
+struct Tie {
+    glyph: char,
+    /// how far it reaches to each side of its middle
+    half: f32,
+    up: bool,
+    /// it is what connects the phone with this computer
+    used: bool,
+    words: String,
+    to: Option<String>,
+}
+fn ties(st: &State, p: &Phone, near: bool) -> Vec<Tie> {
+    let paired = paired(st, p);
+    let tie = |l: &Link| {
+        let used = if l.over == Over::Bluetooth { paired } else { l.up && near };
+        let (glyph, half) = match l.over {
+            Over::Bluetooth => (g::BLUETOOTH, 4.5),
+            _ if !l.up => (g::OFFLINE, 8.0),
+            Over::Network => (g::LINKED, 8.0),
+            Over::Wifi(glyph) | Over::Mobile(glyph) => (glyph, 8.0),
+        };
+        let words = if used && paired && l.over == Over::Bluetooth { format!("Bluetooth · {}", tr("Connected")) } else { words(l).into() };
+        Tie { glyph, half, up: l.up && near || used, used, words, to: l.to.clone() }
+    };
+    let known = p.links.iter().any(|l| l.over == Over::Bluetooth);
+    let own = Link { over: Over::Bluetooth, ..Default::default() };
+    // The card may not tell about Bluetooth
+    p.links.iter().chain((paired && !known).then_some(&own)).map(tie).collect()
+}
+/// the battery with as many of its ten cells full, and a bolt or a leaf beside them
+fn cells(p: &Phone, percent: u32) -> char {
+    let empty = match p {
+        _ if p.charging => 0xEBAB,
+        _ if p.saving => 0xEBB6,
+        _ => 0xEBA0,
+    };
+    char::from_u32(empty + (percent + 5) / 10).unwrap_or_default()
 }
 fn words(l: &Link) -> &str {
     match l.words.as_str() {
@@ -191,35 +240,49 @@ fn head(ui: &mut Ui, mut h: Rect, p: &Phone, near: bool) {
         }
     }
     h.cut_left(14.0);
-    if let Some(n) = p.battery {
-        let r = h.cut_right(48.0);
-        let (v, col) = charge(st, &c);
-        ui.p.ring(r.cx(), r.cy(), 20.0, 4.5, v, col, c.track);
-        ui.center(&percent(n), r.offset(0.0, if p.charging { -3.0 } else { 0.0 }), 11.0, 600, if near { c.text } else { c.dim });
-        if p.charging {
-            ui.p.icon(g::BOLT, rect(r.x, r.cy() + 4.0, r.w, 10.0), 9.0, col);
-        }
-        h.cut_right(12.0);
-    }
-    let since = since(st);
-    let wide: Vec<_> = p.links.iter().map(|l| ui.p.measure(words(l), 12.5, 400) + 1.0).collect();
-    // Two connections share a line if there is room for both
-    let apart = wide.iter().sum::<f32>() + 13.0 > h.w;
-    let lines = if apart { wide.len() } else { wide.len().min(1) } + since.iter().len();
-    let mut q = h.center(h.w, 21.0 + lines as f32 * 17.0);
+    let (mut ties, since) = (ties(st, p, near), since(st));
+    ties.sort_by_key(|t| t.glyph != g::BLUETOOTH);
+    let row = if ties.is_empty() && p.battery.is_none() { 0.0 } else { SIGNS };
+    let mut q = h.center(h.w, 21.0 + row + since.iter().len() as f32 * 16.0);
     ui.text(if p.name.is_empty() { tr("Phone") } else { &p.name }, q.cut_top(21.0), 15.0, 600, c.text);
-    let mut line = q;
-    for (i, (l, wide)) in p.links.iter().zip(wide).enumerate() {
-        if i == 0 || apart {
-            line = q.cut_top(17.0);
-        } else {
-            ui.center("·", line.cut_left(13.0), 12.5, 400, c.faint);
+    let mut line = q.cut_top(row);
+    // That nothing connects the phone is worth a few words
+    let lost = !p.near && ties.iter().all(|t| !t.up);
+    for (i, t) in ties.iter().enumerate() {
+        let col = match t {
+            _ if t.up => c.text,
+            Tie { to: Some(_), .. } => c.accent,
+            _ => c.faint,
+        };
+        let from = line;
+        let r = line.cut_left(2.0 * t.half + if t.used { 9.0 } else { 0.0 });
+        ui.p.icon(t.glyph, r, SIGN, col);
+        if t.used {
+            for x in [r.x + 1.25, r.right() - 1.25] {
+                ui.p.circle(x, r.cy(), 1.25, col);
+            }
         }
-        let r = line.cut_left(wide.min(line.w));
-        ui.text(words(l), r, 12.5, 400, if l.to.is_some() { c.accent } else { c.dim });
-        if let Some(to) = &l.to {
-            ui.spot(r.inset(-5.0, -1.0), words(l), 8.0, Act::Url(to.clone()));
+        if lost && i + 1 == ties.len() {
+            line.cut_left(7.0);
+            let wide = ui.p.measure(&t.words, 12.5, 400) + 1.0;
+            ui.text(&t.words, line.cut_left(wide.min(line.w - 70.0)), 12.5, 400, col);
         }
+        let r = rect(from.x, from.y, line.x - from.x, from.h).inset(-4.0, 0.0);
+        match &t.to {
+            Some(to) => drop(ui.spot(r, &t.words, 8.0, Act::Url(to.clone()))),
+            None => ui.reading(r, &t.words),
+        }
+        ui.out.spots.last_mut().unwrap().tip = Some(t.words.clone());
+        line.cut_left(9.0);
+    }
+    if let Some(n) = p.battery {
+        let col = match charge(st, &c).1 {
+            col if col == c.accent => c.text,
+            col => col,
+        };
+        ui.p.icon(cells(p, n), line.cut_left(SIGN + 1.0), SIGN + 1.0, col);
+        line.cut_left(6.0);
+        ui.text(&percent(n), line, 13.0, 400, if near { c.text } else { c.dim });
     }
     if let Some(s) = since {
         ui.text(&s, q, 12.0, 400, c.faint);
@@ -243,6 +306,7 @@ fn sign(ui: &Ui, s: Sign, r: Rect, otherwise: char) {
 mod tests {
     use super::*;
     use crate::views::bar;
+    use smooth_core::bluetooth::Bluetooth;
     use smooth_core::config::Island;
     use smooth_core::phone::{Card, Way};
 
@@ -258,7 +322,9 @@ mod tests {
             name: "Ada's phone".into(),
             battery: Some(85),
             near: true,
-            links: [("", true), ("Bluetooth is off for the moment", false)].map(|(words, up)| Link { words: words.into(), up, to: Some(to(format!("up={up}"))) }).into(),
+            links: [("", Over::Network, true), ("Bluetooth is off for the moment", Over::Bluetooth, false)]
+                .map(|(words, over, up)| Link { words: words.into(), over, up, to: Some(to(format!("up={up}"))) })
+                .into(),
             ways: ["Messages", "Calls", "Photos"].map(way).into(),
             heading: "Recent".into(),
             nothing: "Quiet".into(),
@@ -307,6 +373,43 @@ mod tests {
         assert_eq!(after(WHILE - 60), (true, false, false));
         assert_eq!(after(WHILE + 60), (true, false, true));
         assert_eq!(after(OLD + 60), (false, true, true));
+    }
+
+    #[test]
+    fn two_dots_are_beside_what_connects_it() {
+        let mut st = state(0);
+        let dots = |st: &State| {
+            let (p, near) = phone(st).unwrap();
+            ties(st, p, near).into_iter().map(|t| (t.glyph, t.used, t.words)).collect::<Vec<_>>()
+        };
+        let over = |used| (g::LINKED, used, "Connected".to_string());
+        assert_eq!(dots(&st), [over(true), (g::BLUETOOTH, false, "Bluetooth is off for the moment".into())]);
+        let device = |name: &str, kind| Bluetooth { name: name.into(), connected: true, kind, ..Default::default() };
+        let mut with = |devices: Vec<Bluetooth>| {
+            st.net.devices = devices;
+            dots(&st)[1].1
+        };
+        assert!(!with(vec![device("Ada's phone", DeviceKind::Headphones)]));
+        assert!(with(vec![device("Another name", DeviceKind::Phone)]));
+        // Of two phones it is the one that is called like that
+        let away = Bluetooth { connected: false, ..device("Ada's phone", DeviceKind::Phone) };
+        assert!(!with(vec![device("Ola's phone", DeviceKind::Phone), away]));
+        assert!(with(vec![device("Ada's phone", DeviceKind::Phone)]));
+        // Windows knows that at any time, and Phone Link may not tell about Bluetooth at all
+        st.phone.at -= OLD + 60;
+        let connected = (g::BLUETOOTH, true, "Bluetooth · Connected".to_string());
+        assert_eq!(dots(&st), [over(false), connected.clone()]);
+        st.phone.card.phone.as_mut().unwrap().links.clear();
+        assert_eq!(dots(&st), [connected]);
+        st.net.devices.clear();
+        assert!(dots(&st).is_empty());
+    }
+
+    #[test]
+    fn a_battery_looks_as_full_as_it_is() {
+        let of = |charging, saving, percent| cells(&Phone { charging, saving, ..Default::default() }, percent);
+        assert_eq!([0, 4, 5, 85, 100].map(|n| of(false, false, n)), ['\u{eba0}', '\u{eba0}', '\u{eba1}', '\u{eba9}', '\u{ebaa}']);
+        assert_eq!((of(false, true, 54), of(true, true, 48), of(true, false, 100)), ('\u{ebbb}', '\u{ebb0}', '\u{ebb5}'));
     }
 
     #[test]
