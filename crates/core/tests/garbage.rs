@@ -188,6 +188,24 @@ fn notification_controls() {
 }
 
 #[test]
+fn cards_of_phone_link() {
+    feed(
+        &[
+            r#"{"$data":{"device":{"name":"a","wallpaper":{"wallpaperUrl":"data:image/png;base64,aGk="},"indicators":{"showBattery":true,"batteryPercent":"85%","batteryIcon":"","showConnectivity":true,"connectivityLabel":"b","connectivityIsActionable":"true","connectivityLaunchUrl":"ms-phone:"}},"features":[{"title":"c","launchUrl":"ms-phone:c","glyph":"","lightIconUrl":"data:image/png;base64,aGk="}],"recentActivities":{"activities":[{"title":"d","description":"e","preview":"{\"$data\":{\"previewBodyText\":\"f\"}}"}]}}}"#,
+            r#"{"$data":{"setupNeededText":"a","androidButtonLabel":"b","androidLaunchUrl":"ms-phone:fre","device":{"name":"c"}}}"#,
+        ],
+        |t| {
+            let card = phone::Card::read(t).unwrap_or_default();
+            // Whatever has a picture finds it, and nothing leads elsewhere
+            let p = card.phone.unwrap_or_default();
+            let signs = p.ways.iter().map(|w| w.sign).chain(p.recent.iter().map(|r| r.sign));
+            assert!(signs.chain(p.face.map(|f| phone::Sign::Picture(f, f))).all(|s| !matches!(s, phone::Sign::Picture(l, d) if l.max(d) >= card.pictures.len())));
+            assert!(card.begin.iter().chain(&p.ways).map(|w| &w.to).chain(&p.to).all(|to| to.starts_with(phone::OPEN)));
+        },
+    );
+}
+
+#[test]
 fn typed_text() {
     let today = Date::new(2026, 12, 24);
     i18n::set_typed(&["ja", "ko", "vi", "es", "fr"].map(String::from));
