@@ -36,6 +36,7 @@ pub mod night;
 pub mod notify;
 pub mod ocr;
 pub mod opencode;
+pub mod phone;
 pub mod power;
 pub mod privacy;
 pub mod repos;
