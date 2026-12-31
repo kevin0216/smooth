@@ -8,8 +8,9 @@ those who use Smooth: what they will notice, in plain words.
 ### New
 
 - Win+R opens a Run box that grows out of the pill. It offers what you ran before, and while you type also programs, and what is in a folder. Arrows
-  choose, Tab completes, Enter runs it, and Ctrl+Shift+Enter does so as administrator. What you ran before is the same list as in the Run box of
-  Windows. To have that one back, turn off "Win+R" under Settings → Shortcuts.
+  choose, Tab completes, and Enter runs it. Shift+Enter runs it as administrator, and so does the button at the end of a line that is chosen or
+  pointed at. It slides along when you choose another line. What you ran before is the same list as in the Run box of Windows. To have that one
+  back, turn off "Win+R" under Settings → Shortcuts.
 - Win+Space goes through your input methods in a list of its own. Shift goes back, letting go of Win switches, and Esc keeps the one you had.
   To leave these keys to Windows, turn them off under Settings → Shortcuts.
 - Win+S can do the same as Win+Space. The switch is under Settings → Shortcuts if you have more than one input method. Search still opens with the
@@ -61,6 +62,9 @@ those who use Smooth: what they will notice, in plain words.
 - The pill also says when a key has turned airplane mode on or off, and the bubble of Windows stays away then, too. The switch is "Brightness and
   airplane mode" under Settings → Islands.
 - The percentage of the battery can stand below its icon: Settings → Islands.
+- Point at the wave of the music in the pill, and it becomes a button: a click there stops the music or goes on with it, and the rest of the pill
+  opens the panel as before. If you would rather have previous, pause and next as soon as you point at the pill, turn on "Keys for the music" under
+  Settings → Islands. It is off from the start now.
 
 ### Better
 
@@ -98,6 +102,8 @@ those who use Smooth: what they will notice, in plain words.
 
 - The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
 - The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
+- An app that stops responding keeps its icon on the bar, and no longer gets a second one beside it. Its preview shows what was last in the window,
+  and you can still minimise it, bring it back or close it there.
 - The screen no longer turns black for a moment when something of Smooth is closed right after it has opened. The window manager of Windows
   crashed over that. If it ever starts again for another reason, the bar comes back by itself.
 - If a part of the bar or a panel could not be painted, it is painted again soon. It used to stay empty, or something of it stayed on the

@@ -32,8 +32,8 @@ when it is minimised. Buttons light up from the point of the click, islands rise
 without the bounces, and three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a change of volume or brightness, a microphone or camera in use, a login code to copy. Click it and it
-becomes the home panel:
+notification, a change of volume or brightness, a microphone or camera in use, a login code to copy. A click on the wave pauses the music. Click
+anywhere else and the pill becomes the home panel:
 
 - player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
@@ -48,6 +48,7 @@ The text in a picture can be copied, and a link becomes a QR code for your phone
 
 **The Run box** grows out of the pill with <kbd>Win</kbd>+<kbd>R</kbd>. It offers what you ran before, programs that begin like what you type,
 and what is in a folder as soon as you type a path. Arrows choose, <kbd>Tab</kbd> completes and goes on into a folder, and <kbd>Enter</kbd> runs it.
+<kbd>Shift</kbd>+<kbd>Enter</kbd>, or the button at the end of a line, runs a program as administrator.
 What you ran before is the list that Windows keeps for its own Run box. If Windows is told not to keep it, Smooth does not either.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
@@ -135,7 +136,7 @@ language is [a small change](CONTRIBUTING.md#languages).
 |---|---|
 | <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search; <kbd>→</kbd> at the end of what you typed reaches the buttons of the chosen result |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
-| <kbd>Win</kbd>+<kbd>R</kbd> | the Run box; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> runs it as administrator |
+| <kbd>Win</kbd>+<kbd>R</kbd> | the Run box; <kbd>Shift</kbd>+<kbd>Enter</kbd> runs it as administrator |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |

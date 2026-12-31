@@ -87,7 +87,7 @@ folder during that movement reuses the sheet and reverses the springs and fades.
 Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
 oscillation.
 
-Four things move on layers of their own, so that they never have to know about each other:
+Five things move on layers of their own, so that they never have to know about each other:
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
@@ -97,6 +97,9 @@ Four things move on layers of their own, so that they never have to know about e
   hops, and dips when a window goes into it. The list of windows tells of that, whoever has minimised it. A click that does so has its dip at once,
   and notes it in the list, so that there is no second one.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
+- A button on what is chosen in a list goes along with the outline (`Out::rider`, `parts::Rider`): it sets out at the same moment on the same spring.
+  With less room than it needs it shows its beginning and its very end, like a drawer that is pushed in. It cuts the place where it is out of the list
+  below, or lines would shine through on their way past it.
 - A QR code is painted once, as it is in the end. On top of it is a cover with the colours from before, which goes away dot by dot (`play::dissolve`).
   How opaque a pixel of the cover is says when that is its turn, and the compositor lowers a single number for all of them.
 
@@ -287,8 +290,10 @@ Windows refuses while a file is open, and the pill passes that on.
 
 ## Music in the pill
 
-Pointing at the music brings its keys, 140 ms later, so that a pointer passing by changes nothing. The pill keeps the width it had (`state::Keys`)
-until the pointer leaves, also when the next song has another title. Otherwise the keys and the neighbours would run away from the pointer.
+Pointing at the wave turns it into a key for a pause, 140 ms later, so that a pointer passing by changes nothing. It can be clicked before that, and
+at any other place the pill opens its panel. Whoever wants all three keys (`pill.keys`) has them wherever they point at the music, and they take the
+place of the wave. The pill keeps the width it had (`state::Keys`) until the pointer leaves, also when the next song has another title. Otherwise the
+keys and the neighbours would run away from the pointer.
 
 The words of a song (`core/lyrics.rs`) are off until somebody wants them. Then lrclib.net is asked once for each song, a little after it has begun,
 and what it says stays in memory. Only a recording of the same length is taken, or the words would come at the wrong time. A timer waits for the next
@@ -326,6 +331,12 @@ told not to keep track of what is started (`Start_TrackProgs`).
 A line is understood as in Search. What is left goes to Windows, which knows more, such as programs that only an entry in the registry leads to. It is
 asked on another thread and without a message of its own (`run::ask`). If it does not know the line either, the box says so and stays open. A folder
 is read on another thread too, and while somebody types only on the disks in this computer.
+
+The button for an administrator is on the row Enter would take, and on the one under the pointer, which nobody has to choose first. Only programs have
+it, and what nobody here knows, as that may be one. On the keyboard Shift, Ctrl and both of them mean the same: the first is what the button says, the
+second is how Start does it, and the last how the box of Windows does. The buttons are spots behind those of all rows. Among them, every row below would
+get another number as soon as one is pointed at, and the pointer would be taken for being somewhere else. The one on the chosen row is there in every
+strip of a long list, also in those that do not show that row: the last strip that is painted says what there is in all of them.
 
 The box gets lower while the list gets shorter. So its lighter part is a surface of its own that goes on beyond the panel (`views::lighter`), and the
 glass cuts it wherever its edge happens to be.
@@ -450,6 +461,17 @@ windows that belong to another one are never offered.
 
 Nor does Windows tell anybody when a window that is there already comes back onto the taskbar with `AddTab`. So one that is not on the bar
 when it is shown or comes to the front is looked at again after a second (`Tick::Newcomer`).
+
+## Windows that do not answer
+
+Once a program no longer answers, Windows covers its window with one of its own (class `Ghost`, made by `dwm`). It shows the last picture and can
+still be moved, minimised and closed. In a list of windows that is one more, and of no app anybody knows. So `wins.rs` leaves it out and keeps the
+window behind it, whose button, place and owner stay what they were.
+
+What is seen and done goes to the stand-in for as long as there is one (`wins::stand_in`): previews, whether it is minimised and where it is,
+switching to it, minimising and closing. The other way round, `wins::behind` turns what Windows says about a stand-in into the window it is about.
+`State::frozen` has the windows with a stand-in, as their previews are painted again when it comes or goes. user32 knows which belongs to which, but
+its two functions for that are not documented. So they are looked up by name, and without them everything goes to the window itself.
 
 ## Hiding
 
@@ -1032,7 +1054,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
