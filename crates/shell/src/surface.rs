@@ -4,7 +4,7 @@ use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views::{self, stays};
 use smooth_compose::glass::{fade, remove, ui_color};
-use smooth_compose::parts::{soft_edges, Caret, Flash, Frame, Lens, Marquee, Verse, Wave};
+use smooth_compose::parts::{soft_edges, Caret, Flash, Frame, Lens, Marquee, Rider, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Pose, Shape};
@@ -97,11 +97,14 @@ struct Body {
     scroller: ContainerVisual,
     /// How far the scroller has got.
     way: Pose,
+    /// what is painted, in strips
+    rows: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
     /// Only during a drag. The tile and its label travel together in the scroller.
     pins: HashMap<Tile, (Layer, Pose, Rect, bool)>,
     hover: Frame,
     ring: Option<Frame>,
+    rider: Option<Rider>,
     focus: Option<Frame>,
     caret: Option<Caret>,
     /// The mark that shows how far down the list is.
@@ -142,8 +145,9 @@ impl Body {
         clip.SetOffset(Vector3 { X: a.x, Y: a.y, Z: 0.0 })?;
         clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
         clip.SetClip(&c.CreateInsetClip()?)?;
-        let scroller = c.CreateContainerVisual()?;
+        let (scroller, rows) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         clip.Children()?.InsertAtTop(&scroller)?;
+        scroller.Children()?.InsertAtTop(&rows)?;
         let hover = hover(cx, (a.w, total * k))?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
@@ -156,10 +160,12 @@ impl Body {
             clip,
             scroller,
             way,
+            rows,
             strips: BTreeMap::new(),
             pins: HashMap::new(),
             hover,
             ring: None,
+            rider: None,
             focus: None,
             caret: None,
             thumb,
@@ -183,11 +189,11 @@ impl Body {
         let (top, end) = self.pushed.filter(|p| p.0.elapsed().as_secs() < 2).map_or((self.scroll, self.scroll), |p| (p.1.min(self.scroll), p.1.max(self.scroll)));
         let from = (((top - tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let to = (((end + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
-        let kids = self.scroller.Children()?;
+        let (kids, rows) = (self.scroller.Children()?, self.rows.Children()?);
         self.strips.retain(|i, l| {
             let keep = (from - !again as i32..=to + !again as i32).contains(i);
             if !keep {
-                let _ = kids.Remove(&l.visual);
+                let _ = rows.Remove(&l.visual);
             }
             keep
         });
@@ -219,12 +225,13 @@ impl Body {
                 if self.limit() > 0.0 {
                     soft_edges(cx.gfx, l, &self.way.visual, top, self.area.h * k, self.total * k, 26.0 * k)?;
                 }
-                kids.InsertAtBottom(&l.visual)?;
+                rows.InsertAtBottom(&l.visual)?;
             }
         }
         if !self.pins.is_empty() || !self.out.pin_cells.is_empty() && cx.st.pin_drag.is_some() {
             self.moving_pins(cx, w)?;
         }
+        let led = self.ring.is_some();
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -237,6 +244,36 @@ impl Body {
             None => {
                 if let Some(f) = self.ring.take() {
                     kids.Remove(&f.visual)?;
+                }
+            }
+        }
+        match self.out.rider {
+            Some(b) => {
+                let new = self.rider.is_none();
+                if new {
+                    let r = Rider::new(cx.gfx, cx.st.rtl)?;
+                    kids.InsertBelow(&r.visual, &self.hover.visual)?;
+                    self.rider = Some(r);
+                }
+                let r = self.rider.as_ref().unwrap();
+                if new || again {
+                    r.paint(cx.gfx, (b.full, b.r.h), (b.round, b.end), k, |p| {
+                        let ui = Ui::new(p, cx.st, cx.ctx);
+                        (b.draw)(&ui, ui.p.area())
+                    })?;
+                }
+                // Where the frame is all of a sudden, so is this
+                let on = cx.motion.follow().filter(|_| led && self.ring.is_some());
+                let time = if b.on { cx.motion.content_in() } else { cx.motion.content_out() };
+                r.go(px(b.r, k), b.on, on, on.map_or(Duration::ZERO, |_| time))?;
+                // Without a frame there may be light on the row, and that goes on below it
+                let rest: CompositionClip = r.rest.cast()?;
+                self.rows.SetClip(self.ring.as_ref().map(|_| &rest))?;
+            }
+            None => {
+                if let Some(r) = self.rider.take() {
+                    self.rows.SetClip(None)?;
+                    kids.Remove(&r.visual)?;
                 }
             }
         }
@@ -1553,11 +1590,13 @@ fn hover_neighbors(a: Rect, r: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Quick, Subject, To};
+    use crate::state::{IconRef, Offer, Quick, Subject, To};
+    use crate::ui::g;
     use smooth_compose::Backdrop;
     use smooth_core::config::Island;
     use smooth_core::hotspot::Obstacle;
     use smooth_core::layout::Seat;
+    use smooth_core::run::Origin;
 
     #[test]
     fn a_page_that_loses_its_fold_is_whole_again() {
@@ -1641,6 +1680,48 @@ mod tests {
             (st.drip.slow, st.battery, st.look.animations) = (slow, battery(45, plugged), animations);
             s.update(&cx(&gfx, &st, &lens), &what, s.rect, u32::MAX, None).unwrap();
             assert!(s.page.flash.is_none(), "slow: {slow}, plugged in: {plugged}, animations: {animations}");
+        }
+    }
+
+    #[test]
+    fn a_button_goes_along_with_the_frame_and_can_be_clicked_there() {
+        let (_queue, gfx) = views::paper();
+        let (lens, screen) = (Lens::new(&gfx).unwrap(), (1920.0, 1080.0));
+        let style = GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (1.0, 1.0), (0.0, 1.0)).unwrap();
+        // So many rows that they are painted in strips, among them a folder and a long line
+        let row = |i| match i {
+            12 => (r"C:\Users".to_string(), IconRef::Glyph(g::FOLDER)),
+            13 => ("cmd /k a long line ".repeat(9), IconRef::Glyph(g::WINDOW)),
+            _ => (format!("tool{i}"), IconRef::Glyph(g::WINDOW)),
+        };
+        for rtl in [false, true] {
+            let mut st = crate::ui::tests::state();
+            st.rtl = rtl;
+            st.run.rows = (0..60).map(row).map(|(text, icon)| Offer { text, icon, origin: Origin::Before }).collect();
+            let (w, h) = views::size(&st, &gfx.shared, cx(&gfx, &st, &lens).ctx, &What::Run);
+            let r = rect(720.0, 600.0, w, h);
+            let mut s = Surface::new(&cx(&gfx, &st, &lens), &style, screen, &What::Run, r, (0.5, 1.0)).unwrap();
+            assert!(s.page.body.as_ref().unwrap().rider.is_none(), "nothing is chosen");
+            let mut first = None;
+            for i in [0, 1, 12, 13, 14, 35, 59, 0] {
+                st.run.chosen = Some(i);
+                s.update(&cx(&gfx, &st, &lens), &What::Run, r, u32::MAX, None).unwrap();
+                s.page.reveal(&cx(&gfx, &st, &lens), &What::Run).unwrap();
+                let b = s.page.body.as_ref().unwrap();
+                let (ring, rider) = (b.ring.as_ref().unwrap().at().unwrap(), b.rider.as_ref().unwrap());
+                let spot = b.out.spots.iter().find(|x| matches!(x.act, Act::Line(n, true) if n == i)).map(|x| px(x.r, 1.0));
+                assert_eq!((rider.at(), spot.is_some()), (spot, i != 12), "row {i}");
+                assert!(spot.is_none_or(|r| ring.contains(r.x, r.y) && ring.contains(r.right(), r.bottom())), "row {i}: {spot:?} in {ring:?}");
+                assert!(*first.get_or_insert_with(|| rider.visual.clone()) == rider.visual, "it is the same one all the way");
+                assert!(b.rows.Clip().is_ok(), "nothing shines through it");
+            }
+            // What is only likely has no frame, but a light that goes on below the button
+            for likely in [Some(1), None] {
+                (st.run.chosen, st.run.likely) = (None, likely);
+                s.update(&cx(&gfx, &st, &lens), &What::Run, r, u32::MAX, None).unwrap();
+                let b = s.page.body.as_ref().unwrap();
+                assert_eq!((b.ring.is_none(), b.rider.is_some(), b.rows.Clip().is_err()), (true, likely.is_some(), true));
+            }
         }
     }
 

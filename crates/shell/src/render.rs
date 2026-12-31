@@ -1007,7 +1007,12 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, begins(&out, a, h, 0.0), a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, begins(&out, a, h, 0.0), a.w, h), |p| {
+                            let mut ui = Ui::new(p, &st, ctx);
+                            views::body(&mut ui, &what);
+                            let o = ui.done();
+                            ride(p, &st, ctx, &o);
+                        });
                         p.unclip();
                     }
                     if let Some((a, h)) = out.day {
@@ -1137,6 +1142,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                     }
                 }
                 let o = ui.done();
+                ride(p, st, ctx, &o);
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
@@ -1153,6 +1159,15 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
     });
     out
+}
+/// the button that goes along with a frame, where it is in the end
+fn ride(p: &mut Painter, st: &State, ctx: Ctx, out: &Out) {
+    if let Some(b) = out.rider.filter(|b| b.on) {
+        p.inner(b.r, |p| {
+            let ui = Ui::new(p, st, ctx);
+            (b.draw)(&ui, ui.p.area())
+        });
+    }
 }
 /// The lighter part of a panel, cut as the glass would do it
 fn lighten(p: &mut Painter, st: &State, w: &What) {

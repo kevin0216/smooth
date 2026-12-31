@@ -16,8 +16,9 @@ const ROWS: usize = 6;
 /// from the edge of the box to its rows
 const SIDE: f32 = 8.0;
 const PICTURE: f32 = 22.0;
-/// how wide the button for an administrator is without its text, and how round it is
+/// how wide the button for an administrator is without its text, how much of that comes after the shield, and how round it is
 const SHIELD: f32 = 32.0;
+const END: f32 = 8.0;
 const ROUND: f32 = 9.0;
 pub const RADIUS: f32 = 20.0;
 
@@ -131,14 +132,17 @@ pub fn body(ui: &mut Ui) {
         let picture = text.cut_left(PICTURE).center(PICTURE, PICTURE);
         text.cut_left(14.0);
         let mut key = None;
-        // Out of sight as well: a long list is painted in strips, and the last one says what can be clicked in all of them
-        if (on || st.run.pointed == Some(i)) && crate::run::program(l) {
+        // Out of sight as well: a long list is painted in strips, and what the last one says goes for all of it
+        if on || st.run.pointed == Some(i) {
             // The line comes first: beside a long one there is only the shield
             let (end, full) = (q.right() - 9.0, ui.p.measure(tr("Run as administrator"), 13.0, 400) + 45.0);
             let w = if ui.p.measure(name, 14.0, 400) + full <= end - text.x - 12.0 { full } else { SHIELD };
-            let b = rect(end - w, q.cy() - 14.0, w, 28.0);
-            key = Some(b);
-            keys.push((b, i));
+            let (b, any) = (rect(end - w, q.cy() - 14.0, w, 28.0), crate::run::program(l));
+            if on {
+                ui.out.rider = Some(Rider { r: b, round: ROUND, full, end: END, on: any, draw: button });
+            }
+            key = any.then_some(b);
+            keys.extend(key.map(|b| (b, i)));
         }
         if !ui.p.sees(q) {
             continue;
@@ -146,7 +150,10 @@ pub fn body(ui: &mut Ui) {
         ui.picture(&l.icon, picture);
         let mut q = text;
         if let Some(b) = key {
-            button(ui, b);
+            // The one on the chosen row is a picture of its own
+            if !on {
+                button(ui, b);
+            }
             q.w = b.x - 12.0 - q.x;
         } else if l.origin == Origin::Before {
             ui.p.icon(g::HISTORY, q.cut_right(16.0), 16.0, c.dim);
@@ -195,8 +202,10 @@ mod tests {
         // The rows with a button, and how wide it is
         let mut keys = |likely, chosen, pointed| {
             (st.run.likely, st.run.chosen, st.run.pointed) = (likely, chosen, pointed);
-            let spots = easel.draw(&st, screen(1080.0), (W - 2.0 * SIDE, 5.0 * ROW), body).spots;
-            let (rows, keys) = spots.split_at(5);
+            let out = easel.draw(&st, screen(1080.0), (W - 2.0 * SIDE, 5.0 * ROW), body);
+            let (rows, keys) = out.spots.split_at(5);
+            let on = keys.iter().find(|s| matches!(s.act, Act::Line(i, _) if st.run.on() == Some(i))).map(|s| s.r);
+            assert_eq!((out.rider.is_some(), out.rider.filter(|b| b.on).map(|b| b.r)), (st.run.on().is_some(), on), "it goes along with what is chosen");
             assert!(rows.iter().enumerate().all(|(i, s)| matches!(s.act, Act::Line(x, false) if x == i)), "the rows keep their places");
             let key = |s: &Spot| match s.act {
                 Act::Line(i, true) => {

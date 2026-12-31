@@ -280,6 +280,8 @@ pub struct Out {
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
+    /// a button on whatever is selected in the scrolled part, which goes along with that frame
+    pub rider: Option<Rider>,
     /// what has been opened in the scrolled part and should be seen
     pub open: Option<Rect>,
     pub sprites: Vec<Sprite>,
@@ -314,6 +316,21 @@ impl Out {
     }
 }
 
+/// a button that is a picture of its own, because it moves
+#[derive(Clone, Copy)]
+pub struct Rider {
+    pub r: Rect,
+    /// how round its corners are
+    pub round: f32,
+    /// how wide it is with all there is on it
+    pub full: f32,
+    /// how much of its end is there however narrow it is
+    pub end: f32,
+    /// whether what is selected has any use for it
+    pub on: bool,
+    pub draw: fn(&Ui, Rect),
+}
+
 /// a shape that flashes, with its points inside of `r`
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flash {
@@ -332,6 +349,7 @@ impl Out {
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).chain(&mut self.open).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
+        self.rider.iter_mut().for_each(|b| flip(&mut b.r));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
         // A code stays as it is, only its place is another one
         self.code.iter_mut().for_each(|c| flip(&mut c.0));
