@@ -4,6 +4,7 @@ use crate::state::*;
 use smooth_compose::reading::starts_rtl;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::qr::Code;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -256,6 +257,8 @@ pub struct Out {
     pub centre: Option<Rect>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// a code with one light dot around it, which comes out dot by dot
+    pub code: Option<(Rect, Rc<Code>)>,
 }
 impl Out {
     /// The same on a page of width `w` that is laid out from right to left.
@@ -269,6 +272,8 @@ impl Out {
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
+        // A code stays as it is, only its place is another one
+        self.code.iter_mut().for_each(|c| flip(&mut c.0));
     }
 }
 

@@ -735,13 +735,14 @@ fn sharing_height(st: &State) -> f32 {
     code + details::height(&[guests(st)])
 }
 /// a code with which a phone gets in, and what to do with it
-fn invitation(ui: &mut Ui, r: Rect, code: &Code) {
+fn invitation(ui: &mut Ui, r: Rect, code: Rc<Code>) {
     let c = ui.c;
     ui.card(r);
     let mut a = r.inset(12.0, 12.0);
     let plate = a.cut_left(a.h);
     a.cut_left(16.0);
-    super::clips::squares(ui, code, plate, 10.0);
+    let (at, dot) = super::clips::squares(ui, &code, plate, 10.0);
+    ui.out.code = Some((at.inset(-dot, -dot), code));
     let (title, how) = (tr("Scan to connect"), tr("Point the camera of a phone at the code"));
     let h = ui.p.height(title, 14.0, 600, a.w);
     let mut text = a.center(a.w, h + 4.0 + ui.p.height(how, 12.5, 400, a.w));
@@ -952,7 +953,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Hotspot => {
             if let Some(code) = st.hotspot.invitation().and_then(|t| qr::code(&t)) {
-                invitation(ui, a.cut_top(CODE), &code);
+                invitation(ui, a.cut_top(CODE), Rc::new(code));
                 a.cut_top(12.0);
             }
             details::draw(ui, a, &[guests(st)]);
@@ -1132,6 +1133,31 @@ mod tests {
         assert!(height(&st) > off + CODE);
         st.hotspot.access = Default::default();
         assert!(height(&st) < off + CODE, "Windows has not told the password");
+    }
+    #[test]
+    fn a_code_is_painted_where_its_cover_will_lie() {
+        let (easel, mut st) = (crate::ui::tests::Easel::new(), boat());
+        st.hotspot.on = true;
+        // From right to left it has another place, but is the same
+        for (scale, rtl) in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0].into_iter().flat_map(|s| [(s, false), (s, true)]) {
+            st.rtl = rtl;
+            let (wide, mut out) = ((400.0 * scale) as usize, Out::default());
+            let seen = easel.gfx.offscreen(wide as u32, (CODE * scale).ceil() as u32, scale, |p| {
+                let mut ui = Ui::new(p, &st, crate::ui::tests::screen(1080.0));
+                body(&mut ui, Quick::Hotspot);
+                out = ui.done();
+            });
+            let (seen, (r, code)) = (seen.unwrap(), out.code.unwrap());
+            assert_eq!(r.x > 200.0, rtl);
+            let (r, n) = (crate::surface::px(r, scale), code.size + 2);
+            let dot = r.w as usize / n;
+            assert_eq!((dot * n, r.h), (r.w as usize, r.w), "whole pixels at {scale}");
+            for (y, x) in (0..n * dot).flat_map(|y| (0..n * dot).map(move |x| (y, x))) {
+                let dark = |x: usize, y: usize| x.min(y) > 0 && x.max(y) <= code.size && code.dark(x - 1, y - 1);
+                let light = seen[((r.y as usize + y) * wide + r.x as usize + x) * 4];
+                assert_eq!(light, if dark(x / dot, y / dot) { 0 } else { 255 }, "{x},{y} at {scale}");
+            }
+        }
     }
     #[test]
     fn project_opens_the_windows_chooser_and_offers_display_settings() {

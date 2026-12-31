@@ -1,5 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
+use crate::effect::{Effect, FADING};
 use crate::glass::{fade, fade_late, go, go_at, scale, single, span, ui_color, Glass};
 use crate::springs::{run, swing};
 use crate::{Bitmap, Gfx, Painter};
@@ -211,6 +212,33 @@ pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32,
     Ok(v)
 }
 
+/// in how many parts of the time a pixel is gone
+const SWIFT: f32 = 9.0;
+/// how opaque a pixel is painted that goes at this time, from 0 to 1 (it is seen `SWIFT` times as opaque, and less and less)
+fn lasting(when: f32) -> f32 {
+    (1.0 + when * (SWIFT - 1.0)) / SWIFT
+}
+/// what was there goes away pixel by pixel, and what is below it comes out (`cover`: for every pixel of `r` the colour it has and
+/// when it goes, from 0 to 1). The compositor moves a single number for all of them
+pub fn dissolve(gfx: &Rc<Gfx>, r: Rect, cover: impl Iterator<Item = (Color, f32)>, after: Duration, time: Duration) -> Result<SpriteVisual> {
+    let c = &gfx.compositor;
+    let px: Vec<u8> = cover.flat_map(|(col, when)| [col.b, col.g, col.r, 1.0].map(|v| (v * lasting(when) * 255.0).ceil() as u8)).collect();
+    let l = gfx.layer()?;
+    l.paint(r.w, r.h, 1.0, |p| p.raw(r.w as u32, r.h as u32, &px))?;
+    let source = CompositionEffectSourceParameter::Create(h!("cover"))?;
+    let moves: windows_collections::IIterable<HSTRING> = vec![FADING.clone()].into();
+    let brush = c.CreateEffectFactoryWithProperties(&Effect::fading(source.cast()?, SWIFT), &moves)?.CreateBrush()?;
+    brush.SetSourceParameter(h!("cover"), l.brush())?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrameWithEasingFunction(1.0, -SWIFT, &c.CreateLinearEasingFunction()?)?;
+    a.SetDelayTime(span(after))?;
+    a.SetDuration(span(time))?;
+    brush.Properties()?.StartAnimation(FADING, &a)?;
+    l.visual.SetBrush(&brush)?;
+    l.visual.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+    Ok(l.visual)
+}
+
 /// Light that spreads from the point of a click inside a rounded place. Stays for `time`.
 pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: Duration) -> Result<ContainerVisual> {
     let c = &gfx.compositor;
@@ -269,5 +297,37 @@ impl Touch {
         self.visual.SetOffset(Vector3 { X: x - self.size.0 / 2.0, Y: y - self.size.1 / 2.0, Z: 0.0 })?;
         shine(&self.visual, &[(0.0, 0.0), (0.16, 1.0), (1.0, 0.0)], time)?;
         crate::glass::zoom(&self.visual, Some(0.35), 1.0, time)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_shapes::rect;
+    use windows::Win32::System::WinRT::*;
+
+    /// how opaque a pixel is seen that goes at `when`, some time later
+    fn seen(when: f32, t: f32) -> f32 {
+        ((lasting(when) * 255.0).ceil() / 255.0 * SWIFT - SWIFT * t).clamp(0.0, 1.0)
+    }
+
+    #[test]
+    fn all_is_covered_at_first_and_nothing_in_the_end() {
+        for when in (0..=20).map(|i| i as f32 / 20.0) {
+            assert_eq!((seen(when, 0.0), seen(when, 1.0)), (1.0, 0.0), "{when}");
+        }
+        assert_eq!((seen(0.0, 0.2), seen(1.0, 0.8)), (0.0, 1.0), "one after another");
+    }
+
+    #[test]
+    fn windows_knows_how_to_dissolve_a_cover() {
+        // The compositor wants one on its thread
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let cover = (0..12).map(|i| (Color::WHITE, i as f32 / 11.0));
+        let v = dissolve(&gfx, rect(8.0, 9.0, 4.0, 3.0), cover, Duration::ZERO, Duration::from_millis(5)).unwrap();
+        assert_eq!((v.Offset().unwrap(), v.Size().unwrap()), (Vector3 { X: 8.0, Y: 9.0, Z: 0.0 }, Vector2 { X: 4.0, Y: 3.0 }));
+        assert!(v.Brush().unwrap().cast::<CompositionEffectBrush>().is_ok());
     }
 }
