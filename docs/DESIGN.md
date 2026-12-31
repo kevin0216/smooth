@@ -80,7 +80,7 @@ folder during that movement reuses the sheet and reverses the springs and fades.
 Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
 oscillation.
 
-Three things move on layers of their own, so that they never have to know about each other:
+Four things move on layers of their own, so that they never have to know about each other:
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
@@ -89,6 +89,12 @@ Three things move on layers of their own, so that they never have to know about 
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
+- A QR code is painted once, as it is in the end. On top of it is a cover with the colours from before, which goes away dot by dot (`play::dissolve`).
+  How opaque a pixel of the cover is says when that is its turn, and the compositor lowers a single number for all of them.
+
+A page can become higher or lower while it is open. If its view has a fold (`Out::fold`), what is above it keeps to the upper edge of the glass and
+what is below it to the lower one. The part between them shrinks into the room that is left, or grows with it. All of that follows the height of the
+glass by expressions, so it is never ahead or behind, and can turn around halfway.
 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
@@ -102,7 +108,7 @@ If Windows is set to show no animations, or `look.animations` says so, values ju
 ## Painting
 
 A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, records what it is made of: clickable spots with their action and
-accessible name, and things that must move (progress, wave, caret, running text). The record is then used for hit
+accessible name, and things that must move (progress, wave, caret, running text, a code). The record is then used for hit
 testing, keyboard focus, hover frames and screen readers. There is no tree of widgets that could disagree with the picture.
 
 Everything that changes has a topic (a bit). A message sets bits, and a surface repaints if it cares about one of them. Long lists are
@@ -207,6 +213,22 @@ to a receiver in a USB port, is not known to Windows and not shown.
 one Windows runs from. It is read when a letter comes or goes and when the quick settings open; no rights are needed. Ejecting asks the device
 manager of Windows for the whole device with all its letters. A card in a reader is locked and dismounted instead, or the reader would be gone with it.
 Windows refuses while a file is open, and the pill passes that on.
+
+## Mobile hotspot
+
+`platform/hotspot.rs` uses the public interface of Windows, which any program may do without special rights. Nothing announces a change, so there is
+a look whenever quick settings open with the tile, and every three seconds while the page is open. It takes up to 0.4 seconds, on a thread of its own.
+The switch moves at once, and a look from before the click no longer counts.
+
+Whether it works depends on the connection to be shared: a provider may forbid it for the modem, and Wi-Fi is still fine. So the tile stays, and its
+page says what is in the way. Only a computer that will never be able to has no tile. Windows does not say whether a new name or password reaches a
+hotspot that is on, so it goes off and on again for them. The password can be read on the page, as in Windows, because somebody has to type it
+elsewhere.
+
+While it is on, phones get in with a QR code. The text in it is `WIFI:T:WPA;S:name;P:password;;`, with a backslash before signs that mean something
+there. If only WPA3 gets in, it says `SAE`, as Android does for a hotspot of its own. The dots are whole pixels, and dark on white in the dark theme as
+well, with an edge of at least four dots around them. Readers want all of that. The whole section with the code grows out of nothing when the hotspot
+goes on, and shrinks into it when it goes off.
 
 ## Music in the pill
 
@@ -637,7 +659,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

@@ -72,10 +72,10 @@ with the week. With many accounts the panel can put those of one service togethe
 permission, and a click opens that thread. Sessions of GitHub Copilot, in its app or in a terminal, and those of OpenCode or OpenChamber can do the same. Off until you switch it on
 under *Notifications*.
 
-**Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, sound output, a volume for every app, brightness
+**Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, a mobile hotspot, sound output, a volume for every app, brightness
 (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
 The tiles can be chosen and put in order under *Settings → Quick settings*, where more of them wait: dark mode, airplane mode,
-hotspot, VPN, battery saver, muting the microphones, and what a second screen shows, as with <kbd>Win</kbd>+<kbd>P</kbd>.
+VPN, battery saver, muting the microphones, and what a second screen shows, as with <kbd>Win</kbd>+<kbd>P</kbd>.
 While a USB stick, a card or an external disk is plugged in, it has a line there to open or eject it.
 
 **The language of the keyboard** stands next to them as soon as you have more than one: a click opens the list, the wheel
@@ -133,6 +133,9 @@ Click it to show the desktop and click again to bring your windows back. Drag it
 
 *Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
 goes to the next, and a right click opens a menu to add or close one.
+
+The arrow of *Hotspot* in quick settings leads to the name and the password with which others can use your connection, and while it is on, to a
+QR code that gets a phone in without any typing. If the connection cannot be shared, it says why.
 
 If an open window is missing from the bar and Alt+Tab, look under *Settings → Apps and windows → Always show*. Apps that ask to be left out are listed
 there, and so are overlays that let clicks through. Switch one on to see its windows.
@@ -302,6 +305,7 @@ that one, because Google does not want other programs to.
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
+- Switching the mobile hotspot on and joining it with its QR code have not been tried yet. Other programs can read the code, though.
 - Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
 
 ## The code

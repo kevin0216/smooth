@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- The tile for the mobile hotspot has a page. It shows the name of the network, its password and who is in it, and you can change the name, the
+  password and the band there. While it is on, there is a QR code too: a phone that looks at it with its camera joins without any typing. If your
+  provider does not allow sharing, it says so. If you do not see the tile, choose "Hotspot" under Settings → Quick settings.
+
 ## 0.7.2
 
 Only repairs this time, more than 160 of them, and most were sent in by you.
