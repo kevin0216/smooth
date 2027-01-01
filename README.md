@@ -98,7 +98,8 @@ under *Notifications*.
 **GitHub.** Its island shows your contributions, with the account GitHub Desktop, Git or the GitHub CLI has signed in with on this
 computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
 GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
-branch, the pull request or what the notification is about on GitHub.
+branch, the pull request or what the notification is about on GitHub. With an account, a click on the island also lists the pull requests you
+have opened, with those that were merged or closed in the last seven days, and your unread notifications.
 
 **Phone.** If your phone is linked in Phone Link, its island shows the battery of the phone and whether it is connected. A click shows how, with two
 dots beside the sign of what connects it, such as Bluetooth, what has happened on it, and the ways into Phone Link, such as messages or calls. Each
@@ -291,7 +292,7 @@ else talks to the network only once you switch it on or ask for it:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
-| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your contributions, your newest pull requests and your notifications. Without an account, only for the public contributions of the name you type |
+| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your name, your contributions, your newest pull requests and your notifications. Without an account, only for the full name and the public contributions of the user name you type |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |

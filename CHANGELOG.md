@@ -32,6 +32,8 @@ those who use Smooth: what they will notice, in plain words.
   Weather and accounts. Open-Meteo and Photon, which knows the name of the town, are told where you are, but only to about a kilometre.
 - The island of GitHub uses the account GitHub Desktop, Git or the GitHub CLI has signed in with on your computer, so you need not type a name any
   more. When you commit or push, open a pull request, or get a notification from GitHub, the island grows and says so. A click opens it on GitHub.
+  Its panel lists the pull requests you have opened and your unread notifications. A click on one opens its page. What was merged or closed stays
+  in the list for a week. Your full name stands above your user name, also if you have only typed a user name in the settings.
   To keep it quiet, turn off "GitHub" under Settings → Notifications. To leave the account alone, turn off "GitHub account of this PC" under
   Settings → Weather and accounts.
 - There is an island for your phone. If the phone is linked in Phone Link, the bar shows its battery and whether it is connected. A click shows how it
@@ -70,6 +72,7 @@ those who use Smooth: what they will notice, in plain words.
 
 - Alt+Tab has a new look: the pill grows into a row with your windows side by side, each with its icon, title and app below the picture
   and a button to close it. The keys are written below them. Type to find a window, and only those that match stay.
+- Alt+Tab opens smoothly and a moment sooner when many windows are open. Their cards are made before it opens, while you still hold Alt.
 - Apps the bar has no room for show their windows too. Click the three dots, rest the pointer on an app, and choose the window you want. You can
   also close windows there, or drag one to where it should go.
 - An app on the bar dips when one of its windows is minimised, also when you do that at the window itself.

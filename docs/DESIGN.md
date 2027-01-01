@@ -127,6 +127,15 @@ cards set out earlier, so they wait for 12 ms.
 A spring does not end by itself. Once it has come to rest, Windows wakes the thread that started it for every picture on the screen, until something takes
 its place. So all of them are started in `compose/springs.rs`, which puts each one where it ends when it has got there. Measured on Windows 10.
 
+The first time the window manager draws the pictures of many windows, it takes longer than a frame lasts, and that must not happen while the
+glass is on its way. So the cards are made while the switcher waits to see whether Alt is only tapped (`Thumbs::prepare`): for 4 ms at a time, so
+that no key has to wait for them, and too faint to be seen, but drawn. The glass sets out 90 ms after the key, or when all cards are there if that
+is later, but after 180 ms at most. Then the rest is made at once. If Alt is let go of before that, the cards are taken away again.
+A tap must not change the size of the window: at the lower or right edge that can cost the whole bar a frame, in a test about one time in 50. So
+all cards are as small as they have to be to lie in the strip of the bar, and get their size and place when the window grows for the glass.
+Each part of a card has an opacity of its own. To fade it as one picture, the window manager would have to draw it somewhere else first, and so
+with every card in every frame.
+
 If Windows is set to show no animations, or `look.animations` says so, values jump and only short fades remain.
 
 ## Painting
@@ -770,11 +779,18 @@ of its own. `platform/vault.rs` reads what is under these names and nothing else
 never written down, and goes only to `api.github.com`. If GitHub does not take it, its SHA-256 sum is remembered until the program ends, so that it is not
 tried again, and the next one gets its turn.
 
-- One question in GraphQL brings the name, the contributions of a year and the newest pull requests: every five minutes, and every minute for ten minutes
-  after a push, when somebody may open one.
+- One question in GraphQL brings both names, the contributions of a year, the open pull requests and those closed last: every five minutes, and every
+  minute for ten minutes after a push, when somebody may open one.
 - Notifications are asked for every minute, or less often if GitHub wants that (`X-Poll-Interval`), and with the time of the last change, so the answer is
   mostly that nothing has changed. After five minutes without a key or the pointer nobody asks.
 - What is in the first answer is not news. After that, what is newer than everything before is (`Heard`).
+- Without an account, the page with the contributions of a user name does not say the full name. `api.github.com/users` does, and asks for no sign-in.
+
+**The panel** (`views/github.rs`) lists the pull requests and the unread notifications. Whatever is older than a minute is asked for again when it
+opens. GitHub says when a notification has come, but not when one was read elsewhere. So while the panel is open the whole list is asked for, not only
+what is new. Merged and closed pull requests leave the list a week after that (`Pull::counts`), also while nobody can be asked. GitHub cannot sort
+them by the day they were closed, but then they have changed as well, so they are among the last to change. An account that has signed in stays on the
+panel while the network or GitHub is down. What is not known yet has no list at all, rather than an empty one.
 
 **Commits and pushes** happen on this computer, so GitHub need not be asked. Git writes every change of a branch into a log. To be told about changes in
 these folders one has to keep them open, and then Windows refuses to rename or delete the repository. So `platform/repos.rs` looks at the size and the time of the logs
@@ -1062,7 +1078,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
