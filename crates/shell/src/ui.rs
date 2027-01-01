@@ -376,9 +376,7 @@ impl Out {
             flip(&mut f.r);
             f.shape.iter_mut().for_each(|p| p.0 = f.r.w - p.0);
         }
-        if let Some(h) = &mut self.hand {
-            h.cards.iter_mut().map(|c| &mut c.at).chain(h.ring.as_mut().map(|r| &mut r.0)).for_each(flip);
-        }
+        self.hand = self.hand.take().map(|h| h.mirrored(w));
     }
 }
 

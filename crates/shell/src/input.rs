@@ -127,6 +127,8 @@ const TAKE_DRAG: f32 = 6.0;
 const WINDOW_DRAG: f32 = 14.0;
 /// how long the list of input methods stays after the last key, in milliseconds
 const METHODS: u64 = 800;
+/// how long after the key the switcher opens, and how long at most if its cards are not ready by then
+const SWITCHER: (Duration, Duration) = (Duration::from_millis(90), Duration::from_millis(180));
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -2072,6 +2074,7 @@ impl App {
     /// Gather the windows to choose from. `same`: only those of the app in front.
     fn begin_switch(&mut self, back: bool, same: bool) {
         use smooth_core::tasks::{begin, by_use, nearby};
+        self.switch_since = Instant::now();
         self.windows();
         self.switch_on = self.here();
         let st = &mut self.st;
@@ -2090,7 +2093,22 @@ impl App {
         self.switch_all = list;
         st.drafts.remove(&Field::Filter);
         // A quick press switches at once, without showing anything.
-        self.after(Tick::Switcher, 90);
+        self.at(Tick::Switcher, self.switch_since + SWITCHER.0);
+        self.after(Tick::Cards, 0);
+    }
+    /// Make the cards of the switcher while it waits, or take them away again if it does not open
+    pub fn make_cards(&mut self) {
+        let (wanted, mut more) = (!self.switch_all.is_empty() && self.panel() != Some(&What::Switcher), false);
+        for s in &mut self.screens {
+            if wanted && s.m.id == self.switch_on {
+                more = s.prepare(&self.st, self.motion);
+            } else {
+                s.forget();
+            }
+        }
+        if more {
+            self.after(Tick::Cards, 0);
+        }
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
@@ -2117,6 +2135,10 @@ impl App {
             return self.key(keys::Key::SwitchDone);
         }
         if self.panel() != Some(&What::Switcher) {
+            if self.waiting(Tick::Cards) && self.switch_since.elapsed() < SWITCHER.1 {
+                // With all of them it opens without a hitch
+                return self.after(Tick::Switcher, 0);
+            }
             // Alt+Tab twice in a row: the end of the first has just switched this off for the second
             keys::SWITCHING.store(true, Relaxed);
             self.open(What::Switcher, Some(self.switch_on), None);
@@ -2142,6 +2164,7 @@ impl App {
     }
     pub fn clear_switch(&mut self) {
         self.cancel(Tick::Switcher);
+        self.after(Tick::Cards, 0);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch.clear();
         (self.st.pointed, self.st.hot) = (None, None);

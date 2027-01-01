@@ -159,10 +159,10 @@ pub fn face(p: &mut Painter, st: &State, i: usize, pictured: bool, k: f32) {
     // On a picture of any colour, so not in those of the theme
     if f.number < 10 {
         let r = rect(shot.x + 5.5, shot.y + 5.5, 22.0, 22.0);
-        p.fill(r, 7.0, Color::BLACK.alpha(0.55 * k));
+        p.fill(r, 7.0, Color::BLACK.alpha(0.65 * k));
         p.text(&f.number.to_string(), r, Ui::style(12.0, 600, Color::WHITE.alpha(k), Align::Center));
     }
-    let (bg, fg) = if f.hot { (Color::WHITE.alpha(0.92 * k), Color::BLACK) } else { (Color::BLACK.alpha(0.6 * k), Color::WHITE) };
+    let (bg, fg) = if f.hot { (Color::WHITE.alpha(0.92 * k), Color::BLACK) } else { (Color::BLACK.alpha(0.7 * k), Color::WHITE) };
     let r = button(a.w);
     p.fill(r, r.h / 2.0, bg);
     p.icon(g::CLOSE, r, 10.0, fg.alpha(0.9 * k));
@@ -198,31 +198,36 @@ fn line(ui: &Ui, r: Rect) {
     }
 }
 
+/// The cards of all windows, at their places on the page
+pub fn hand(st: &State, ctx: Ctx) -> Hand {
+    let n = st.switch.len();
+    let (cols, w) = grid(n, beside(st, ctx));
+    let card = |(i, hwnd): (usize, &isize)| {
+        let (x, y) = cell(i, n, cols);
+        let at = rect(PAD + x * (w + GAP), PAD + y * (height(w) + GAP), w, height(w));
+        Card { win: *hwnd, at, shot: shot(w), face: Face::of(st, i).map_or(0, |f| f.mark(st)), chosen: i == st.selected }
+    };
+    let cards: Vec<Card> = st.switch.iter().enumerate().map(card).collect();
+    let ring = cards.iter().find(|c| c.chosen).map(|c| (c.at, ROUND));
+    Hand { cards, round: ROUND - INSET, ring }
+}
+
 pub fn draw(ui: &mut Ui) {
     let st = ui.st;
     let mut a = ui.p.area();
     line(ui, a.cut_bottom(LINE));
-    let n = st.switch.len();
-    if n == 0 {
+    if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.query(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
-    let (cols, w) = grid(n, beside(st, ui.ctx));
-    let mut hand = Hand { round: ROUND - INSET, ..Default::default() };
-    for (i, hwnd) in st.switch.iter().enumerate() {
-        let (x, y) = cell(i, n, cols);
-        let at = rect(PAD + x * (w + GAP), PAD + y * (height(w) + GAP), w, height(w));
-        let (chosen, f) = (i == st.selected, Face::of(st, i));
-        let s = ui.spot(at, f.as_ref().map_or("", |f| f.title), ROUND, Act::Window(*hwnd));
-        (s.role, s.glow) = (Role::Radio(chosen), None);
-        if chosen {
-            hand.ring = Some((at, ROUND));
-        }
-        hand.cards.push(Card { win: *hwnd, at, shot: shot(w), face: f.map_or(0, |f| f.mark(st)), chosen });
+    let hand = hand(st, ui.ctx);
+    for (i, c) in hand.cards.iter().enumerate() {
+        let s = ui.spot(c.at, Face::of(st, i).map_or("", |f| f.title), ROUND, Act::Window(c.win));
+        (s.role, s.glow) = (Role::Radio(c.chosen), None);
     }
     // After all cards, whose places in the list count
     for (i, c) in hand.cards.iter().enumerate() {
         let label = format!("{} {}", tr("Close"), ui.out.spots[i].label);
-        ui.spot(button(w).offset(c.at.x, c.at.y), &label, ROUND, Act::CloseWindow(c.win)).glow = None;
+        ui.spot(button(c.at.w).offset(c.at.x, c.at.y), &label, ROUND, Act::CloseWindow(c.win)).glow = None;
     }
     if deck::works() {
         ui.out.hand = Some(hand);
@@ -265,6 +270,19 @@ mod tests {
     fn minimized_windows_have_a_picture_too() {
         let out = drawn(&state(2), screen(1920.0, 1080.0));
         assert_eq!(out.hand.unwrap().cards.iter().map(|c| c.win).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn cards_made_ahead_are_those_of_the_page() {
+        let (sh, ctx) = (smooth_compose::Gfx::fonts().unwrap(), screen(1920.0, 1080.0));
+        for (n, rtl) in [(1, false), (3, true), (13, false), (40, true)] {
+            let mut st = state(n);
+            (st.rtl, st.selected) = (rtl, n as usize / 2);
+            let ahead = hand(&st, ctx);
+            assert!(ahead.cards.iter().all(|c| c.face != 0) && ahead.ring.is_some());
+            let w = size(&st, &sh, ctx).0;
+            assert_eq!(drawn(&st, ctx).hand.unwrap(), if rtl { ahead.mirrored(w) } else { ahead }, "{n}");
+        }
     }
 
     #[test]

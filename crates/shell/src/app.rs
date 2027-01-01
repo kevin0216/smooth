@@ -157,6 +157,8 @@ pub enum Tick {
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
+    /// make more cards for it
+    Cards,
     /// the list of input methods could be read
     Methods,
     Apps,
@@ -394,6 +396,8 @@ pub struct App {
     pub opened: Option<((i32, i32), Instant)>,
     /// The screen the windows to choose from were gathered for.
     pub switch_on: isize,
+    /// when the key for that was pressed
+    pub switch_since: Instant,
     /// The finger on a touch screen.
     pub finger: Option<crate::input::Touching>,
     /// Where it was last, and when. The pointer stays behind while a finger is used.
@@ -669,6 +673,7 @@ impl App {
             switch_cursor: None,
             opened: None,
             switch_on: 0,
+            switch_since: Instant::now(),
             finger: None,
             touched: None,
             keyboard: None,
@@ -1292,6 +1297,7 @@ impl App {
             Tick::Hold => self.finger_held(),
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
+            Tick::Cards => self.make_cards(),
             Tick::Methods => self.methods_read(),
             Tick::Apps => {
                 self.apps_at = None;

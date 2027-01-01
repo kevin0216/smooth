@@ -6,7 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::deck::Look;
+use smooth_compose::deck::{self, Hand, Look};
 use smooth_compose::painter::Shared;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
@@ -147,6 +147,14 @@ pub fn stays_while_arranging(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_))
 }
 
+/// Cards with what the window manager shows on them. A window that does not answer has no picture any more, but its stand-in has
+/// the last one
+fn in_pixels(hand: &Hand, k: f32) -> Hand {
+    let mut hand = hand.scaled(k);
+    hand.cards.iter_mut().for_each(|c| c.win = smooth_platform::wins::stand_in(c.win));
+    hand
+}
+
 /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.
 const REACH: f32 = 40.0;
 
@@ -227,6 +235,11 @@ pub enum Slot {
     Pop,
     Bar(Island),
 }
+
+/// how long to work on the cards of the switcher at a time, so that no key has to wait for them
+const TURN: Duration = Duration::from_millis(4);
+/// how long a window that is shown for cards alone stays without them
+const STAY: Duration = Duration::from_millis(300);
 
 /// How often to ask again for the same strip. Explorer may have its reasons, and asking moves maximised windows.
 const STRIP_TRIES: u8 = 5;
@@ -1089,6 +1102,27 @@ impl Overlay {
     fn switcher(&self) -> Option<&Surface> {
         self.surface(Slot::Bar(Island::Pill)).filter(|s| s.what == What::Switcher)
     }
+    /// Make the cards of the switcher before it opens, a few at a time. Returns whether there are more to come
+    pub fn prepare(&mut self, st: &State, motion: Motion) -> bool {
+        if !deck::works() {
+            return false;
+        }
+        // They are drawn only in a window that is there, but one that left the screen to a video or a game stays away
+        if self.side == Side::Gone && !self.kept_off && (self.out || self.hide_at.is_some()) {
+            if self.out {
+                self.wake();
+            }
+            self.hide_at = self.hide_at.max(Some(Instant::now() + STAY));
+        }
+        let (k, r, hand) = (self.scale, strip_rect(&self.m, self.edge, self.reach), views::switcher::hand(st, self.ctx));
+        let hand = in_pixels(&if st.rtl { hand.mirrored(views::switcher::size(st, &self.gfx.shared, self.ctx).0) } else { hand }, k);
+        let face = |p: &mut Painter, i: usize, pictured: bool| views::switcher::face(p, st, i, pictured, 1.0);
+        self.thumbs.prepare(((r.right - r.left) as f32, (r.bottom - r.top) as f32), &hand, &Look { scale: k, motion, woken: false, ring: st.pal.text, face: &face }, TURN)
+    }
+    /// It does not open here after all
+    pub fn forget(&mut self) {
+        self.thumbs.forget();
+    }
     /// The cards of the switcher belong to the window manager with everything on them, and travel with the glass
     fn deal(&mut self, st: &State, motion: Motion) -> Result<()> {
         let (k, woken) = (self.scale, std::mem::take(&mut self.woken));
@@ -1105,8 +1139,7 @@ impl Overlay {
             }
             return Ok(());
         };
-        let mut hand = s.page.out.hand.as_ref().map(|h| h.scaled(k)).unwrap_or_default();
-        hand.cards.iter_mut().for_each(|c| c.win = smooth_platform::wins::stand_in(c.win));
+        let hand = s.page.out.hand.as_ref().map(|h| in_pixels(h, k)).unwrap_or_default();
         let face = |p: &mut Painter, i: usize, pictured: bool| views::switcher::face(p, st, i, pictured, 1.0);
         let look = Look { scale: k, motion, woken, ring: st.pal.text, face: &face };
         if self.thumbs.deal(s.glass.way(), &hand, &look) {
@@ -1397,7 +1430,7 @@ impl Overlay {
         self.mask(st);
     }
     fn wake(&mut self) {
-        self.woken = true;
+        self.woken = self.out;
         self.hide_at = None;
         self.out = false;
         win::visible(self.show, true);
