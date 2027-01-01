@@ -1796,8 +1796,10 @@ impl App {
         let Some((s, r)) = self.screens[n].spot(slot, p).map(|(s, r)| (s.clone(), r)) else { return };
         // Shift+F10 opens the normal menu, never the Shift+right click action (End task).
         let act = if menu { s.alt } else { s.act };
-        if let Act::List(Listing::Heading(h)) = &act {
-            self.focus_heading = Some(h.clone());
+        match &act {
+            Act::List(Listing::Heading(h)) => self.focus_heading = Some(h.clone()),
+            Act::Unfold(from) => self.focus_stack = Some(from.clone()),
+            _ => {}
         }
         let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { self.below(slot, r) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
@@ -1839,6 +1841,11 @@ impl App {
             if over != self.st.run.pointed {
                 self.hover = None;
             }
+        }
+        if let (Some(from), Some((w, slot, p))) = (self.focus_stack.take(), self.focus) {
+            // Rows above it may have come or gone
+            let there = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| s.page.unfolds(&from));
+            self.show_focus(Some((w, slot, there.unwrap_or(p))));
         }
         if let Some(h) = self.focus_heading.take() {
             let first = self.front().and_then(|(n, slot)| {

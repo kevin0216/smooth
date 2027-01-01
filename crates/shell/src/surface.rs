@@ -1370,6 +1370,10 @@ impl Page {
             Place::Body(i) | Place::Day(i) => self.part(p)?.out.spots.get(i),
         }
     }
+    /// where the button is that brings out the older notifications of this sender, or puts them back
+    pub fn unfolds(&self, from: &str) -> Option<Place> {
+        self.order().into_iter().find(|p| self.spot(*p).is_some_and(|s| matches!(&s.act, Act::Unfold(f) if f == from)))
+    }
     /// Where a spot is on the page, scrolling included.
     pub fn place(&self, p: Place) -> Option<Rect> {
         let r = self.spot(p)?.r;
@@ -1984,6 +1988,38 @@ mod tests {
             let still = Cx { motion: Motion { reduced: true, ..Default::default() }, ..cx(&gfx, &st, &lens) };
             s.update(&still, &What::Home, at_home(&st, &gfx), u32::MAX, None).unwrap();
             assert_eq!(on_the_way(&s), (false, false));
+        }
+    }
+
+    #[test]
+    fn the_light_and_the_keyboard_stay_on_a_button_whose_row_moves() {
+        let (_queue, gfx) = views::paper();
+        let (lens, style, screen) = (Lens::new(&gfx).unwrap(), GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (1.0, 1.0), (0.0, 1.0)).unwrap(), (1920.0, 1080.0));
+        let (mut st, [mail, clock]) = told([4, 3, 1]);
+        let mut s = Surface::new(&cx(&gfx, &st, &lens), &style, screen, &What::Home, at_home(&st, &gfx), (0.5, 1.0)).unwrap();
+        let lit = |s: &Surface, p: Place| s.page.spot(p).map(|x| px(x.lit, 1.0));
+        let light = |s: &Surface| s.page.body.as_ref().unwrap().hover.at();
+        assert_eq!(s.page.unfolds("nobody"), None);
+        // The stack above it opens, and then its own instead of that
+        for open in [&mail, &clock] {
+            let was = s.page.unfolds(&clock).unwrap();
+            s.page.hover(&cx(&gfx, &st, &lens), Some(was)).unwrap();
+            st.unfolded = Some(open.clone());
+            s.update(&cx(&gfx, &st, &lens), &What::Home, at_home(&st, &gfx), u32::MAX, None).unwrap();
+            let now = s.page.unfolds(&clock).unwrap();
+            assert!(now != was && light(&s).is_some() && light(&s) == lit(&s, now), "{was:?} {now:?}");
+            s.page.focus(&cx(&gfx, &st, &lens), &What::Home, Some(now)).unwrap();
+            assert!(s.page.focused(1.0, now) && on_the_way(&s).0, "it does not stop for that");
+
+            // Any other row is lit when it is there, unless the pointer has gone on by then
+            let other = Place::Body(0);
+            s.page.hover(&cx(&gfx, &st, &lens), Some(other)).unwrap();
+            assert_eq!(light(&s), None);
+            if open == &clock {
+                s.page.hover(&cx(&gfx, &st, &lens), None).unwrap();
+            }
+            s.tick(Instant::now() + Duration::from_secs(2));
+            assert_eq!((on_the_way(&s), light(&s)), ((false, false), lit(&s, other).filter(|_| open == &mail)));
         }
     }
 

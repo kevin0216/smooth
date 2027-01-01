@@ -410,6 +410,8 @@ pub struct App {
     pub focus_tray: bool,
     /// heading in the list of all apps: once the list is there, the keyboard goes on with what is below it
     pub focus_heading: Option<String>,
+    /// the keyboard has opened or closed the notifications of this sender, and stays on that button
+    pub focus_stack: Option<String>,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
     pub focus_name: String,
@@ -677,6 +679,7 @@ impl App {
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus_heading: None,
+            focus_stack: None,
             focus: None,
             focus_name: String::new(),
             soft: false,
