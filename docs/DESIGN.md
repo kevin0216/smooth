@@ -107,6 +107,13 @@ A page can become higher or lower while it is open. If its view has a fold (`Out
 what is below it to the lower one. The part between them shrinks into the room that is left, or grows with it. All of that follows the height of the
 glass by expressions, so it is never ahead or behind, and can turn around halfway.
 
+The older notifications of a sender come out from behind the newest one and go back there (`compose/fan.rs`). Nothing is painted for that. There is a
+picture of the list before and one of it after, and the rows are cut out of these. How much room there is behind a row is a number on a spring, one for
+each stack that opens or closes, and where everything is, how large and how pale follows from these numbers by expressions. Another click takes
+them along from where they have got to. When all rows are where they belong, the list itself is shown again (`Body::rest`). If the panel becomes
+higher or lower with them, it is on the same spring, and its page has a fold for that long (`Page::hung`). If anything else has changed in the
+list, such as a notification that has just come, the new list is simply there.
+
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.
@@ -517,7 +524,8 @@ one of them at most). `core/layout.rs` places them.
 - Without enough room the meters and the phone say less: first a ring and a number, then only the ring with the sign in it (`views/bar.rs`, `Form`). The
   one furthest from the pill begins, and all of them are rings before anybody has to go. Which form an island has follows from the width it was given,
   so the row is the only one to decide. Then the apps take fewer places, down to four. Then islands go: those that are read before those that are
-  clicked, and of these the one furthest from the pill. The pill, the apps and the clock always stay.
+  clicked, and of these the one furthest from the pill. An island that is telling something goes last. The pill, the apps and the clock always stay.
+  If these three are too wide on their own, the pill cuts its text short (`Flow::give`), so the row keeps its distance from both sides of the screen.
 - A panel that grows out of an island at an end opens towards the middle, and moves only those it touches. In the middle row it gives way first
   (`hold_for`), as long as it covers the place it has come from. Then the meters shrink, and only then does the outermost island leave.
 - A dragged island goes to the place that would be closest to where it is held (`drop_at`). That is worked out from the pointer alone, not from what the

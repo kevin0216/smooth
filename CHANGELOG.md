@@ -73,6 +73,8 @@ those who use Smooth: what they will notice, in plain words.
 - Apps the bar has no room for show their windows too. Click the three dots, rest the pointer on an app, and choose the window you want. You can
   also close windows there, or drag one to where it should go.
 - An app on the bar dips when one of its windows is minimised, also when you do that at the window itself.
+- The older notifications of an app come out from behind the newest one, as on a phone, and go back there when you close them. What is below makes
+  room for them, and you can change your mind halfway. At the end of the list it scrolls a little, so that you see what has opened.
 - The clock on the bar has two lines from the start: the time, and below it the date with its weekday, such as 12/27 (Sun).
 - The battery on the bar is larger and easier to read, with a large bolt while it charges.
 - The language of the keyboard and the way it writes, such as あ or A, are two signs side by side. A click on the second one switches between signs
@@ -102,8 +104,11 @@ those who use Smooth: what they will notice, in plain words.
 
 - The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
 - The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
+- Whoever opens the notifications of an app with the keyboard stays on that button, also if those of another app close at the same time.
 - An app that stops responding keeps its icon on the bar, and no longer gets a second one beside it. Its preview shows what was last in the window,
   and you can still minimise it, bring it back or close it there.
+- On a narrow screen, such as one that stands upright, the bar keeps its distance from both sides. With a single app open it could reach over them,
+  and so could a long notification in the pill, which is cut short there now.
 - The screen no longer turns black for a moment when something of Smooth is closed right after it has opened. The window manager of Windows
   crashed over that. If it ever starts again for another reason, the bar comes back by itself.
 - If a part of the bar or a panel could not be painted, it is painted again soon. It used to stay empty, or something of it stayed on the
