@@ -1082,6 +1082,8 @@ impl Display {
 pub struct NoteRow {
     /// Which one it is.
     pub i: usize,
+    /// the newest of the same sender, which it waits behind
+    pub front: usize,
     /// The older ones of the same sender.
     pub behind: Vec<u32>,
     /// What unfolds them, on the newest one.
@@ -1444,7 +1446,7 @@ impl State {
     pub fn note_rows(&self) -> Vec<NoteRow> {
         let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
         let groups = smooth_core::toast::groups(&from);
-        let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
+        let row = |i| NoteRow { i, front: i, behind: vec![], group: None, open: false };
         if groups.len() < 2 {
             return (0..from.len()).map(row).collect();
         }
@@ -1455,7 +1457,7 @@ impl State {
             let behind = g[1..].iter().map(|i| self.notes[*i].id).collect();
             out.push(NoteRow { behind, group: (g.len() > 1).then(|| key.clone()), open, ..row(g[0]) });
             if open {
-                out.extend(g[1..].iter().map(|i| NoteRow { open, ..row(*i) }));
+                out.extend(g[1..].iter().map(|i| NoteRow { front: g[0], open, ..row(*i) }));
             }
         }
         out

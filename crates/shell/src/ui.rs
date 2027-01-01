@@ -300,6 +300,8 @@ pub struct Out {
     pub edits: Vec<(Field, Rect, f32)>,
     /// a code with one light dot around it, which comes out dot by dot
     pub code: Option<(Rect, Rc<Code>)>,
+    /// the rows of the scrolled part, if some of them wait behind others
+    pub stacks: Option<Stacks>,
     /// when the view becomes higher or lower, what is above this keeps to the upper edge of the glass and what is below it to the
     /// lower one. The scrolled part between them grows out of nothing, or shrinks into it
     pub fold: Option<f32>,
@@ -331,6 +333,18 @@ pub struct Rider {
     pub draw: fn(&Ui, Rect),
 }
 
+/// rows of which some wait behind others until somebody asks for them
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stacks {
+    /// how high each of them is
+    pub high: f32,
+    pub rows: Vec<smooth_compose::fan::Row>,
+    /// from where to where there is a card below those that belong together
+    pub card: Option<(f32, f32)>,
+    /// where on a row the arrow is that tells whether there are others behind it
+    pub arrow: Rect,
+}
+
 /// a shape that flashes, with its points inside of `r`
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flash {
@@ -351,6 +365,9 @@ impl Out {
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
         self.rider.iter_mut().for_each(|b| flip(&mut b.r));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
+        if let Some((s, (a, _))) = self.stacks.as_mut().zip(self.body) {
+            s.arrow = s.arrow.mirror(a.w);
+        }
         // A code stays as it is, only its place is another one
         self.code.iter_mut().for_each(|c| flip(&mut c.0));
         if let Some(f) = &mut self.flash {

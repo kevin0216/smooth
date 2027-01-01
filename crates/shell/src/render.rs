@@ -1131,6 +1131,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             p.clip(r);
             p.inner(rect(r.x, begins(&out, r, h, scroll), r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
+                if let Some((from, to)) = out.stacks.as_ref().and_then(|s| s.card) {
+                    views::home::card(&ui, rect(0.0, from, r.w, to - from));
+                }
                 views::body(&mut ui, w);
                 if let Some(d) = st.pin_drag.as_ref().filter(|d| d.folder.is_some() == matches!(w, What::StartFolder(_))) {
                     for (i, tile) in d.tiles.iter().enumerate() {

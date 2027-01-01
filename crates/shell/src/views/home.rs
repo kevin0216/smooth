@@ -15,6 +15,8 @@ const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
 /// Shorter than this a list is of no use.
 const SHORT: f32 = 120.0;
+/// how round the card behind notifications of the same sender is
+pub const CARD: f32 = 12.0;
 /// A row in the list of the day, and how many of them show at once.
 const EVENT: f32 = 40.0;
 const EVENTS: usize = 4;
@@ -223,6 +225,7 @@ pub fn draw(ui: &mut Ui) {
             }
         } else {
             ui.out.body = Some((list, rows as f32 * row_height(on)));
+            ui.out.stacks = (on == Tab::Notes).then(|| stacks(st, list.w));
         }
     }
     if st.cfg.home.calendar {
@@ -477,6 +480,25 @@ fn row_height(t: Tab) -> f32 {
         Tab::Lyrics => 34.0,
     }
 }
+/// what brings out those behind a row, and the arrow on it
+fn more(row: Rect) -> (Rect, Rect) {
+    let b = rect(row.right() - 86.0, row.y + 28.0, 54.0, 24.0);
+    (b, rect(b.right() - 24.0, b.y, 20.0, b.h))
+}
+/// the notifications, of which the older ones wait behind the newest of their sender. `w`: how wide a row is
+fn stacks(st: &State, w: f32) -> Stacks {
+    let (rows, high) = (st.note_rows(), row_height(Tab::Notes));
+    let card = rows.iter().position(|r| r.open).map(|first| {
+        let n = rows.iter().filter(|r| r.open).count();
+        (first as f32 * high + 1.0, (first + n) as f32 * high - 1.0)
+    });
+    let arrow = more(rect(0.0, 0.0, w, high)).1.center(14.0, 14.0);
+    Stacks { high, rows: rows.iter().map(|r| (st.notes[r.i].id, st.notes[r.front].id)).collect(), card, arrow }
+}
+/// what lies behind those that belong together
+pub fn card(ui: &Ui, r: Rect) {
+    ui.plate(r, CARD, ui.c.card);
+}
 pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
     match s {
@@ -555,12 +577,7 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            let rows = st.note_rows();
-            if let Some(first) = rows.iter().position(|r| r.open) {
-                let n = rows.iter().filter(|r| r.open).count();
-                ui.plate(rect(a.x, a.y + first as f32 * h + 1.0, a.w, n as f32 * h - 2.0), 12.0, c.card);
-            }
-            for row in rows {
+            for row in st.note_rows() {
                 let n = &st.notes[row.i];
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
@@ -579,11 +596,11 @@ pub fn body(ui: &mut Ui) {
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 let mut words = rect(r.x, r.y + 25.0, r.w, 32.0);
                 if let Some(from) = row.group {
-                    let b = words.cut_right(60.0);
-                    let b = rect(b.x + 4.0, b.y + 3.0, 54.0, 24.0);
+                    words.cut_right(60.0);
+                    let (b, arrow) = more(hit.inset(0.0, -1.0));
                     let label = if row.open { tr("Only the newest") } else { tr("Show all of them") };
                     ui.plate(b, 12.0, c.card);
-                    ui.p.icon(if row.open { g::UP } else { g::DOWN }, rect(b.right() - 24.0, b.y, 20.0, b.h), 10.0, c.dim);
+                    ui.p.icon(if row.open { g::UP } else { g::DOWN }, arrow, 10.0, c.dim);
                     ui.right(&format!("+{}", row.behind.len()), rect(b.x, b.y, b.w - 26.0, b.h), 11.5, 600, c.dim);
                     ui.spot(b, label, 12.0, Act::Unfold(from)).detail = n.app.clone();
                 }
@@ -735,13 +752,13 @@ pub fn day(ui: &mut Ui) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::ui::tests::{screen, state, Easel};
     use smooth_core::config::Edge;
     use smooth_platform::notify::Note;
 
-    fn notes(n: u32) -> Vec<Note> {
+    pub fn notes(n: u32) -> Vec<Note> {
         (1..=n)
             .map(|id| Note { id, app: "Mail".into(), aumid: String::new(), title: "Hi".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false })
             .collect()
@@ -806,6 +823,29 @@ mod tests {
         assert_eq!(all, Some(vec![1, 3, 4, 5]), "what cannot be seen goes as well");
         st.unfolded = st.note_rows()[0].group.clone();
         assert_eq!(shown(&st), [1, 3, 4, 5, 2]);
+    }
+    #[test]
+    fn the_list_tells_who_waits_behind_whom() {
+        let easel = Easel::new();
+        let (ctx, mut st) = (screen(1080.0), state());
+        let stacks = |st: &State| easel.draw(st, ctx, size(st, ctx), draw).stacks;
+        (st.tab, st.notes) = (Tab::Todo, notes(5));
+        assert_eq!(stacks(&st), None, "only notifications do");
+        st.tab = Tab::Notes;
+        st.notes[1].app = "Clock".into();
+        let s = stacks(&st).unwrap();
+        assert_eq!((s.rows, s.card), (vec![(1, 1), (2, 2)], None));
+        st.unfolded = st.note_rows()[0].group.clone();
+        for rtl in [false, true] {
+            st.rtl = rtl;
+            let s = stacks(&st).unwrap();
+            assert_eq!(s.rows, [(1, 1), (3, 1), (4, 1), (5, 1), (2, 2)]);
+            assert_eq!(s.card, Some((1.0, 4.0 * s.high - 1.0)));
+            let (list, total) = easel.draw(&st, ctx, size(&st, ctx), draw).body.unwrap();
+            let pill = easel.draw(&st, ctx, (list.w, total), body).spots.into_iter().find(|s| matches!(s.act, Act::Unfold(_))).unwrap().r;
+            // The number is at the other end of it
+            assert!(pill.contains(s.arrow.x, s.arrow.y) && pill.contains(s.arrow.right(), s.arrow.bottom()) && (s.arrow.cx() > pill.cx()) != rtl, "{:?} in {pill:?}", s.arrow);
+        }
     }
     #[test]
     fn a_typed_time_has_one_button_to_start_it() {
