@@ -39,10 +39,17 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
+/// Only the part of a page that its own scripts would ask for, where a site tells them apart
+pub fn part(url: &str) -> Result<String> {
+    fetch_as(url, "X-Requested-With: XMLHttpRequest\r\n", LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
 /// What is longer than `limit` bytes is an error: a part of it could be taken for the whole. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    fetch_as(url, "", limit, so_far)
+}
+fn fetch_as(url: &str, headers: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     let r = Request::new(url, w!("GET"))?;
-    match r.send("", "")? {
+    match r.send(headers, "")? {
         200 => r.read(limit, so_far),
         code => Err(Error::new(status(code), format!("HTTP {code}"))),
     }
