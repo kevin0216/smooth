@@ -2,6 +2,7 @@
 //! them on its own; what is inside them is painted with Direct2D only when it changes.
 pub mod deck;
 mod effect;
+pub mod fan;
 pub mod gfx;
 pub mod glass;
 pub mod painter;

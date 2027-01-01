@@ -99,6 +99,10 @@ impl Animated {
     pub fn pushed(self, velocity: f32) -> Self {
         Self { velocity, instant: false, ..self }
     }
+    /// the same movement `by` so much further on
+    pub fn moved(self, by: f32) -> Self {
+        Self { from: self.from + by, target: self.target + by, ..self }
+    }
     /// the same movement, setting out at another time
     pub fn since(self, start: Instant) -> Self {
         Self { start, ..self }
@@ -207,6 +211,10 @@ impl Motion {
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
+        self.spring(19.0, 1.0)
+    }
+    /// a stack of notifications that opens or closes, at the pace of a phone
+    pub fn fan(&self) -> Option<Spring> {
         self.spring(19.0, 1.0)
     }
     /// Selection rings, dragged things finding their place, icon magnification.
@@ -353,6 +361,16 @@ mod tests {
             let mut b = Animated::new(0.0);
             b.go(t0 + wait, 300.0, Some(Spring::new(21.0, z)));
             assert_eq!((b.value(t0 + wait / 2), b.left(t0, 1.0)), (0.0, wait + there), "{z}: it has not set out yet");
+        }
+    }
+    #[test]
+    fn a_movement_can_go_on_further_up() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut a = Animated::new(2.0);
+        a.go(t0, 90.0, Some(Spring::new(19.0, 1.0)));
+        for t in [0, 60, 150, 2000].map(|t| t0 + ms(t)) {
+            let ((x, v), (y, w)) = (a.at(t), a.moved(-30.0).at(t));
+            assert!((x - 30.0 - y).abs() < 1e-3 && (v - w).abs() < 1e-2, "{x} {y}, {v} {w}");
         }
     }
     #[test]

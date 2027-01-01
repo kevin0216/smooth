@@ -372,9 +372,9 @@ impl Glass {
     pub fn hang(&self, v: &ContainerVisual, w: f32) -> Result<()> {
         v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - g.h * g.ay, 0)")))?)
     }
-    /// what keeps to the lower edge on such a page, which is `h` high in the end
-    pub fn stand(&self, v: &SpriteVisual, h: f32) -> Result<()> {
-        v.StartAnimation(h!("Offset.Y"), &self.expr(&HSTRING::from(format!("g.h - {h}")))?)
+    /// what keeps to the lower edge on such a page, which is `h` high in the end. It is at `y` then
+    pub fn stand(&self, v: &impl Interface, h: f32, y: f32) -> Result<()> {
+        v.cast::<Visual>()?.StartAnimation(h!("Offset.Y"), &self.expr(&HSTRING::from(format!("g.h - {h} + {y}")))?)
     }
     /// what is between the two gets the room that is left of the glass without `rest`
     pub fn make_room(&self, v: &ContainerVisual, rest: f32) -> Result<()> {

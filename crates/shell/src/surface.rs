@@ -46,6 +46,8 @@ fn tile(k: f32) -> f32 {
 }
 /// The edges of the scrolled part, where everything fades.
 const EDGE: f32 = 24.0;
+/// how far into the view they fade
+const SOFT: f32 = 26.0;
 /// How long a list goes on after a finger has pushed it, in seconds: by then it has lost two thirds of its speed.
 const PUSHED: f32 = 0.3;
 /// How wide the edge is that a list can be dragged by.
@@ -223,7 +225,7 @@ impl Body {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.way.visual, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    l.visual.SetBrush(&soft_edges(cx.gfx, l.brush(), &self.way.visual, top, self.area.h * k, self.total * k, SOFT * k)?)?;
                 }
                 rows.InsertAtBottom(&l.visual)?;
             }
@@ -737,7 +739,7 @@ impl Page {
         let folds = folded && self.foot.is_some() && p.h != was.h && !cx.motion.reduced;
         if let Some(f) = self.foot.as_ref().filter(|_| folds) {
             glass.hang(&self.root, p.w)?;
-            glass.stand(f, p.h)?;
+            glass.stand(f, p.h, 0.0)?;
         }
         self.lighten(cx, w, at)?;
         self.parts(cx, soft)?;

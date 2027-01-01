@@ -129,6 +129,15 @@ impl Frame {
 /// a shape of Direct2D, the way the compositor takes it
 #[implement(IGeometrySource2D, IGeometrySource2DInterop)]
 struct Outline(ID2D1Geometry);
+/// all there is but `place`, for what lies below something that is there
+pub(crate) fn all_but(gfx: &Gfx, place: ID2D1Geometry) -> Result<CompositionPathGeometry> {
+    let whole = D2D_RECT_F { left: -2.0 * FAR, top: -2.0 * FAR, right: 2.0 * FAR, bottom: 2.0 * FAR };
+    let rest: ID2D1Geometry = unsafe {
+        let parts = [gfx.factory.CreateRectangleGeometry(&whole)?.cast()?, place];
+        gfx.factory.CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &parts.map(Some))?.cast()?
+    };
+    gfx.compositor.CreatePathGeometryWithPath(&CompositionPath::Create(&IGeometrySource2D::from(Outline(rest)))?)
+}
 impl IGeometrySource2D_Impl for Outline_Impl {}
 impl IGeometrySource2DInterop_Impl for Outline_Impl {
     fn GetGeometry(&self) -> Result<ID2D1Geometry> {
@@ -197,13 +206,7 @@ impl Rider {
         // Nothing comes after its end, so the place goes on there however wide it is
         let (q, (left, right)) = (round * scale, if self.rtl { (-FAR, 0.0) } else { (0.0, FAR) });
         let place = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left, top: 0.0, right, bottom: all.Y }, radiusX: q, radiusY: q };
-        let whole = D2D_RECT_F { left: -2.0 * FAR, top: -2.0 * FAR, right: 2.0 * FAR, bottom: 2.0 * FAR };
-        let rest: ID2D1Geometry = unsafe {
-            let parts = [gfx.factory.CreateRectangleGeometry(&whole)?.cast()?, gfx.factory.CreateRoundedRectangleGeometry(&place)?.cast()?];
-            gfx.factory.CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &parts.map(Some))?.cast()?
-        };
-        let path = CompositionPath::Create(&IGeometrySource2D::from(Outline(rest)))?;
-        self.rest.SetGeometry(&gfx.compositor.CreatePathGeometryWithPath(&path)?)
+        self.rest.SetGeometry(&all_but(gfx, unsafe { gfx.factory.CreateRoundedRectangleGeometry(&place)?.cast()? })?)
     }
     /// where it can be seen
     pub fn at(&self) -> Option<Rect> {
@@ -382,35 +385,68 @@ impl Verse {
     }
 }
 
-/// Let a strip of scrolled content fade out at the edges of its view instead of being cut off.
-/// `scroller` moves the strips, `y` is the strip's place on it, `view` and `total` are heights.
-pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32, total: f32, soft: f32) -> Result<()> {
-    let c = &gfx.compositor;
-    let g = c.CreateLinearGradientBrush()?;
-    g.SetMappingMode(CompositionMappingMode::Absolute)?;
-    g.SetStartPoint(v2(0.0, 0.0))?;
-    g.SetEndPoint(v2(0.0, view))?;
-    let expr = |e: String| -> Result<ExpressionAnimation> {
-        let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
-        e.SetReferenceParameter(h!("s"), scroller)?;
-        Ok(e)
-    };
-    // Nothing fades at an end that has been reached.
-    let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {view}");
-    let bottom = format!("1 - Clamp({total} - {view} + s.Offset.Y, 0, {soft}) / {view}");
-    for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, None)] {
-        let last = g.ColorStops()?.Size()? == 3;
-        let s = c.CreateColorGradientStopWithOffsetAndColor(last as u8 as f32, ui_color(Color::WHITE.alpha(a)))?;
-        if let Some(e) = at {
-            s.StartAnimation(h!("Offset"), &expr(e)?)?;
+/// a formula, and what its names stand for
+pub(crate) fn formula(c: &Compositor, e: &str, names: &[(&HSTRING, CompositionObject)]) -> Result<ExpressionAnimation> {
+    let x = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+    names.iter().try_for_each(|(n, o)| x.SetReferenceParameter(n, o))?;
+    Ok(x)
+}
+
+/// Let scrolled content, painted with `picture`, fade out at the edges of its view instead of being cut off.
+/// `scroller` moves it, `y` is its place on that, `view` and `total` are heights.
+pub fn soft_edges(gfx: &Gfx, picture: &impl Interface, scroller: &Visual, y: f32, view: f32, total: f32, soft: f32) -> Result<CompositionMaskBrush> {
+    Edges { names: vec![(h!("s"), scroller.cast()?)], view: view.to_string(), total: total.to_string(), most: view, soft }.soften(gfx, picture, &y.to_string())
+}
+
+/// The view on something scrolled, at the edges of which that fades. How high they are is told by formulas, in which `s` is
+/// what scrolls, and `names` says what else there is
+pub(crate) struct Edges {
+    pub names: Vec<(&'static HSTRING, CompositionObject)>,
+    pub view: String,
+    pub total: String,
+    /// how high the view ever is
+    pub most: f32,
+    pub soft: f32,
+}
+impl Edges {
+    /// the same picture with soft edges, for something that begins at `y`
+    pub fn soften(&self, gfx: &Gfx, picture: &impl Interface, y: &str) -> Result<CompositionMaskBrush> {
+        let (c, Edges { view, total, most, soft, .. }) = (&gfx.compositor, self);
+        let g = c.CreateLinearGradientBrush()?;
+        g.SetMappingMode(CompositionMappingMode::Absolute)?;
+        g.SetStartPoint(v2(0.0, 0.0))?;
+        g.SetEndPoint(v2(0.0, *most))?;
+        // Nothing fades at an end that has been reached.
+        let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {most}");
+        let bottom = format!("({view} - Clamp({total} - {view} + s.Offset.Y, 0, {soft})) / {most}");
+        let end = (*view != most.to_string()).then(|| format!("{view} / {most}"));
+        for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, end)] {
+            let last = g.ColorStops()?.Size()? == 3;
+            let s = c.CreateColorGradientStopWithOffsetAndColor(last as u8 as f32, ui_color(Color::WHITE.alpha(a)))?;
+            if let Some(e) = at {
+                s.StartAnimation(h!("Offset"), &formula(c, &e, &self.names)?)?;
+            }
+            g.ColorStops()?.Append(&s)?;
         }
-        g.ColorStops()?.Append(&s)?;
+        g.StartAnimation(h!("Offset"), &formula(c, &format!("Vector2(0, -s.Offset.Y - ({y}))"), &self.names)?)?;
+        let b = c.CreateMaskBrush()?;
+        b.SetSource(&picture.cast::<CompositionBrush>()?)?;
+        b.SetMask(&g)?;
+        Ok(b)
     }
-    g.StartAnimation(h!("Offset"), &expr(format!("Vector2(0, -s.Offset.Y - {y})"))?)?;
-    let b = c.CreateMaskBrush()?;
-    b.SetSource(strip.brush())?;
-    b.SetMask(&g)?;
-    strip.visual.SetBrush(&b)
+}
+
+/// something to lie behind rows, however many they are: `draw` paints it once, and only what is between its corners is stretched
+pub fn plate(gfx: &Rc<Gfx>, corner: f32, scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<CompositionBrush> {
+    let inset = (corner * scale).ceil() + 1.0;
+    // A hair less than whole pixels, as layers round up
+    let (face, side) = (gfx.layer()?, (inset * 2.0 + 1.99) / scale);
+    face.paint(side, side, scale, draw)?;
+    face.stretch()?;
+    let nine = gfx.compositor.CreateNineGridBrush()?;
+    nine.SetInsets(inset)?;
+    nine.SetSource(face.brush())?;
+    nine.cast()
 }
 
 /// a shape that flashes to be noticed

@@ -112,6 +112,11 @@ impl Pose {
         self.curve.set(None);
         go(&self.visual, &SIDES, &self.size, (from, 0.0), to, on, after)
     }
+    /// go on from `by` below where another one is, as fast as that moves. Nothing moves until it is sent somewhere
+    pub fn relay(&self, from: &Pose, by: f32) {
+        self.x.set(from.x.get());
+        self.y.set(from.y.get().moved(by));
+    }
     pub fn turn(&self, degrees: f32, on: Option<Spring>) -> Result<()> {
         go(&self.visual, &[h!("RotationAngleInDegrees")], &self.angle, (None, 0.0), degrees, on, Duration::ZERO)
     }
