@@ -31,7 +31,8 @@ pub struct Frame {
     pub visual: ShapeVisual,
     geo: CompositionRoundedRectangleGeometry,
     shape: CompositionSpriteShape,
-    line: f32,
+    /// how thick its line is, and the colour
+    look: Cell<Option<(f32, Color)>>,
     /// Where it stands, and until when it can be seen if it is on its way out.
     at: Cell<Option<(Rect, Option<Instant>)>>,
     /// left and upper edge, width and height on their way
@@ -54,21 +55,27 @@ impl Frame {
         visual.SetOpacity(0.0)?;
         let geo = c.CreateRoundedRectangleGeometry()?;
         let shape = c.CreateSpriteShapeWithGeometry(&geo)?;
-        if line > 0.0 {
-            shape.SetStrokeThickness(line)?;
-        }
         visual.Shapes()?.Append(&shape)?;
-        let f = Frame { visual, geo, shape, line, at: Cell::new(None), sides: [0.0; 4].map(|v| Cell::new(Animated::new(v))) };
-        f.color(gfx, col)?;
+        let f = Frame { visual, geo, shape, look: Cell::new(None), at: Cell::new(None), sides: [0.0; 4].map(|v| Cell::new(Animated::new(v))) };
+        f.look(gfx, line, col)?;
         Ok(f)
     }
     pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
-        let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
-        if self.line > 0.0 {
-            self.shape.SetStrokeBrush(&b)
-        } else {
-            self.shape.SetFillBrush(&b)
+        self.look(gfx, self.line(), col)
+    }
+    /// An outline can become a highlight and the other way round, as for `new`
+    pub fn look(&self, gfx: &Gfx, line: f32, col: Color) -> Result<()> {
+        if self.look.replace(Some((line, col))) == Some((line, col)) {
+            return Ok(());
         }
+        let b: CompositionBrush = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?.cast()?;
+        let (stroke, fill) = if line > 0.0 { (Some(&b), None) } else { (None, Some(&b)) };
+        self.shape.SetStrokeThickness(line)?;
+        self.shape.SetStrokeBrush(stroke)?;
+        self.shape.SetFillBrush(fill)
+    }
+    pub fn line(&self) -> f32 {
+        self.look.get().map_or(0.0, |l| l.0)
     }
     pub fn at(&self) -> Option<Rect> {
         self.at.get().filter(|a| a.1.is_none()).map(|a| a.0)
@@ -87,7 +94,7 @@ impl Frame {
         if was == Some(r) {
             return Ok(());
         }
-        let i = self.line / 2.0;
+        let i = self.line() / 2.0;
         let a = r.inset(i, i);
         let q = (radius - i).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
         self.geo.SetCornerRadius(v2(q, q))?;
@@ -100,12 +107,12 @@ impl Frame {
     }
     /// Put it where it was sent, for the reason `Glass::settle` gives.
     pub fn settle(&self) -> Result<()> {
-        let (Some(r), i) = (self.at(), self.line / 2.0) else { return Ok(()) };
+        let (Some(r), i) = (self.at(), self.line() / 2.0) else { return Ok(()) };
         sides_to(&self.geo, &self.sides, r.inset(i, i), None)
     }
     /// Draw in by `by` under a finger, and out again with 0.
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
-        let i = self.line / 2.0 + by;
+        let i = self.line() / 2.0 + by;
         match (self.at(), on) {
             (Some(r), Some(_)) => sides_to(&self.geo, &self.sides, r.inset(i, i), on),
             _ => Ok(()),
