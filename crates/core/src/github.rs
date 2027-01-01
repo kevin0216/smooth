@@ -1,5 +1,5 @@
 //! What GitHub tells about the account that other programs have signed in with on this computer. It is only asked, nothing is changed there.
-use crate::date::Date;
+use crate::date::{moment, Date, DAY};
 use crate::i18n::tr;
 use serde_json::{json, Value};
 
@@ -30,6 +30,14 @@ fn token(secret: &[u8]) -> Option<String> {
     (form && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))).then_some(t)
 }
 
+/// how far a pull request has got
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Draft,
+    Open,
+    Merged,
+    Closed,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pull {
     /// owner/name
@@ -37,25 +45,41 @@ pub struct Pull {
     pub number: u64,
     pub title: String,
     pub made: String,
+    pub stage: Stage,
+    /// when something has happened to it last, or when it was closed
+    pub at: String,
 }
 impl Pull {
     pub fn page(&self) -> String {
         format!("{PAGE}{}/pull/{}", self.repo, self.number)
     }
+    /// where all of them are
+    pub fn all() -> String {
+        format!("{PAGE}pulls")
+    }
+    /// an open one has its place in the list, any other only for a week
+    pub fn counts(&self, now: i64) -> bool {
+        matches!(self.stage, Stage::Draft | Stage::Open) || moment(&self.at).is_some_and(|t| now - t < 7 * DAY)
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overview {
     pub login: String,
+    /// what this person is called, if GitHub was told
+    pub name: Option<String>,
     /// day, level 0–4 and number, oldest first
     pub days: Vec<(Date, u8, u32)>,
-    /// the newest ones this person has opened
+    /// what this person has opened: the open ones, of which the last to change comes first, then the others, the last closed first
     pub pulls: Vec<Pull>,
 }
 impl Overview {
     /// where to ask for it, and what
     pub fn question() -> (String, String) {
-        let q = "{viewer{login contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount contributionLevel}}}}\
-                 pullRequests(first:5,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title createdAt repository{nameWithOwner}}}}}";
+        // Nobody can ask for what was closed last. But then it has changed too
+        let q = "{viewer{login name contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount contributionLevel}}}}\
+                 open:pullRequests(first:30,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{...pull}}\
+                 closed:pullRequests(first:30,states:[CLOSED,MERGED],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{...pull}}}}\
+                 fragment pull on PullRequest{number title state isDraft createdAt updatedAt closedAt repository{nameWithOwner}}";
         (format!("{API}graphql"), json!({ "query": q }).to_string())
     }
     pub fn read(text: &str) -> Option<Overview> {
@@ -67,14 +91,37 @@ impl Overview {
             Some((Date::parse(d["date"].as_str()?)?, level as u8, u32::try_from(d["contributionCount"].as_u64()?).ok()?))
         };
         let pull = |p: &Value| {
+            let word = |k: &str| p[k].as_str().map(String::from);
             let repo = p.pointer("/repository/nameWithOwner").and_then(Value::as_str).filter(|r| is_repo(r))?;
-            Some(Pull { repo: repo.into(), number: p["number"].as_u64()?, title: p["title"].as_str()?.into(), made: p["createdAt"].as_str()?.into() })
+            let (stage, at) = match p["state"].as_str()? {
+                "OPEN" if p["isDraft"] == true => (Stage::Draft, "updatedAt"),
+                "OPEN" => (Stage::Open, "updatedAt"),
+                "MERGED" => (Stage::Merged, "closedAt"),
+                _ => (Stage::Closed, "closedAt"),
+            };
+            Some(Pull { repo: repo.into(), number: p["number"].as_u64()?, title: word("title")?, made: word("createdAt")?, stage, at: word(at)? })
         };
+        let pulls = |at| list(me, at).iter().filter_map(pull).collect::<Vec<_>>();
+        let (mut all, mut closed) = (pulls("/open/nodes"), pulls("/closed/nodes"));
+        closed.sort_by(|a, b| b.at.cmp(&a.at));
+        all.append(&mut closed);
         let weeks = list(me, "/contributionsCollection/contributionCalendar/weeks");
         let mut days: Vec<_> = weeks.iter().flat_map(|w| list(w, "/contributionDays")).filter_map(|d| day(&d)).collect();
         days.sort();
-        Some(Overview { login: me["login"].as_str()?.into(), days, pulls: list(me, "/pullRequests/nodes").iter().filter_map(pull).collect() })
+        Some(Overview { login: me["login"].as_str()?.into(), name: name(&me["name"]), days, pulls: all })
     }
+}
+
+/// where everybody may ask about somebody
+pub fn person(user: &str) -> String {
+    format!("{API}users/{user}")
+}
+/// what the one asked about is called, if GitHub was told
+pub fn full_name(text: &str) -> Option<String> {
+    name(&serde_json::from_str::<Value>(text).ok()?["name"])
+}
+fn name(v: &Value) -> Option<String> {
+    Some(v.as_str()?.trim()).filter(|n| !n.is_empty()).map(String::from)
 }
 
 /// `owner/name`, and nothing that could lead elsewhere
@@ -93,7 +140,7 @@ pub struct News {
     pub repo: String,
     pub title: String,
     /// what it is about, and why one hears of it, in the words of GitHub
-    kind: String,
+    pub kind: String,
     reason: String,
     pub at: String,
     pub page: String,
@@ -197,16 +244,46 @@ mod tests {
     fn an_account_tells_its_days_and_pull_requests() {
         let (at, q) = Overview::question();
         assert!(at == "https://api.github.com/graphql" && serde_json::from_str::<Value>(&q).unwrap()["query"].as_str().unwrap().matches('{').count() == q.matches('}').count() - 1);
-        let o = Overview::read(
-            r#"{"data":{"viewer":{"login":"ada","contributionsCollection":{"contributionCalendar":{"weeks":[
-              {"contributionDays":[{"date":"2026-12-29","contributionCount":13,"contributionLevel":"THIRD_QUARTILE"},{"date":"2026-12-28","contributionCount":0,"contributionLevel":"NONE"}]}]}},
-              "pullRequests":{"nodes":[null,{"number":7,"title":"Faster engine","createdAt":"2026-12-29T10:00:00Z","repository":{"nameWithOwner":"ada/engine"}},
-              {"number":8,"title":"x","createdAt":"2026-12-29T10:00:00Z","repository":{"nameWithOwner":"../../evil"}}]}}}}"#,
-        )
-        .unwrap();
-        assert_eq!((o.login.as_str(), &o.days[..]), ("ada", &[(Date::new(2026, 12, 28), 0, 0), (Date::new(2026, 12, 29), 3, 13)][..]));
-        assert_eq!(o.pulls.iter().map(Pull::page).collect::<Vec<_>>(), ["https://github.com/ada/engine/pull/7"]);
+        let pull = |n: u64, state: &str, draft: bool, changed: &str, closed: Value| {
+            json!({"number": n, "title": "Faster engine", "state": state, "isDraft": draft, "createdAt": "2026-12-20T10:00:00Z", "updatedAt": changed, "closedAt": closed,
+                "repository": {"nameWithOwner": if n == 8 { "../../evil" } else { "ada/engine" }}})
+        };
+        let day = |date: &str, n: u32, level: &str| json!({"date": date, "contributionCount": n, "contributionLevel": level});
+        let all = json!({"data": {"viewer": {
+            "login": "ada", "name": " Ada Nowak ",
+            "contributionsCollection": {"contributionCalendar": {"weeks": [{"contributionDays": [day("2026-12-29", 13, "THIRD_QUARTILE"), day("2026-12-28", 0, "NONE")]}]}},
+            "open": {"nodes": [null, pull(7, "OPEN", false, "2026-12-29T10:00:00Z", Value::Null), pull(8, "OPEN", false, "x", Value::Null), pull(5, "OPEN", true, "2026-12-28T10:00:00Z", Value::Null)]},
+            // Somebody has still written something to the one that was closed first
+            "closed": {"nodes": [pull(3, "CLOSED", false, "2026-12-29T12:00:00Z", json!("2026-12-21T10:00:00Z")), pull(4, "MERGED", false, "2026-12-27T10:00:00Z", json!("2026-12-27T10:00:00Z"))]},
+        }}});
+        let o = Overview::read(&all.to_string()).unwrap();
+        assert_eq!((o.login.as_str(), o.name.as_deref(), &o.days[..]), ("ada", Some("Ada Nowak"), &[(Date::new(2026, 12, 28), 0, 0), (Date::new(2026, 12, 29), 3, 13)][..]));
+        assert_eq!(
+            o.pulls.iter().map(|p| (p.number, p.stage, p.at.as_str())).collect::<Vec<_>>(),
+            [(7, Stage::Open, "2026-12-29T10:00:00Z"), (5, Stage::Draft, "2026-12-28T10:00:00Z"), (4, Stage::Merged, "2026-12-27T10:00:00Z"), (3, Stage::Closed, "2026-12-21T10:00:00Z")]
+        );
+        assert_eq!(o.pulls[0].page(), "https://github.com/ada/engine/pull/7");
         assert_eq!(Overview::read(r#"{"data":null,"errors":[{"message":"no"}]}"#), None);
+    }
+
+    #[test]
+    fn what_was_closed_leaves_the_list_after_a_week() {
+        let now = moment("2027-01-01T12:00:00Z").unwrap();
+        let counts = |stage, at: &str| Pull { repo: "ada/engine".into(), number: 7, title: String::new(), made: at.into(), stage, at: at.into() }.counts(now);
+        for stage in [Stage::Merged, Stage::Closed] {
+            let all = ["2027-01-01T11:59:00Z", "2026-12-25T12:00:01Z", "2026-12-25T12:00:00Z", "2026-12-01T12:00:00Z", "", "soon"];
+            assert_eq!(all.map(|at| counts(stage, at)), [true, true, false, false, false, false], "{stage:?}");
+        }
+        assert!([Stage::Open, Stage::Draft].into_iter().all(|s| counts(s, "2020-01-01T12:00:00Z")), "nobody has closed them");
+    }
+
+    #[test]
+    fn somebody_has_a_name_or_only_a_user_name() {
+        assert_eq!(person("octocat"), "https://api.github.com/users/octocat");
+        assert_eq!(full_name(r#"{"login":"octocat","name":"The Octocat"}"#).as_deref(), Some("The Octocat"));
+        for none in [r#"{"login":"ada","name":null}"#, r#"{"login":"ada","name":"  "}"#, r#"{"message":"Not Found"}"#, "[]", "<html>", ""] {
+            assert_eq!(full_name(none), None, "{none}");
+        }
     }
 
     #[test]

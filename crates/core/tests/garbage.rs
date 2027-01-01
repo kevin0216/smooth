@@ -81,6 +81,20 @@ fn network_answers() {
     );
     feed(&[r#"{"current":{"european_aqi":44,"us_aqi":63}}"#], |t| assert!(feeds::air(t).is_none_or(|v| v.iter().all(|v| v.is_finite()))));
     feed(&[r#"<td data-date="2026-12-24" id="c-1" data-level="2"></td><tool-tip for="c-1">13 contributions on December 24th.</tool-tip>"#], |t| drop(feeds::contributions(t)));
+    feed(
+        &[
+            r#"{"data":{"viewer":{"login":"ada","name":"Ada","contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2026-12-29","contributionCount":13,"contributionLevel":"THIRD_QUARTILE"}]}]}},"open":{"nodes":[{"number":7,"title":"x","state":"OPEN","isDraft":true,"createdAt":"2026-12-29T10:00:00Z","updatedAt":"2026-12-29T10:00:00Z","closedAt":null,"repository":{"nameWithOwner":"ada/engine"}}]},"closed":{"nodes":[{"number":6,"title":"y","state":"MERGED","isDraft":false,"createdAt":"2026-12-27T10:00:00Z","updatedAt":"2026-12-29T10:00:00Z","closedAt":"2026-12-28T10:00:00+01:00","repository":{"nameWithOwner":"ada/engine"}}]}}}}"#,
+            r#"[{"unread":true,"reason":"mention","updated_at":"2026-12-30T09:00:00Z","repository":{"full_name":"ada/engine"},"subject":{"title":"x","url":"https://api.github.com/repos/ada/engine/pulls/5","latest_comment_url":"https://api.github.com/repos/ada/engine/issues/comments/9","type":"PullRequest"}}]"#,
+            r#"{"login":"ada","name":"Ada Nowak"}"#,
+        ],
+        |t| {
+            for p in github::Overview::read(t).unwrap_or_default().pulls {
+                let _ = p.counts(1_798_500_000);
+                assert!(p.page().starts_with("https://github.com/"));
+            }
+            drop((github::News::read(t), github::full_name(t)));
+        },
+    );
     feed(&["\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Games\"\n }\n}"], |t| assert!(feeds::vdf(t, "path").len() < 100));
 }
 
