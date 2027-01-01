@@ -99,7 +99,8 @@ under *Notifications*.
 computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
 GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
 branch, the pull request or what the notification is about on GitHub. With an account, a click on the island also lists the pull requests you
-have opened, with those that were merged or closed in the last seven days, and your unread notifications.
+have opened, with those that were merged or closed in the last seven days, and your unread notifications. Point at a day of the graph there
+to see how many commits, pull requests, issues and code reviews it had. This works without an account too.
 
 **Phone.** If your phone is linked in Phone Link, its island shows the battery of the phone and whether it is connected. A click shows how, with two
 dots beside the sign of what connects it, such as Bluetooth, what has happened on it, and the ways into Phone Link, such as messages or calls. Each
@@ -292,7 +293,7 @@ else talks to the network only once you switch it on or ask for it:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
-| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your name, your contributions, your newest pull requests and your notifications. Without an account, only for the full name and the public contributions of the user name you type |
+| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your name, your contributions and of which kind they were, your newest pull requests and your notifications. Without an account, only for the full name and the public contributions of the user name you type, and for the public page about a day you point at |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
@@ -404,7 +405,7 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part,
-  and pull requests and notifications of GitHub only with answers that were made up.
+  and what GitHub only tells an account, such as pull requests and notifications, only with answers that were made up.
 - Touch screens have been tried on one computer only. Not tried at all: games in exclusive full screen, the details of the network with a modem
   that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code.
   Windows accepts what Smooth saves for such networks, though, and other programs can read the code.

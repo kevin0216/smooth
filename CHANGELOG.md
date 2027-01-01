@@ -36,6 +36,8 @@ those who use Smooth: what they will notice, in plain words.
   in the list for a week. Your full name stands above your user name, also if you have only typed a user name in the settings.
   To keep it quiet, turn off "GitHub" under Settings → Notifications. To leave the account alone, turn off "GitHub account of this PC" under
   Settings → Weather and accounts.
+- Point at a day in the graph of GitHub, and a bubble says how many contributions it had, and how many of them were commits, pull requests, issues
+  and code reviews. A click opens that day on GitHub.
 - There is an island for your phone. If the phone is linked in Phone Link, the bar shows its battery and whether it is connected. A click shows how it
   is connected, with two dots beside the sign of what connects it, and what has happened on it, and leads to its messages, calls and whatever else
   Phone Link offers for it. Messages only show up there, never on the bar.

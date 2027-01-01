@@ -792,6 +792,23 @@ what is new. Merged and closed pull requests leave the list a week after that (`
 them by the day they were closed, but then they have changed as well, so they are among the last to change. An account that has signed in stays on the
 panel while the network or GitHub is down. What is not known yet has no list at all, rather than an empty one.
 
+**What was done on a day.** The calendar of GitHub has one number for each day. How many of them were commits, pull requests, issues and code reviews
+is another question for every single day (`Kinds`). GitHub needs a moment for each and gives up after ten seconds, so nobody asks for the whole graph.
+
+- When the panel opens, the last ten days are asked for. Whoever rests on a day gets that one first, all by itself, and then those near it
+  (`wanted`). There are five days in a question at most, and the next question waits for the answer.
+- A day is asked for from midnight to midnight, and what has happened belongs to the day it was for its author, as in the calendar.
+- An answer counts as long as the calendar has the same number for that day (`State::kinds`). What is left of that number, such as a new repository or
+  private contributions, is called "Other".
+- If several days are too much for GitHub, only the one somebody points at is asked for, until the panel opens again. If it does not answer for that one
+  either, the bubble does without the kinds, and nobody asks for a minute.
+- Without an account there is the page everybody may see, and it is only read for the day somebody points at. Asked for as its own scripts would
+  (`web::part`), it comes without the rest of the profile.
+
+The bubble is a `What` of its own. From one day to the next it stays and goes along (`views::flows`), and its headline keeps to the upper edge while the
+glass grows or shrinks. A light could not be seen on squares that are so small and have colours of their own, so they get an outline
+(`Spot::outlined`). For the keyboard all days are one stop: Tab leads to the last one, and from there the arrows lead to the others.
+
 **Commits and pushes** happen on this computer, so GitHub need not be asked. Git writes every change of a branch into a log. To be told about changes in
 these folders one has to keep them open, and then Windows refuses to rename or delete the repository. So `platform/repos.rs` looks at the size and the time of the logs
 every three seconds: in the eight repositories something has happened in last, and in the others every half minute. This happens on a thread of its own.
@@ -1078,7 +1095,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-day`, `github-day:3`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
