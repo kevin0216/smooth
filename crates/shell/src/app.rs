@@ -178,6 +178,8 @@ pub enum Tick {
     Here,
     Calendars,
     Github,
+    /// Somebody looks at a day of the graph. What was done on it?
+    Days,
     /// notifications of GitHub
     News,
     Limits,
@@ -1397,6 +1399,7 @@ impl App {
                 }
             }
             Tick::Github => self.look_at_github(),
+            Tick::Days => self.look_at_days(),
             Tick::News => self.look_at_news(),
             Tick::Limits => self.look_at_limits(false),
             Tick::Agents => {
@@ -2364,6 +2367,7 @@ impl App {
             Msg::Towns(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, ..) if !jobs::CALENDARS.counts(turn) => {}
             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
+            Msg::Days(turn, ..) if !jobs::DAYS.counts(turn) => {}
             Msg::Weather(_, _, w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
@@ -2413,6 +2417,7 @@ impl App {
             Msg::GoogleKey(k) => self.new_google_key(k),
             Msg::Say(title, more) => self.say(&title, &more),
             Msg::Github(_, found) => self.found_github(found),
+            Msg::Days(_, asked, found) => self.found_days(asked, found),
             Msg::News(answer) => self.found_news(answer),
             Msg::Repos(all) => self.git_did(all),
             Msg::Phone(found) => self.found_phone(found),

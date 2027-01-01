@@ -152,6 +152,8 @@ pub struct Spot {
     pub glow: Option<f32>,
     /// where that highlight is (the whole place, unless it is said otherwise)
     pub lit: Rect,
+    /// that it is an outline, for something that is small and has a colour of its own
+    pub outlined: bool,
     /// A slider's value.
     pub value: f32,
     /// Shown in a bubble while hovering.
@@ -478,6 +480,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             role: Role::Button,
             glow: Some(glow),
             lit: r,
+            outlined: false,
             value: 0.0,
             tip: None,
             drag: None,

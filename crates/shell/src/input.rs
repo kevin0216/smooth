@@ -7,13 +7,14 @@ use crate::layout::GAP;
 use crate::overlay::{in_the_middle, stays_while_arranging, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
-use crate::ui::{g, Role};
+use crate::ui::{g, Role, Spot};
 use crate::uia::Ask;
 use crate::views::{start, topic};
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
 use smooth_core::bubble::About;
 use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
+use smooth_core::date::Date;
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
@@ -482,7 +483,7 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
         }
-        self.previews(hit, spot.map(|s| (s.act, s.tip)));
+        self.previews(hit, spot.map(|s| (told(&s), s.act)));
     }
 
     fn may_peek(&self) -> bool {
@@ -564,27 +565,33 @@ impl App {
     }
 
     /// Tooltips, and pictures of an app's windows when pointing at it.
-    fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
+    fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Option<What>, Act)>) {
+        let day = |w: Option<&What>| matches!(w, Some(What::Contributions(_)));
+        let (is_day, was_day) = (day(spot.as_ref().and_then(|s| s.0.as_ref())), day(self.shown.tip.as_ref().map(|p| &p.what)));
         self.hide_tip();
         if self.dropping {
-            let to = hit.zip(spot).and_then(|((w, slot, _), s)| reach(&self.st, self.screens[self.index(w)?].m.id, slot, &s.0));
+            let to = hit.zip(spot).and_then(|((w, slot, _), s)| reach(&self.st, self.screens[self.index(w)?].m.id, slot, &s.1));
             if to.is_some() {
                 self.after(Tick::Tip, 450);
             }
             return;
         }
+        // From one day to the next without waiting
+        if is_day && was_day {
+            return self.show_tip();
+        }
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let windows = match &spot {
-            Some((Act::App(id), _)) => hit.filter(|h| matches!(h.1, Slot::Bar(_))).and_then(|h| self.index(h.0)).filter(|n| self.st.previewed(id, self.screens[*n].m.id)).map(|_| id.clone()),
+            Some((_, Act::App(id))) => hit.filter(|h| matches!(h.1, Slot::Bar(_))).and_then(|h| self.index(h.0)).filter(|n| self.st.previewed(id, self.screens[*n].m.id)).map(|_| id.clone()),
             _ => None,
         };
-        // The pictures of its windows are what one points at an app for.
-        let rest = if calling { 1000 } else { [450, 250][windows.is_some() as usize] };
+        // The pictures of its windows are what one points at an app for, and a day has nothing else to show either
+        let rest = if calling { 1000 } else { [450, 250][(windows.is_some() || is_day) as usize] };
         // Behind a menu everything stays as it is
         if self.panel() == Some(&What::Widget(Island::Apps)) && self.shown.menu.is_none() {
             match (hit, &spot) {
-                (Some((_, Slot::Pop, _)), Some((Act::App(_), _))) => {
+                (Some((_, Slot::Pop, _)), Some((_, Act::App(_)))) => {
                     self.cancel(Tick::Unhover);
                     // On its way to the windows the pointer may cross other apps
                     self.after(Tick::Tip, if self.st.more.is_some() { 200 } else { rest });
@@ -606,13 +613,13 @@ impl App {
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if windows.is_none() && spot.as_ref().is_some_and(|s| s.0.is_some()) {
                 self.after(Tick::Tip, rest);
             }
-        } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
+        } else if self.shown.panel.is_none() && matches!(spot, Some((_, Act::Open(What::Shot)))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.0.is_some()) {
             self.after(Tick::Tip, rest);
         }
     }
@@ -624,14 +631,24 @@ impl App {
     }
     /// What a bubble says can change while it is there, such as the speed an icon tells about. Returns whether it did.
     pub fn renew_tip(&mut self) -> bool {
-        let Some(What::Tip(old)) = self.shown.tip.as_ref().map(|p| &p.what) else { return false };
-        let now = self.hover.and_then(|(win, slot, place)| self.screens[self.index(win)?].spot(slot, place?)).and_then(|(s, r)| Some((s.tip.clone()?, r)));
-        if now.as_ref().is_some_and(|(t, _)| t == old) {
+        let Some(old) = self.shown.tip.as_ref().map(|p| &p.what) else { return false };
+        let says = |(win, slot, place): (isize, Slot, Place)| self.screens[self.index(win)?].spot(slot, place).and_then(|(s, r)| Some((told(s)?, r)));
+        let now = self.hover.and_then(|(win, slot, place)| says((win, slot, place?)));
+        // A day also has one while the keyboard is on it
+        let focused = self.focus.and_then(says).filter(|s| matches!(s.0, What::Contributions(_)));
+        if [&now, &focused].into_iter().flatten().any(|s| s.0 == *old) {
             return false;
         }
         let tip = self.shown.tip.take();
-        self.shown.tip = tip.zip(now).map(|(p, (t, from))| Panel { what: What::Tip(t), from, ..p });
+        self.shown.tip = tip.zip(now).map(|(p, (what, from))| Panel { what, from, ..p });
         true
+    }
+    /// Somebody looks at a day of the graph
+    fn tell_day(&mut self, day: Date, monitor: isize, from: Rect) {
+        self.shown.tip = Some(Panel { what: What::Contributions(day), monitor, from });
+        self.dirty |= topic::VIEW;
+        // GitHub is not asked about those that the pointer only crosses
+        self.later(Tick::Days, 150);
     }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
@@ -691,13 +708,17 @@ impl App {
         if matches!(slot, Slot::Bar(i) if own != Some(i)) && !self.soft && self.shown.panel.is_some() {
             return;
         }
-        if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
-            // One inside it leaves it open, or nobody could reach its buttons.
-            if self.soft && !self.shown.panel.as_ref().is_some_and(|p| p.monitor == mon && inside(slot, own)) {
-                self.close(false);
+        match told(&s) {
+            Some(What::Contributions(day)) => self.tell_day(day, mon, r),
+            Some(what) => {
+                // One inside it leaves it open, or nobody could reach its buttons.
+                if self.soft && !self.shown.panel.as_ref().is_some_and(|p| p.monitor == mon && inside(slot, own)) {
+                    self.close(false);
+                }
+                self.shown.tip = Some(Panel { what, monitor: mon, from: r });
+                self.dirty |= topic::VIEW;
             }
-            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
-            self.dirty |= topic::VIEW;
+            None => {}
         }
     }
 
@@ -1701,11 +1722,16 @@ impl App {
     fn step(&mut self, by: isize) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let all = s.page.order();
+        let focus = self.focus.filter(|f| f.1 == slot).map(|f| f.2);
+        let mut all = s.page.order();
+        // The days of a graph are a single stop: the last one, or the one the arrows have led to
+        let is_day = |p: &Place| s.page.spot(*p).is_some_and(|s| matches!(s.act, Act::Contributions(_)));
+        let day = focus.filter(is_day).or_else(|| all.iter().copied().rfind(is_day));
+        all.retain(|p| !is_day(p) || Some(*p) == day);
         if all.is_empty() {
             return;
         }
-        let now = self.focus.filter(|f| f.1 == slot).and_then(|f| all.iter().position(|p| *p == f.2));
+        let now = focus.and_then(|f| all.iter().position(|p| *p == f));
         let next = match now {
             Some(i) => (i as isize + by).rem_euclid(all.len() as isize) as usize,
             None if by < 0 => all.len() - 1,
@@ -1754,8 +1780,14 @@ impl App {
         }
     }
     fn focus_on(&mut self, n: usize, slot: Slot, p: Place) {
-        let act = self.screens[n].spot(slot, p).map(|s| s.0.act.clone());
-        if let Some(Act::Field(f)) = act {
+        let spot = self.screens[n].spot(slot, p).map(|(s, r)| (s.act.clone(), r));
+        // The bubble of a day comes and goes with the keyboard too
+        match spot {
+            Some((Act::Contributions(day), r)) => self.tell_day(day, self.screens[n].m.id, r),
+            _ if matches!(self.shown.tip, Some(Panel { what: What::Contributions(_), .. })) => self.hide_tip(),
+            _ => {}
+        }
+        if let Some((Act::Field(f), _)) = spot {
             // A field shows its own caret.
             self.show_focus(None);
             self.set_field(Some(f));
@@ -2610,6 +2642,14 @@ fn at_end(t: &TextBox) -> bool {
 /// Fields whose results update live as the user types, including during IME composition.
 fn live_field(f: Field) -> bool {
     matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find)
+}
+
+/// what a bubble says about something
+fn told(s: &Spot) -> Option<What> {
+    match s.act {
+        Act::Contributions(day) => Some(What::Contributions(day)),
+        _ => s.tip.clone().filter(|t| !t.is_empty()).map(What::Tip),
+    }
 }
 
 /// The result and the button that opens it have the same action, but different roles.

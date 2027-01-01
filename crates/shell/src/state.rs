@@ -10,7 +10,7 @@ use smooth_core::date::{countdown, Date};
 use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
-use smooth_core::github::{News, Pull};
+use smooth_core::github::{Kinds, News, Pull};
 use smooth_core::habits::Habits;
 use smooth_core::hotspot::{Access, Band, Hotspot};
 use smooth_core::i18n::{self, tr};
@@ -67,6 +67,8 @@ pub enum What {
     Carried(isize),
     Menu(Menu),
     Tip(String),
+    /// What was done on a day of the graph of GitHub, in a bubble like a tip
+    Contributions(Date),
     /// A notification on a card in a corner of the screen.
     Note,
     Settings(Page),
@@ -457,6 +459,8 @@ pub enum Act {
     /// As administrator?
     Terminal(bool),
     Url(String),
+    /// the page of GitHub about a day, which also has a bubble
+    Contributions(Date),
     /// start a program, with these arguments, as administrator or not
     Run(String, String, bool),
     /// what the Run box offers in this place, as administrator or not
@@ -983,6 +987,10 @@ pub struct State {
     /// what that person has opened, and what GitHub wants to be noticed, as soon as GitHub has said so
     pub github_pulls: Option<Vec<Pull>>,
     pub github_news: Option<Vec<News>>,
+    /// What was done on a day, and how much that was altogether when GitHub was asked
+    pub github_kinds: BTreeMap<Date, (u32, Kinds)>,
+    /// GitHub did not say so a moment ago, so nobody waits for it
+    pub github_mute: bool,
     pub phone: PhoneLink,
     pub update: Update,
     /// A small picture of the desktop of each screen.
@@ -1218,6 +1226,8 @@ impl State {
             github_name: None,
             github_pulls: None,
             github_news: None,
+            github_kinds: Default::default(),
+            github_mute: false,
             phone: Default::default(),
             update: Update::default(),
             desktops: Default::default(),
@@ -1353,6 +1363,14 @@ impl State {
     }
     pub fn long_date(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::long_date(day), |d| i18n::weekday_and_day(day.weekday(), &d.number, &d.month))
+    }
+    /// `December 24th`, to stand in a sentence
+    pub fn day_and_month(&self, day: Date) -> String {
+        self.dated(day).map_or_else(|| i18n::day_and_month(day), |d| i18n::day_in_month(&d.number, &d.month))
+    }
+    /// What was done on a day, as long as the graph does not say that there is more by now
+    pub fn kinds(&self, day: Date, all: u32) -> Option<Kinds> {
+        self.github_kinds.get(&day).filter(|k| k.0 == all).map(|k| k.1)
     }
     pub fn month_year(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::month_year(day), |d| i18n::month_and_year(&d.title, &d.year))

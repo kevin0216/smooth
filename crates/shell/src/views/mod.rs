@@ -64,7 +64,7 @@ pub mod topic {
 
 /// What a surface is called, for those who cannot see it.
 pub fn title(st: &State, w: &What) -> String {
-    use smooth_core::i18n::tr;
+    use smooth_core::i18n::{capital, tr};
     match w {
         What::Home => tr("Home").into(),
         What::Player => tr("Music").into(),
@@ -90,6 +90,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
+        What::Contributions(d) => capital(&st.day_and_month(*d)),
         What::Note => tr("Notifications").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -136,6 +137,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(Menu::Desktops) => VIEW | APPS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Contributions(_) => GITHUB,
         What::Note => NOTES | ICONS,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
@@ -201,6 +203,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Quick(Quick::Main) => ("quick".into(), format!("{:?}", st.drawer)),
         What::Tip(_) => ("tip".into(), String::new()),
+        What::Contributions(_) => ("contributions".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -228,14 +231,23 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Note => note::size(st, sh),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
+        What::Contributions(d) => github::bubble_size(st, sh, *d),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
 }
 
-/// Whether one simply takes the place of the other, as colours under a moving pointer do.
+/// Whether one simply takes the place of the other, as colours and days under a moving pointer do.
 pub fn flows(a: &What, b: &What) -> bool {
-    matches!((a, b), (What::Tip(a), What::Tip(b)) if swatch(a).is_some() && swatch(b).is_some())
+    match (a, b) {
+        (What::Tip(a), What::Tip(b)) => swatch(a).is_some() && swatch(b).is_some(),
+        (What::Contributions(_), What::Contributions(_)) => true,
+        _ => false,
+    }
+}
+/// Comes and goes with the pointer
+pub fn is_bubble(w: &What) -> bool {
+    matches!(w, What::Tip(_) | What::Contributions(_))
 }
 /// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
@@ -254,6 +266,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
         What::Menu(_) | What::Widget(Island::Tray) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
+        What::Contributions(_) => 13.0,
         What::Methods => 20.0,
         What::Run => run::RADIUS,
         What::Switcher => switcher::RADIUS,
@@ -295,6 +308,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text)
         }
+        What::Contributions(d) => github::bubble(ui, *d),
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
     }
@@ -383,6 +397,9 @@ mod tests {
         let tip = |t: &str| What::Tip(t.into());
         assert_eq!(change(&key(&st, &tip("12 MB/s"), 0), &key(&st, &tip("13 MB/s"), 0)), Change::InPlace);
         assert!(flows(&tip("#ff0000"), &tip("#ff0011")) && !flows(&tip("One icon"), &tip("Another")));
+        let day = |d| What::Contributions(smooth_core::date::Date::new(2026, 12, d));
+        assert_eq!(change(&key(&st, &day(29), 0), &key(&st, &day(30), 0)), Change::InPlace);
+        assert!(flows(&day(29), &day(30)) && !flows(&tip("One icon"), &day(30)));
         let pill = |st: &State, monitor| key(st, &What::Island(smooth_core::config::Island::Pill), monitor);
         st.track = Some(crate::state::tests::track("player", true));
         let plain = pill(&st, 1);

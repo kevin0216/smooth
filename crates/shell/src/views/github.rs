@@ -1,12 +1,13 @@
 //! The panel of GitHub: whose page it is, and for somebody who has signed in, what is going on there.
-use super::bar::utc;
+use super::bar::{level_color, utc};
 use super::home::ago;
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::painter::Shared;
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::date::moment;
-use smooth_core::github::{News, Pull, Stage};
-use smooth_core::i18n::tr;
+use smooth_core::date::{moment, Date};
+use smooth_core::github::{on_day, News, Pull, Stage};
+use smooth_core::i18n::{comma, pair, tr};
 use smooth_core::{rect, Rect};
 
 const WIDE: f32 = 400.0;
@@ -23,6 +24,12 @@ const NOTHING: f32 = 24.0;
 const MOST: f32 = 400.0;
 /// how far the light under the pointer goes beyond what is in a row
 const EDGE: f32 = 8.0;
+/// so many weeks are in the graph, and so much is between two days
+const WEEKS: i64 = 24;
+const GAP: f32 = 3.0;
+/// the letters in the bubble of a day, and one of its lines
+const SAID: f32 = 12.5;
+const LINE: f32 = 20.0;
 
 /// a list, what it says while it is empty, and where there is more of it
 struct List<'a> {
@@ -130,6 +137,69 @@ pub fn head(ui: &mut Ui, a: &mut Rect, profile: Act) {
     });
     ui.text("GitHub", h, 15.0, 600, c.text);
 }
+
+/// The days in the graph, each with its week and its place in there, counted from the first one
+pub fn days(st: &State) -> Vec<(i64, i64, (Date, u8, u32))> {
+    let today = st.today();
+    let first = today.week_start(st.first_day()).add(-(WEEKS - 1) * 7);
+    let shown = st.github.iter().filter(|d| (first..=today).contains(&d.0));
+    shown.map(|d| (d.0.days() - first.days(), *d)).map(|(n, d)| (n / 7, n % 7, d)).collect()
+}
+pub fn graph(ui: &mut Ui, a: &mut Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let pitch = (a.w + GAP) / WEEKS as f32;
+    let area = a.cut_top(7.0 * pitch).offset(-GAP / 2.0, -GAP / 2.0);
+    for (week, day, (date, level, n)) in days(st) {
+        // Nobody falls between two days
+        let r = rect(area.x + week as f32 * pitch, area.y + day as f32 * pitch, pitch, pitch);
+        let square = r.inset(GAP / 2.0, GAP / 2.0);
+        ui.p.fill(square, 3.4, level_color(&c, level));
+        let (title, rows) = told(st, date, n);
+        let rows: Vec<_> = rows.into_iter().filter_map(|(name, n)| Some(pair(name, n.filter(|n| *n > 0)?))).collect();
+        let s = ui.spot(r, &aloud(&title, &rows.join(comma())), 4.4, Act::Contributions(date));
+        (s.lit, s.outlined) = (square.inset(-1.0, -1.0), true);
+    }
+}
+/// What there is to say about a day: how much was done, and how much of each kind. A number that is missing is on its way
+fn told(st: &State, day: Date, n: u32) -> (String, Vec<(&'static str, Option<u32>)>) {
+    let kinds = st.kinds(day, n);
+    // Something may have come since the graph was asked for
+    let n = kinds.map_or(n, |k| k.sum().max(n));
+    let names = [tr("Commits"), tr("Pull requests"), tr("Issues"), tr("Code reviews")];
+    let rows = match kinds {
+        _ if n == 0 => vec![],
+        Some(k) => {
+            let other = Some((tr("Other"), n - k.sum())).filter(|o| o.1 > 0);
+            names.into_iter().zip([k.commits, k.pulls, k.issues, k.reviews]).chain(other).map(|(name, n)| (name, Some(n))).collect()
+        }
+        None if st.github_mute => vec![],
+        None => names.map(|name| (name, None)).to_vec(),
+    };
+    (on_day(n, &st.day_and_month(day)), rows)
+}
+fn about(st: &State, day: Date) -> (String, Vec<(&'static str, Option<u32>)>) {
+    told(st, day, st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2))
+}
+pub fn bubble_size(st: &State, sh: &Shared, day: Date) -> (f32, f32) {
+    let (title, rows) = about(st, day);
+    let wide = |t: &str, weight| sh.measure(t, SAID, weight, None).0;
+    let row = rows.iter().map(|(name, n)| wide(name, 400) + 24.0 + wide(&n.unwrap_or(100).to_string(), 600)).fold(0.0, f32::max);
+    let below = if rows.is_empty() { 0.0 } else { rows.len() as f32 * LINE + 6.0 };
+    (wide(&title, 400).max(row).ceil() + 24.0, 30.0 + below)
+}
+pub fn bubble(ui: &mut Ui, day: Date) {
+    let c = ui.c;
+    let (title, rows) = about(ui.st, day);
+    let mut a = ui.p.area().inset(12.0, 0.0);
+    ui.text(&title, a.cut_top(30.0), SAID, 400, c.text);
+    for (name, n) in rows {
+        let mut r = a.cut_top(LINE);
+        let (n, col) = (n.map_or("…".into(), |n| n.to_string()), if n.is_some_and(|n| n > 0) { c.text } else { c.faint });
+        ui.right(&n, r.cut_right(ui.p.measure(&n, SAID, 600) + 1.0), SAID, 600, col);
+        ui.text(name, r, SAID, 400, c.dim);
+    }
+}
+
 /// what is left of the panel is for the lists
 pub fn rest(ui: &mut Ui, mut a: Rect) {
     a.cut_top(4.0);
@@ -196,7 +266,8 @@ mod tests {
     use crate::ui::tests::{screen, state, Easel};
     use crate::views::widgets;
     use smooth_core::config::Island;
-    use smooth_core::date::{Date, DAY};
+    use smooth_core::date::DAY;
+    use smooth_core::github::Kinds;
 
     const PANEL: What = What::Widget(Island::Github);
 
@@ -253,6 +324,51 @@ mod tests {
             [("Faster. ada/engine #7", "40 days"), ("Faster. ada/engine #6 · Draft", "9 days"), ("Faster. ada/engine #5 · Merged", "2 days")]
         );
         assert_eq!((to(&out.spots[0]), out.spots[0].detail.as_str()), ("ada".into(), "Ada Nowak. ada"));
+    }
+
+    #[test]
+    fn the_pointer_is_always_on_one_of_the_days() {
+        let easel = Easel::new();
+        let mut st = ada(vec![], 0);
+        let (today, begun) = (st.today(), st.today().week_start(st.first_day()));
+        st.github = (0..=200).map(|n| (today.add(n - 200), 1, n as u32 % 3)).collect();
+        let ((w, _), out, _) = shown(&easel, &st, 1000.0);
+        let all: Vec<_> = out.spots.iter().filter_map(|s| if let Act::Contributions(d) = s.act { Some((d, s)) } else { None }).collect();
+        let first = begun.add(-7 * (WEEKS - 1));
+        assert!(all.iter().map(|d| d.0).eq((0..=today.days() - first.days()).map(|n| first.add(n))), "the weeks before, and what there is of this one");
+        for (i, (day, s)) in all.iter().enumerate() {
+            let (r, lit) = (s.r, s.lit);
+            assert!(lit.w > 10.0 && lit.x > r.x && lit.right() < r.right() && lit.y > r.y && lit.bottom() < r.bottom() && r.x > 8.0 && r.right() < w - 8.0, "{r:?} {lit:?}");
+            let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+            assert!(all.get(i + 7).is_none_or(|n| near(n.1.r.x, r.right()) && near(n.1.r.y, r.y)), "there is no gap before the next week");
+            assert!(i % 7 == 6 || all.get(i + 1).is_none_or(|n| near(n.1.r.y, r.bottom()) && near(n.1.r.x, r.x)), "nor before the next day");
+            assert!(s.label.ends_with(&format!("ontributions on {}.", st.day_and_month(*day))) || s.label.starts_with("1 contribution on "), "{}", s.label);
+        }
+    }
+
+    #[test]
+    fn a_day_says_how_much_there_is_of_each_kind() {
+        let easel = Easel::new();
+        let mut st = ada(vec![], 0);
+        let day = Date::new(2026, 12, 30);
+        let mut says = |n: u32, kinds: Option<(u32, [u32; 4])>, mute: bool| {
+            st.github = vec![(day, 1, n)];
+            st.github_kinds = kinds.map(|(of, [commits, pulls, issues, reviews])| (day, (of, Kinds { commits, pulls, issues, reviews }))).into_iter().collect();
+            st.github_mute = mute;
+            let (title, rows) = about(&st, day);
+            let size = bubble_size(&st, &smooth_compose::Gfx::fonts().unwrap(), day);
+            assert!(size.1 == if rows.is_empty() { 30.0 } else { 36.0 + LINE * rows.len() as f32 } && size.0 > 150.0);
+            assert!(easel.draw(&st, screen(1000.0), size, |ui| bubble(ui, day)).spots.is_empty(), "nobody can reach it");
+            (title, rows.into_iter().map(|(name, n)| n.map_or(format!("{name} …"), |n| format!("{name} {n}"))).collect::<Vec<_>>().join(", "))
+        };
+        let (title, rows) = says(3, Some((3, [2, 1, 0, 0])), false);
+        assert_eq!((title.as_str(), rows.as_str()), ("3 contributions on December 30th.", "Commits 2, Pull requests 1, Issues 0, Code reviews 0"));
+        assert_eq!(says(4, Some((4, [2, 1, 0, 0])), false).1, "Commits 2, Pull requests 1, Issues 0, Code reviews 0, Other 1", "such as a new repository");
+        assert_eq!(says(3, Some((3, [4, 1, 0, 0])), false).0, "5 contributions on December 30th.", "there were more by then");
+        let waits = "Commits …, Pull requests …, Issues …, Code reviews …";
+        assert_eq!((says(3, None, false).1, says(5, Some((3, [2, 1, 0, 0])), false).1), (waits.into(), waits.into()), "what is known is out of date in the second one");
+        assert_eq!(says(3, None, true).1, "", "nobody waits for what does not come");
+        assert_eq!(says(0, None, false), ("No contributions on December 30th.".into(), String::new()));
     }
 
     #[test]

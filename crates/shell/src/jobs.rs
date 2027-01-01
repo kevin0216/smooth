@@ -7,6 +7,7 @@ use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
 use smooth_core::dictionary;
 use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::github::Kinds;
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
@@ -48,6 +49,7 @@ pub static WEATHER: Turn = Turn(AtomicU64::new(0));
 pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+pub static DAYS: Turn = Turn(AtomicU64::new(0));
 pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
@@ -148,6 +150,8 @@ pub enum Msg {
     /// something to tell the user: what it is about, and more
     Say(String, String),
     Github(u64, crate::github::Found),
+    /// the days GitHub was asked about, with how much was done on each, and what it was for those there is an answer for
+    Days(u64, Vec<(Date, u32)>, Vec<(Date, Kinds)>),
     /// what GitHub answers when it is asked for notifications, if somebody has signed in
     News(Option<os::web::Answer>),
     /// what Git has done in the repositories here

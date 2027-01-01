@@ -646,8 +646,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = super::github::user(st);
-    let profile = Act::Url(format!("https://github.com/{user}"));
-    super::github::head(ui, &mut a, profile.clone());
+    super::github::head(ui, &mut a, Act::Url(format!("https://github.com/{user}")));
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
@@ -663,17 +662,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
         ui.text(&l, rect(r.x + 11.0, r.y + 31.0, r.w - 14.0, 16.0), 11.5, 400, c.dim);
     }
     a.cut_top(12.0);
-    let weeks = 24;
-    let first = today.week_start(st.first_day()).add(-(weeks - 1) * 7);
-    let cell = (a.w + 3.0) / weeks as f32;
-    for d in &st.github {
-        let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= today {
-            ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
-        }
-    }
-    let area = a.cut_top(7.0 * cell);
-    ui.spot(area, tr("Open profile"), 6.0, profile).glow = None;
+    super::github::graph(ui, &mut a);
     super::github::rest(ui, a);
 }
 fn streak(st: &State, today: Date) -> u64 {

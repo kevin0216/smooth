@@ -1,13 +1,15 @@
 //! The island of GitHub: the account other programs have signed in with on this computer, and what Git does in the repositories
 //! here. The token is read whenever it is needed and forgotten at once. Nobody but GitHub gets to see it, and it is only used to ask.
 use crate::app::{App, Tick};
-use crate::jobs::{Link, Msg, GITHUB};
-use crate::state::{Subject, To, What};
+use crate::jobs::{Link, Msg, DAYS, GITHUB};
+use crate::overlay::Panel;
+use crate::state::{State, Subject, To, What};
+use crate::views::github::{days, user};
 use crate::views::topic;
 use smooth_core::config::Island;
 use smooth_core::date::{moment, Date};
 use smooth_core::feeds;
-use smooth_core::github::{self, Heard, News, Overview};
+use smooth_core::github::{self, Heard, Kinds, News, Overview};
 use smooth_core::i18n::{plural, tr};
 use smooth_platform::repos::{Done, Event};
 use smooth_platform::util::{self, thread};
@@ -23,6 +25,11 @@ const SOON: Duration = Duration::from_secs(10 * 60);
 const FRESH: i64 = 30 * 60;
 /// after so many seconds without a key or the pointer nobody has to be told anything
 const AWAY: u32 = 5 * 60;
+/// so many days at once. GitHub needs a moment for each of them, and gives up if it takes too long
+const AT_ONCE: usize = 5;
+/// so many days are found out before anybody looks at them: the last ones, or those around the one somebody looks at
+const LAST: usize = 10;
+const AROUND: usize = 25;
 
 /// what is remembered between two looks
 #[derive(Default)]
@@ -41,6 +48,12 @@ pub struct Hub {
     /// when the account was asked for last, and the whole list of notifications
     looked: Option<Instant>,
     listed: Option<Instant>,
+    /// somebody waits for what was done on some days
+    asking: bool,
+    /// several at once were too much
+    singly: bool,
+    /// not to be asked for that before then
+    quiet: Option<Instant>,
 }
 
 /// whose days could be had
@@ -103,6 +116,35 @@ fn news(link: &Link, since: Option<String>) {
     });
 }
 
+/// What to ask for next, with how much it is: the day somebody looks at, then those near it. `singly`: only that one
+fn wanted(st: &State, seen: Option<Date>, singly: bool) -> Vec<(Date, u32)> {
+    let all = days(st);
+    let Some(&(week, day, _)) = all.iter().find(|d| Some(d.2 .0) == seen).or(all.last()) else { return vec![] };
+    // Of two that are as near the later one comes first
+    let mut near: Vec<_> = all.into_iter().rev().filter(|d| d.2 .2 > 0).collect();
+    near.sort_by_key(|d| (d.0 - week).pow(2) + (d.1 - day).pow(2));
+    near.truncate(if seen.is_some() { AROUND } else { LAST });
+    let mut near: Vec<_> = near.into_iter().map(|d| (d.2 .0, d.2 .2)).filter(|d| st.kinds(d.0, d.1).is_none()).collect();
+    // Nobody should have to wait for the others
+    let this = near.first().is_some_and(|d| Some(d.0) == seen);
+    near.truncate(if this || singly { this as usize } else { AT_ONCE });
+    near
+}
+fn what_was_done(link: &Link, user: String, account: bool, asked: Vec<(Date, u32)>) {
+    let (link, turn) = (link.clone(), DAYS.next());
+    thread("github", move || {
+        let days: Vec<_> = asked.iter().map(|d| d.0).collect();
+        let found = if account {
+            let (url, question) = Kinds::question(&days);
+            let answer = signed_in(|t| web::converse(&url, Some(t), Some(("application/json", &question)), None));
+            answer.and_then(|a| a.ok()).map_or(vec![], |a| Kinds::read(&a.text, &user))
+        } else {
+            days.into_iter().filter_map(|d| Some((d, Kinds::on_page(&web::part(&github::day_page(&user, d)).ok()?)?))).collect()
+        };
+        link.send(Msg::Days(turn, asked, found));
+    });
+}
+
 impl App {
     /// Start or stop looking out for something to tell or to show
     pub fn demand_github(&mut self) {
@@ -127,6 +169,8 @@ impl App {
                 // Unless GitHub wants to be left alone for longer
                 let again = self.hub.again.filter(|t| *t > Instant::now() + minute);
                 self.at(Tick::News, again.unwrap_or_else(|| old(self.hub.listed)));
+                self.hub.singly = false;
+                self.look_at_days();
             }
         }
     }
@@ -138,6 +182,7 @@ impl App {
         self.hub = Hub { on: self.hub.on, seen: self.hub.seen, ..Hub::default() };
         self.st.github.clear();
         (self.st.github_account, self.st.github_name, self.st.github_pulls, self.st.github_news) = Default::default();
+        self.forget_days();
         self.later(Tick::Github, 0);
         if self.hub.on {
             self.later(Tick::News, 0);
@@ -174,6 +219,51 @@ impl App {
         }
     }
 
+    /// Find out what was done on the day somebody looks at, and on those near it
+    pub fn look_at_days(&mut self) {
+        if !self.hub.seen || self.hub.asking || self.hub.quiet.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        if std::mem::take(&mut self.st.github_mute) {
+            self.dirty |= topic::GITHUB;
+        }
+        let day = match self.shown.tip {
+            Some(Panel { what: What::Contributions(d), .. }) => Some(d),
+            _ => None,
+        };
+        // Everybody may see the page of a day, but that is a lot to read, and only about that one
+        let account = self.st.github_account.is_some();
+        let asked = wanted(&self.st, day, self.hub.singly || !account);
+        if !asked.is_empty() {
+            self.hub.asking = true;
+            what_was_done(&self.link, user(&self.st).into(), account, asked);
+        }
+    }
+    pub fn found_days(&mut self, asked: Vec<(Date, u32)>, found: Vec<(Date, Kinds)>) {
+        self.hub.asking = false;
+        self.dirty |= topic::GITHUB;
+        let whole = found.len() == asked.len();
+        for (day, kinds) in found {
+            if let Some((_, all)) = asked.iter().find(|a| a.0 == day) {
+                self.st.github_kinds.insert(day, (*all, kinds));
+            }
+        }
+        match whole {
+            false if asked.len() > 1 => self.hub.singly = true,
+            false => {
+                (self.hub.quiet, self.st.github_mute) = (Some(Instant::now() + Duration::from_millis(MINUTE)), true);
+            }
+            true => {}
+        }
+        self.look_at_days();
+    }
+    /// What was done on the days was done by somebody else
+    fn forget_days(&mut self) {
+        DAYS.next();
+        (self.hub.asking, self.hub.quiet, self.st.github_mute) = (false, None, false);
+        self.st.github_kinds.clear();
+    }
+
     pub fn found_github(&mut self, found: Found) {
         let often = self.hub.on || self.hub.seen;
         let (mut account, mut pulls) = (None, None);
@@ -205,8 +295,13 @@ impl App {
         if account.is_none() {
             self.st.github_news = None;
         }
+        let before = user(&self.st).to_string();
         (self.st.github, self.st.github_name, self.st.github_account, self.st.github_pulls) = (days, name, account, pulls);
         self.dirty |= topic::GITHUB;
+        if user(&self.st) != before {
+            self.forget_days();
+        }
+        self.look_at_days();
     }
     pub fn found_news(&mut self, answer: Option<Answer>) {
         let wait = match &answer {
@@ -262,4 +357,43 @@ impl App {
 /// a repository without its owner
 fn short(repo: &str) -> &str {
     repo.split_once('/').map_or(repo, |r| r.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::tests::state;
+    use smooth_core::config::Week;
+
+    #[test]
+    fn the_day_somebody_looks_at_comes_before_those_near_it() {
+        let mut st = state();
+        // A Wednesday
+        let today = Date::new(2026, 12, 30);
+        (st.now, st.cfg.general.week) = (today.at(12 * 60), Week::Monday);
+        st.github = (0..=150).map(|n| (today.add(n - 150), 1, if n == 149 { 0 } else { 2 })).collect();
+        /// how many days ago those are that would be asked for
+        fn ago(st: &State, seen: Option<i64>, singly: bool) -> Vec<i64> {
+            let today = st.today();
+            wanted(st, seen.map(|n| today.add(-n)), singly).iter().map(|d| today.days() - d.0.days()).collect()
+        }
+        let answer = |st: &mut State, all: &[i64]| st.github_kinds.extend(all.iter().map(|n| (today.add(-n), (2, Kinds::default()))));
+        let first = ago(&st, None, false);
+        assert_eq!(first, [0, 7, 6, 8, 2], "nothing was done yesterday");
+        answer(&mut st, &first);
+        let then = ago(&st, None, false);
+        assert!(then.len() == LAST - AT_ONCE && then.iter().all(|n| !first.contains(n)));
+        answer(&mut st, &then);
+        assert!(ago(&st, None, false).is_empty(), "further ones only when somebody gets there");
+        assert_eq!(ago(&st, Some(50), false), [50], "the others can wait");
+        answer(&mut st, &[50]);
+        assert_eq!(ago(&st, Some(50), false)[..4], [43, 49, 51, 57], "a week and a day before and after");
+        assert!(ago(&st, Some(50), true).is_empty() && ago(&st, None, true).is_empty());
+        assert_eq!(ago(&st, Some(51), true), [51]);
+        // Somebody has pushed something
+        st.github[150].2 = 3;
+        assert_eq!(wanted(&st, None, false), [(today, 3)]);
+        st.github.clear();
+        assert!(wanted(&st, None, false).is_empty() && wanted(&st, Some(today), false).is_empty());
+    }
 }

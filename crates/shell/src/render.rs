@@ -19,7 +19,7 @@ use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::folders::Folder;
-use smooth_core::github::{self, News, Pull};
+use smooth_core::github::{self, Kinds, News, Pull};
 use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::ics::Event;
@@ -648,6 +648,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             st.github_account = Some("ada".into());
             What::Widget(Island::Github)
+        }
+        // How many were done on a day, or so many altogether of which GitHub has yet to tell more
+        "github-day" => {
+            let day = st.today();
+            let n = value.parse().unwrap_or(7);
+            st.github = vec![(day, 2, n)];
+            if value.is_empty() {
+                st.github_kinds.insert(day, (n, Kinds { commits: 4, pulls: 1, issues: 0, reviews: 2 }));
+            }
+            What::Contributions(day)
         }
         "phone" | "phone-bar" => {
             st.phone = linked(value);

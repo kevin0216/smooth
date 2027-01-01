@@ -138,10 +138,16 @@ struct Body {
 
 /// What shows where the pointer is: a light, or a frame in a contrast theme.
 fn hover(cx: &Cx, area: (f32, f32)) -> Result<Frame> {
+    let (line, col) = light(cx, false);
+    Frame::new(cx.gfx, area, line, col)
+}
+/// its line and its colour
+fn light(cx: &Cx, outlined: bool) -> (f32, Color) {
     let pal = &cx.st.pal;
     match pal.edge {
-        Some(_) => Frame::new(cx.gfx, area, (2.0 * cx.scale).round(), pal.accent),
-        None => Frame::new(cx.gfx, area, 0.0, pal.glow),
+        Some(_) => ((2.0 * cx.scale).round(), pal.accent),
+        None if outlined => ((1.5 * cx.scale).round(), pal.text),
+        None => (0.0, pal.glow),
     }
 }
 
@@ -718,7 +724,12 @@ impl Page {
 
     /// Tie it to the glass
     fn pin(&self, glass: &Glass, w: &What, size: Rect) -> Result<()> {
-        [&self.root, &self.above].into_iter().try_for_each(|v| if stays(w) { glass.pin_down(v, size.w, size.h) } else { glass.pin(v, size.w, size.h) })
+        [&self.root, &self.above].into_iter().try_for_each(|v| match w {
+            w if stays(w) => glass.pin_down(v, size.w, size.h),
+            // Its headline can be read before there is room for the rest
+            What::Contributions(_) => glass.pin(v, size.w, size.h).and_then(|_| glass.hang(v, size.w)),
+            _ => glass.pin(v, size.w, size.h),
+        })
     }
     /// The page of the switcher stays where it is while the glass opens over it. Once that is open, they go together
     fn slide(&mut self, w: &What, to: f32, on: Option<Spring>) -> Result<()> {
@@ -1415,6 +1426,7 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.lit, s.glow?))));
+        let (line, col) = light(cx, p.and_then(|p| self.spot(p)).is_some_and(|s| s.outlined));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| spring.filter(|_| f.seen().is_some_and(|a| hover_neighbors(a, r)));
@@ -1427,6 +1439,7 @@ impl Page {
                 }
                 let f = self.hover.as_ref().unwrap();
                 let r = px(r, k);
+                f.look(cx.gfx, line, col)?;
                 f.go(r, q * k, near(f, r), time)?;
             }
             Some((p, r, q)) => {
@@ -1436,6 +1449,7 @@ impl Page {
                     b.later = Some((r, q * k, time));
                     b.hover.hide(time)?;
                 } else if let Some(b) = self.part(p) {
+                    b.hover.look(cx.gfx, line, col)?;
                     b.hover.go(r, q * k, near(&b.hover, r), time)?;
                 }
             }
@@ -2020,6 +2034,24 @@ mod tests {
             }
             s.tick(Instant::now() + Duration::from_secs(2));
             assert_eq!((on_the_way(&s), light(&s)), ((false, false), lit(&s, other).filter(|_| open == &mail)));
+        }
+    }
+
+    #[test]
+    fn a_day_is_outlined_and_anything_else_is_lit() {
+        let (_queue, gfx) = views::paper();
+        let (lens, style, screen) = (Lens::new(&gfx).unwrap(), GlassStyle::new(&gfx, Backdrop::Solid, 1.0, (1.0, 1.0), (0.0, 1.0)).unwrap(), (1920.0, 1080.0));
+        let (mut st, panel) = (crate::ui::tests::state(), What::Widget(Island::Github));
+        (st.github, st.github_account) = (vec![(st.today(), 2, 3)], Some("ada".into()));
+        let (w, h) = views::size(&st, &gfx.shared, cx(&gfx, &st, &lens).ctx, &panel);
+        let mut s = Surface::new(&cx(&gfx, &st, &lens), &style, screen, &panel, rect(700.0, 1000.0 - h, w, h), (0.5, 1.0)).unwrap();
+        let all = s.page.order();
+        let is_day = |s: &Surface, p: Place| matches!(s.page.spot(p).unwrap().act, Act::Contributions(_));
+        assert_eq!(all.iter().map(|p| is_day(&s, *p)).collect::<Vec<_>>(), [false, true]);
+        for p in [all[0], all[1], all[0]] {
+            s.page.hover(&cx(&gfx, &st, &lens), Some(p)).unwrap();
+            let f = s.page.hover.as_ref().unwrap();
+            assert_eq!((f.line() > 0.0, f.at()), (is_day(&s, p), s.page.spot(p).map(|s| px(s.lit, 1.0))));
         }
     }
 

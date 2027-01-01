@@ -760,6 +760,10 @@ impl App {
                     tell(&link, launch(&tools, &u), named(&u));
                 });
             }
+            Act::Contributions(day) => {
+                let page = smooth_core::github::day_page(crate::views::github::user(&self.st), day);
+                self.act(Act::Url(page), at)
+            }
             Act::Run(program, args, admin) => {
                 self.expect();
                 self.close(false);
