@@ -80,6 +80,8 @@ struct Flow<'u, 'a, 'p> {
     x: f32,
     h: f32,
     down: bool,
+    /// how much is missing for all that the pill wants to tell
+    less: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     /// An island that runs down is as wide as others are high, so texts have a line each.
@@ -90,7 +92,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
             Island::Pill => pill_height(st, ctx.monitor),
             _ => H,
         };
-        Flow { ui, sh, c: st.pal, x: 0.0, h, down }
+        Flow { ui, sh, c: st.pal, x: 0.0, h, down, less: 0.0 }
     }
     fn size(&self) -> (f32, f32) {
         if self.down {
@@ -113,6 +115,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
             f(ui, r);
         }
         self.x += w;
+    }
+    /// what a text of that length gets while room is missing, but enough to see what it is about
+    fn give(&self, w: f32) -> f32 {
+        (w - self.less).max(w.min(60.0))
     }
     fn gap(&mut self, w: f32) {
         self.x += w;
@@ -195,13 +201,20 @@ pub fn form(st: &State, sh: &Shared, ctx: Ctx, i: Island, len: f32) -> Form {
 }
 /// How much of an upright bar the pill keeps, whatever it says and however large it is for that.
 pub fn pill_slot(st: &State, sh: &Shared) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: true };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: true, less: 0.0 };
     brief(&mut f, st, st.pill_rest());
     f.x.ceil()
 }
 /// How wide the pill is when it lies, also while it does not.
 pub fn pill_width(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: false };
+    lying(st, sh, ctx, 0.0)
+}
+/// how wide it is with its text cut as short as it gets
+pub fn pill_least(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
+    lying(st, sh, ctx, f32::INFINITY)
+}
+fn lying(st: &State, sh: &Shared, ctx: Ctx, less: f32) -> f32 {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: PILL_H, down: false, less };
     pill(&mut f, st, ctx);
     f.x.ceil()
 }
@@ -266,6 +279,11 @@ fn usual(ui: &mut Ui, i: Island, from: f32) {
     let whole = ui.out.spots.len();
     let mut f = Flow::new(Some(ui), sh, st, ctx, i);
     f.x = from;
+    if i == Island::Pill && !f.down {
+        let less = pill_width(st, sh, ctx) - a.w;
+        // Whole pixels may be a little less than what was asked for
+        f.less = if less > 1.0 { less } else { 0.0 };
+    }
     island(&mut f, st, ctx, i, form);
     // The highlights inside are as round as the island around them. Those in the pill stay: some of its buttons have a shape of their own.
     if i != Island::Pill {
@@ -1580,7 +1598,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     // From an upright bar it comes out over the windows, where nobody has a place to keep.
     let free = level && st.pill_lies(ctx.monitor);
     let wide = if !free && matches!(now, Pill::Bubble(_) | Pill::Keyboard | Pill::Hint) {
-        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
+        // A level takes what is left of the pill below it, however little that is
+        let less = if level { f.less } else { 0.0 };
+        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false, less };
         says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
     } else {
@@ -1625,7 +1645,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 f.gap(18.0);
                 f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
                 f.gap(9.0);
-                f.add(w.min(WORDS_W), |ui, r| ui.text(&words, r, 13.5, 600, c.text));
+                f.add(f.give(w.min(WORDS_W)), |ui, r| ui.text(&words, r, 13.5, 600, c.text));
                 f.gap(20.0);
             }
         },
@@ -1647,7 +1667,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 _ => plural(n, "agent at work", "agents at work"),
             };
             let w = f.sh.measure(&title, 13.0, 600, None).0.ceil() + 2.0;
-            f.add(w.clamp(60.0, 230.0), |ui, r| {
+            f.add(f.give(w.clamp(60.0, 230.0)), |ui, r| {
                 if n > 1 {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
@@ -1683,9 +1703,9 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 // While it is pointed at the wave keeps its place, as the keys do
                 let room = keys.map(|k| k.width - COVER - WAVE);
                 if lyric_room(st) {
-                    f.add(room.unwrap_or(LYRIC.min(ctx.w * 0.16)), |ui, r| sung(ui, st, t, r));
+                    f.add(f.give(room.unwrap_or(LYRIC.min(ctx.w * 0.16))), |ui, r| sung(ui, st, t, r));
                 } else {
-                    f.add(room.unwrap_or(shown), |ui, r| song(ui, st, t, r));
+                    f.add(f.give(room.unwrap_or(shown)), |ui, r| song(ui, st, t, r));
                 }
                 f.gap(14.0);
                 f.add(26.0, |ui, r| wave(ui, st, t, r, keys.is_some_and(|k| k.wave)));
@@ -1767,7 +1787,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             let body = n.body.replace('\n', " · ");
             let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 10.0).min(165.0));
             let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
-            f.add(w, |ui, r| {
+            f.add(f.give(w), |ui, r| {
                 ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 11.0, r.w, 20.0), 13.5);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
@@ -1862,7 +1882,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.icon(g::CALENDAR, 15.0, c.accent);
             f.gap(10.0);
             let w = f.sh.measure(&title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
-            f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
+            f.add(f.give(w), |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
             f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             if let Some(link) = st.call(start) {
@@ -2016,7 +2036,11 @@ fn hint(f: &mut Flow, glyph: char, tint: Color, what: &str, how: &str, wide: f32
     let c = f.c;
     let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
     let more = if how.is_empty() { 0.0 } else { 9.0 + f.wide(how, 12.5, 400).ceil() };
-    let side = ((wide - 63.0 - w - more) / 2.0).max(0.0);
+    // The free room at both sides goes before any of the words
+    let free = (wide - 63.0 - w - more).max(0.0);
+    let side = (free - f.less).max(0.0) / 2.0;
+    f.less = (f.less - free).max(0.0);
+    let w = f.give(w);
     f.gap(16.0 + side);
     f.icon(glyph, 16.0, tint);
     f.gap(11.0);
@@ -2031,7 +2055,7 @@ fn hint(f: &mut Flow, glyph: char, tint: Color, what: &str, how: &str, wide: f32
 fn level(f: &mut Flow, v: f32, wide: f32) {
     let c = f.c;
     let room = wide - f.x - behind(f);
-    f.add(if room < LINE { 130.0 } else { room }, |ui, r| {
+    f.add(if room < LINE { f.give(130.0) } else { room }, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
         ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -2466,6 +2490,62 @@ mod tests {
             assert_eq!(seen(&st) == quiet, edge.upright(), "{edge:?}");
             st.no_place.set(None);
             st.take_notice(Island::Status);
+        }
+    }
+
+    #[test]
+    fn a_pill_with_less_room_cuts_its_text_short() {
+        use super::*;
+        use crate::state::tests::track;
+        use smooth_platform::notify::Note;
+        let (easel, sh) = (crate::ui::tests::Easel::new(), smooth_compose::Gfx::fonts().unwrap());
+        let ctx = crate::ui::tests::screen(1080.0);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let words = "Back at two, or maybe a little later";
+        let note = Note { id: 1, app: "chat".into(), aumid: String::new(), title: "Ada".into(), body: words.into(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let hint = |what: &str, how| Some(Hint { glyph: g::KEYBOARD, what: what.into(), how, until });
+        let volume = Some((About::Volume, until));
+        let tells: [&dyn Fn(&mut State); 7] = [
+            &|st| (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, words.into()),
+            &|st| st.track = Some(track("player", true)),
+            &|st| st.toast = Some(Toast { note: note.clone(), until, to: To::Sender }),
+            &|st| st.hint = hint(words, ""),
+            &|st| st.bubble = volume,
+            // Above music they are as wide as that
+            &|st| (st.hint, st.track) = (hint("Caps Lock", "On"), Some(track("player", true))),
+            &|st| (st.bubble, st.track) = (volume, Some(track("player", true))),
+        ];
+        for (i, tell) in tells.iter().enumerate() {
+            let mut st = State::new(Default::default(), plain());
+            tell(&mut st);
+            let (whole, least) = (pill_width(&st, &sh, ctx), pill_least(&st, &sh, ctx));
+            assert!(least < whole, "{i}: {least} {whole}");
+            for less in 0..=(whole - least) as i32 {
+                assert_eq!(lying(&st, &sh, ctx, less as f32), whole - less as f32, "{i}: it fills what it gets");
+            }
+            // The last button, if there is one, or else all of the pill
+            let last = |w: f32| easel.draw(&st, ctx, (w, pill_height(&st, 0)), |ui| draw(ui, Island::Pill)).spots.pop().unwrap().r;
+            assert_eq!(least - last(least).right(), whole - last(whole).right(), "{i}: it stays at the end");
+            assert_eq!(last(whole - 0.5).x, last(whole).x, "{i}: half a pixel is no reason");
+        }
+    }
+
+    #[test]
+    fn a_level_never_needs_more_room_than_the_pill_below_it() {
+        use super::*;
+        let (sh, ctx) = (smooth_compose::Gfx::fonts().unwrap(), crate::ui::tests::screen(1080.0));
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.pill.at_rest = AtRest::Words;
+        for words in ["Hi", "Back at two", "Back at two, or later", "Back at two, or maybe a little later"] {
+            st.cfg.pill.words = words.into();
+            for less in [0.0, 15.0, 40.0, f32::INFINITY] {
+                let [rest, level] = [None, Some((About::Volume, soon))].map(|b| {
+                    st.bubble = b;
+                    lying(&st, &sh, ctx, less)
+                });
+                assert_eq!(level, rest, "{words}, {less} less");
+            }
         }
     }
 

@@ -79,25 +79,33 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<Grown>) -> 
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + always, width - margin * 2.0 - others - titles);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
-        if ctx.apps >= n && room >= least {
+        // It counts one place at least: for the only app, or for the button to all of them
+        let fits = room >= least + bar::SLOT * n.min(1) as f32;
+        if ctx.apps >= n && fits {
             break;
         }
         if let Some(step) = steps.next() {
             shrink(&mut items, *ctx, step);
             continue;
         }
-        if ctx.apps >= n.min(4) && room >= least {
+        if ctx.apps >= n.min(4) && fits {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
         // clicked goes after all that is to be read.
-        let rank = |i: Island| (!matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
+        // Who has news now stays until the end
+        let rank = |i: Island| (st.notice(i).is_none(), !matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
         // Keep the island showing an open panel even if its button would no longer fit.
         let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed() && Some(*i) != owner).max_by_key(|i| rank(*i)) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = long(*ctx, Island::Apps);
+    }
+    // Nobody is left who could go, so the pill cuts its text short
+    let over = items.iter().map(|i| i.w + GAP).sum::<f32>() - GAP - (width - margin * 2.0);
+    if over > 0.0 && !edge.upright() && owner != Some(Island::Pill) {
+        items.iter_mut().filter(|i| i.kind == Island::Pill).for_each(|i| i.w = (i.w - over).floor().max(bar::pill_least(st, sh, *ctx)));
     }
     // As close together as they can be, also after one has become smaller
     let lay = |items: &[Item<Island>]| {
@@ -726,6 +734,67 @@ mod tests {
             let (first, last) = (edge.seat(size, v[0].1), edge.seat(size, v[v.len() - 1].1));
             assert!(first.at >= MARGIN && (first.at - (w - last.end())).abs() <= 1.0, "{first:?} {last:?} on {w}");
         }
+    }
+    #[test]
+    fn a_full_bar_keeps_clear_of_both_sides() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Disk, Island::Github];
+        for (edge, bin) in Edge::ALL.iter().flat_map(|e| [(*e, false), (*e, true)]) {
+            (st.cfg.bar.edge, st.cfg.bar.recycle_bin) = (edge, bin);
+            // One app is as wide as the button for more of them
+            for n in 0..5 {
+                st.tasks = (0..n).map(|i| Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+                for len in (560..1500).step_by(5) {
+                    let size = edge.turn((len as f32, 900.0));
+                    let mut ctx = screen(size.0, size.1).0;
+                    let v = islands(&st, &sh, &mut ctx, None);
+                    let (first, last) = (edge.seat(size, v[0].1), edge.seat(size, v[v.len() - 1].1));
+                    let free = first.at.min(len as f32 - last.end());
+                    assert!(free >= st.cfg.bar.distance, "{edge:?}, {n} apps, {bin}: {free} on {len}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_long_message_is_cut_short_before_it_reaches_the_sides() {
+        use crate::state::{To, Toast};
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Github];
+        st.tasks = vec![Task { id: "a".into(), windows: vec![1], pinned: true }];
+        let body = "Are we still on for tomorrow? I can bring the prints".into();
+        let note = smooth_platform::notify::Note { id: 1, app: "chat".into(), aumid: String::new(), title: "Ada".into(), body, at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        st.toast = Some(Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(60), to: To::Sender });
+        let whole = bar::pill_width(&st, &sh, screen(1920.0, 1080.0).0);
+        let mut short = 0;
+        for w in 560..1200 {
+            let mut ctx = screen(w as f32, 1700.0).0;
+            let v = islands(&st, &sh, &mut ctx, None);
+            let pill = v.iter().find(|i| i.0 == Island::Pill).unwrap().1.w;
+            let free = v[0].1.x.min(ctx.w - v[v.len() - 1].1.right()) - st.cfg.bar.distance;
+            assert!(free >= 0.0, "{free} on {w}");
+            // No shorter than it has to be, and not while somebody else could go
+            assert!(pill == whole || free < 1.0 && v.len() == 3, "{pill} of {whole}, {free} on {w}");
+            short += (pill < whole) as usize;
+        }
+        assert!(short > 0);
+    }
+    #[test]
+    fn who_has_news_goes_last() {
+        use crate::state::{Subject, To};
+        let sh = shared();
+        let mut gone = 0;
+        for w in (720..1400).step_by(10) {
+            let (mut ctx, mut st) = screen(w as f32, 1700.0);
+            st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Pill, Island::Apps, Island::Status, Island::Ai, Island::Github];
+            let seen = |v: &[(Island, Rect)]| v.iter().any(|i| i.0 == Island::Github);
+            gone += !seen(&islands(&st, &sh, &mut ctx, None)) as usize;
+            st.tell(Island::Github, Subject::Push, "Local changes have been pushed", "engine/main", To::Sender, std::time::Duration::from_secs(60));
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert!(seen(&v), "{v:?} on {w}");
+        }
+        assert!(gone > 0, "without news there is no room for it on some");
     }
     #[test]
     fn the_gauges_make_room_for_the_apps() {
