@@ -17,6 +17,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_NOREMOVE};
+use windows_numerics::Matrix3x2;
 
 /// how much is left of the cards that are not chosen
 pub const DIM: f32 = 0.7;
@@ -28,6 +29,8 @@ const LATE: Duration = Duration::from_millis(12);
 const WAKING: Duration = Duration::from_millis(16);
 /// how close to its place an edge is close enough
 const NEAR: f32 = 0.25;
+/// opacity of cards that wait for their glass: nobody can see them, but the window manager draws them already
+const FAINT: f32 = 0.0004;
 
 /// picture of a window and what is painted on it
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +60,15 @@ impl Hand {
         let px = |r: Rect| rect((r.x * k).round(), (r.y * k).round(), (r.w * k).round(), (r.h * k).round());
         let cards = self.cards.iter().map(|c| Card { at: px(c.at), shot: px(c.shot), ..*c }).collect();
         Hand { cards, round: self.round * k, ring: self.ring.map(|(r, q)| (px(r), q * k)) }
+    }
+    /// the same on a page of this width that is laid out from right to left
+    pub fn mirrored(mut self, w: f32) -> Hand {
+        self.cards.iter_mut().map(|c| &mut c.at).chain(self.ring.as_mut().map(|r| &mut r.0)).for_each(|r| *r = r.mirror(w));
+        self
+    }
+    /// how large they can be if all cards have to fit into this room
+    fn within(&self, (w, h): (f32, f32)) -> f32 {
+        self.cards.iter().fold(1.0, |k: f32, c| k.min(w / c.at.right()).min(h / c.at.bottom()))
     }
 }
 
@@ -167,8 +179,8 @@ impl Light {
             let fx = dev.CreateEffectGroup()?;
             fx.SetOpacity2(level)?;
             v.SetEffect(&fx)?;
-            // As one picture, or things would shine through each other
-            v.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_LAYER)?;
+            // Each part for itself. As one picture all of it would have to be drawn somewhere else first
+            v.SetOpacityMode(DCOMPOSITION_OPACITY_MODE_MULTIPLY)?;
             Ok(Light { fx, level: Mover::new(level, 0.004) })
         }
     }
@@ -222,8 +234,8 @@ pub(crate) struct Deck {
     pane: IDCompositionVisual2,
     clip: IDCompositionRectangleClip,
     bed: IDCompositionVisual2,
-    /// the glass, setting out when we do
-    glass: Way,
+    /// the glass, setting out when we do; none as long as the cards wait for it
+    glass: Option<Way>,
     hand: Hand,
     cards: Vec<Laid>,
     ring: Option<Ring>,
@@ -256,28 +268,33 @@ fn paint(t: &Tree, gfx: &Gfx, (w, h): (f32, f32), scale: f32, draw: impl FnOnce(
 }
 
 impl Deck {
-    /// On glass that has not set out yet
-    fn new(t: &Tree, glass: &Way) -> Result<Deck> {
+    /// Waiting for its glass
+    fn new(t: &Tree) -> Result<Deck> {
         unsafe {
             let (root, pane, bed) = (t.dev.CreateVisual()?, t.dev.CreateVisual()?, t.dev.CreateVisual()?);
             let clip = t.dev.CreateRectangleClip()?;
-            pane.SetClip(&clip)?;
             pane.AddVisual(&bed, false, None)?;
             root.AddVisual(&pane, false, None)?;
-            let to = glass.goal();
-            place(&root, to.x, to.y)?;
-            let light = Light::new(&t.dev, &root, 0.0)?;
+            let light = Light::new(&t.dev, &root, FAINT)?;
             t.host.AddVisual(&root, false, None)?;
-            let d = Deck { host: t.host.clone(), root, x: Mover::new(to.x, NEAR), y: to.y, light, pane, clip, bed, glass: glass.before(), hand: Hand::default(), cards: vec![], ring: None };
-            d.open(t, Instant::now())?;
-            Ok(d)
+            Ok(Deck { host: t.host.clone(), root, x: Mover::new(0.0, NEAR), y: 0.0, light, pane, clip, bed, glass: None, hand: Hand::default(), cards: vec![], ring: None })
         }
+    }
+
+    /// Wait at this place and in this size
+    fn wait(&mut self, (x, y): (f32, f32), k: f32) -> Result<()> {
+        (self.x, self.y) = (Mover::new(x, NEAR), y);
+        place(&self.root, x, y)?;
+        unsafe { self.root.SetTransform2(&Matrix3x2 { M11: k, M22: k, ..Default::default() }) }
     }
 
     /// Stay on the glass and go along with it, `late` by that much where it grows
     fn follow(&mut self, t: &Tree, glass: &Way, late: Duration, now: Instant) -> Result<()> {
         let (to, on) = (glass.goal(), glass.sideways(now));
-        let start = self.glass.follow(glass, now, late);
+        if self.glass.is_none() {
+            unsafe { self.pane.SetClip(&self.clip)? };
+        }
+        let start = self.glass.get_or_insert(glass.before()).follow(glass, now, late);
         if self.x.send(to.x, on, start) {
             let root = &self.root;
             self.x.tell(&t.dev, now, |a| unsafe { root.SetOffsetX(a) }, |v| unsafe { root.SetOffsetX2(v) })?;
@@ -289,10 +306,11 @@ impl Deck {
     }
     /// Show as much of the page as there is glass
     fn open(&self, t: &Tree, now: Instant) -> Result<()> {
+        let Some(glass) = self.glass else { return Ok(()) };
         let c = &self.clip;
-        let time = self.glass.left(now, NEAR).max(self.x.left(now));
+        let time = glass.left(now, NEAR).max(self.x.left(now));
         let page = |t: Instant| [self.x.now.at(t), (self.y, 0.0), self.x.now.at(t), (self.y, 0.0), (0.0, 0.0)];
-        let edge = |i: usize| move |t: Instant| (self.glass.at(t)[i].0 - page(t)[i].0, self.glass.at(t)[i].1 - page(t)[i].1);
+        let edge = |i: usize| move |t: Instant| (glass.at(t)[i].0 - page(t)[i].0, glass.at(t)[i].1 - page(t)[i].1);
         let dev = &t.dev;
         unsafe {
             tell(dev, now, time, edge(0), |a| c.SetLeft(a), |v| c.SetLeft2(v))?;
@@ -313,7 +331,12 @@ impl Deck {
         }
     }
 
-    fn lay(&mut self, t: &Tree, win: HWND, gfx: &Gfx, hand: &Hand, look: &Look, now: Instant) -> Result<()> {
+    /// Put the cards in their places. New ones are made for as long as `time`, but there is at least one. Returns whether that
+    /// was all of them
+    fn lay(&mut self, t: &Tree, win: HWND, gfx: &Gfx, hand: &Hand, look: &Look, time: Duration) -> Result<bool> {
+        let (now, mut made, mut all) = (Instant::now(), false, true);
+        // As long as nobody can see them nothing has to move
+        let on = look.motion.feedback().filter(|_| self.glass.is_some());
         let mut old = std::mem::take(&mut self.cards);
         for (i, c) in hand.cards.iter().enumerate() {
             let level = if c.chosen { 1.0 } else { DIM };
@@ -321,6 +344,11 @@ impl Deck {
             let same = |l: &Laid| l.card.win == c.win && (l.card.at.w, l.card.at.h) == (c.at.w, c.at.h);
             let kept = old.iter().position(same).map(|k| old.swap_remove(k));
             let fresh = kept.is_none();
+            if fresh && made && now.elapsed() >= time {
+                all = false;
+                continue;
+            }
+            made |= fresh;
             let mut l = match kept {
                 Some(l) => l,
                 None => self.card(t, win, c, hand.round, level)?,
@@ -331,8 +359,8 @@ impl Deck {
                 place(&l.root, c.at.x, c.at.y)?;
                 (l.light, l.shot) = (Light::new(&t.dev, &l.root, level)?, Light::new(&t.dev, &l.below, 0.0)?);
             }
-            l.light.go(&t.dev, level, look.motion.feedback(), now)?;
-            l.shot.go(&t.dev, 1.0, look.motion.feedback(), now)?;
+            l.light.go(&t.dev, level, on, now)?;
+            l.shot.go(&t.dev, 1.0, on, now)?;
             if fresh || l.card.face != c.face {
                 let s = paint(t, gfx, (c.at.w, c.at.h), look.scale, |p| (look.face)(p, i, l.pic.is_some()))?;
                 unsafe { l.face.SetContent(&s)? };
@@ -343,7 +371,7 @@ impl Deck {
         drop(old);
         self.frame(t, gfx, hand.ring, look, now)?;
         self.hand = hand.clone();
-        Ok(())
+        Ok(all)
     }
 
     fn card(&self, t: &Tree, win: HWND, c: &Card, round: f32, level: f32) -> Result<Laid> {
@@ -382,7 +410,7 @@ impl Deck {
             let s = paint(t, gfx, f.size, k, |p| p.stroke(p.area(), q / k, p.whole(2.0), look.ring))?;
             unsafe { f.v.SetContent(&s)? };
         }
-        let (v, on) = (&f.v, look.motion.stride());
+        let (v, on) = (&f.v, look.motion.stride().filter(|_| self.glass.is_some()));
         if f.x.send(r.x, on, now) {
             f.x.tell(&t.dev, now, |a| unsafe { v.SetOffsetX(a) }, |x| unsafe { v.SetOffsetX2(x) })?;
         }
@@ -394,8 +422,8 @@ impl Deck {
 
     /// Fade away while the glass closes. Returns how long that takes
     fn fold(&mut self, t: &Tree, glass: Option<&Way>, motion: Motion, now: Instant) -> Result<Duration> {
-        if let Some(g) = glass {
-            self.glass.follow(g, now, LATE);
+        if let Some((mine, g)) = self.glass.as_mut().zip(glass) {
+            mine.follow(g, now, LATE);
             self.open(t, now)?;
         }
         self.light.go(&t.dev, 0.0, motion.fade(), now)?;
@@ -404,6 +432,48 @@ impl Deck {
 }
 
 impl Thumbs {
+    /// Make cards before there is glass for them, for as long as `time`. Returns whether there are more to come
+    ///
+    /// The first time it draws them, many pictures take the window manager longer than a frame lasts. It draws only what is in
+    /// the window, so they wait in a size in which all of them fit into its `room`
+    pub fn prepare(&mut self, room: (f32, f32), hand: &Hand, look: &Look, time: Duration) -> bool {
+        if self.dealt() {
+            // The last ones are still to be taken away
+            return true;
+        }
+        if !self.healthy() {
+            self.recover();
+        }
+        let (old, win, gfx) = (self.deck.take(), self.win, self.gfx.clone());
+        let lay = |t: &Tree| -> Result<(Deck, bool)> {
+            let mut d = match old {
+                Some(d) => d,
+                None => Deck::new(t)?,
+            };
+            let all = d.lay(t, win, &gfx, hand, look, time)?;
+            d.wait((0.0, 0.0), hand.within(room))?;
+            unsafe { t.dev.Commit()? };
+            Ok((d, all))
+        };
+        let Some((d, all)) = self.tree().and_then(|t| lay(t).ok()) else {
+            // There is another try when they are dealt
+            self.recover();
+            return false;
+        };
+        self.deck = Some(d);
+        !all
+    }
+    /// whether there are cards that wait for their glass
+    fn waiting(&self) -> bool {
+        self.deck.as_ref().is_some_and(|d| d.glass.is_none())
+    }
+    /// There will be no glass for them
+    pub fn forget(&mut self) {
+        if self.waiting() {
+            self.deck = None;
+            self.commit();
+        }
+    }
     /// Show these cards on this glass, or bring them to their new places
     ///
     /// New ones are uncovered by the glass when it opens. False if the window manager does not take them; then nothing is shown
@@ -413,19 +483,23 @@ impl Thumbs {
             if !self.healthy() {
                 self.recover();
             }
-            if self.deck.as_ref().is_some_and(|d| d.glass.joins(&glass) && d.hand == *hand) {
+            if self.deck.as_ref().is_some_and(|d| d.glass.is_some_and(|g| g.joins(&glass)) && d.hand == *hand) {
                 return true;
             }
             let old = self.deck.take();
-            let less = |d: &Deck| glass.goal().w < d.glass.goal().w || glass.goal().h < d.glass.goal().h;
-            let shrinks = old.as_ref().is_some_and(less);
-            let (win, gfx, now) = (self.win, self.gfx.clone(), Instant::now());
+            let to = glass.goal();
+            let less = |g: Way| to.w < g.goal().w || to.h < g.goal().h;
+            let shrinks = old.as_ref().and_then(|d| d.glass).is_some_and(less);
+            let (win, gfx) = (self.win, self.gfx.clone());
             let deal = |t: &Tree| -> Result<Deck> {
                 let mut d = match old {
                     Some(d) => d,
-                    None => Deck::new(t, &glass)?,
+                    None => Deck::new(t)?,
                 };
-                d.lay(t, win, &gfx, hand, look, now)?;
+                if d.glass.is_none() {
+                    d.wait((to.x, to.y), 1.0)?;
+                }
+                d.lay(t, win, &gfx, hand, look, Duration::MAX)?;
                 // New cards take their time, so they go ahead, and only the movement is left to be handed over with the glass
                 unsafe { t.dev.Commit()? };
                 let now = Instant::now();
@@ -445,7 +519,7 @@ impl Thumbs {
     }
     /// whether there are cards on show
     pub fn dealt(&self) -> bool {
-        self.deck.is_some()
+        self.deck.as_ref().is_some_and(|d| d.glass.is_some())
     }
     /// Take the cards away together with their glass
     pub fn fold(&mut self, glass: Option<Way>, motion: Motion) {
@@ -512,6 +586,27 @@ mod tests {
         assert!(!m.send(5.0, Some(Spring::new(20.0, 1.0)), now), "it is there");
         assert!(m.send(9.0, None, now) && way(&m) == 0, "without a spring it is there at once");
         assert!(m.send(50.0, Some(Spring::new(20.0, 1.0)), now) && way(&m) > 0);
+    }
+
+    #[test]
+    fn a_hand_from_right_to_left_is_the_same_the_other_way_round() {
+        let card = |x: f32| Card { win: x as isize, at: rect(x, 15.0, 264.0, 216.0), shot: rect(6.0, 6.0, 252.0, 157.5), face: 0, chosen: x == 15.0 };
+        let hand = Hand { cards: [15.0, 283.0].map(card).into(), round: 13.0, ring: Some((card(15.0).at, 19.0)) };
+        let other = hand.clone().mirrored(700.0);
+        assert_eq!((other.cards[0].at.x, other.cards[1].at.x), (421.0, 153.0));
+        assert_eq!(other.ring.unwrap().0, other.cards[0].at);
+        assert_eq!(other.mirrored(700.0), hand);
+    }
+
+    #[test]
+    fn cards_that_wait_fit_into_the_window() {
+        let card = |x: f32, y: f32| Card { win: 1, at: rect(x, y, 264.0, 216.0), shot: rect(6.0, 6.0, 252.0, 157.5), face: 0, chosen: false };
+        let hand = Hand { cards: [card(15.0, 15.0), card(283.0, 15.0), card(15.0, 235.0)].into(), ..Default::default() };
+        for (w, h) in [(1920.0, 147.0), (147.0, 1280.0), (300.0, 200.0)] {
+            let k = hand.within((w, h));
+            assert!(k < 1.0 && hand.cards.iter().all(|c| c.at.right() * k <= w + 0.01 && c.at.bottom() * k <= h + 0.01));
+        }
+        assert_eq!(hand.within((1920.0, 1280.0)), 1.0);
     }
 
     #[test]
