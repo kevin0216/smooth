@@ -102,6 +102,8 @@ pub mod g {
     pub const CODE: char = '\u{E943}';
     pub const UPLOAD: char = '\u{E898}';
     pub const MERGE: char = '\u{EA3C}';
+    pub const TAG: char = '\u{E8EC}';
+    pub const CHAT: char = '\u{E8BD}';
     pub const HOME: char = '\u{E80F}';
     pub const SEE: char = '\u{E7B3}';
     pub const HIDE: char = '\u{ED1A}';

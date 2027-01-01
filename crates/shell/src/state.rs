@@ -10,6 +10,7 @@ use smooth_core::date::{countdown, Date};
 use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
+use smooth_core::github::{News, Pull};
 use smooth_core::habits::Habits;
 use smooth_core::hotspot::{Access, Band, Hotspot};
 use smooth_core::i18n::{self, tr};
@@ -977,6 +978,11 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     /// who has signed in to GitHub on this computer
     pub github_account: Option<String>,
+    /// what that person is called, or else the one whose user name was typed
+    pub github_name: Option<String>,
+    /// what that person has opened, and what GitHub wants to be noticed, as soon as GitHub has said so
+    pub github_pulls: Option<Vec<Pull>>,
+    pub github_news: Option<Vec<News>>,
     pub phone: PhoneLink,
     pub update: Update,
     /// A small picture of the desktop of each screen.
@@ -1209,6 +1215,9 @@ impl State {
             refreshing: false,
             github: vec![],
             github_account: None,
+            github_name: None,
+            github_pulls: None,
+            github_news: None,
             phone: Default::default(),
             update: Update::default(),
             desktops: Default::default(),

@@ -48,7 +48,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) + FOOT }).min(max)),
-            Island::Github => (400.0, 260.0),
+            Island::Github => super::github::size(st, max),
             Island::Phone => super::phone::size(st, max),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -645,14 +645,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let user = st.github_account.as_ref().unwrap_or(&st.cfg.feeds.github);
+    let user = super::github::user(st);
     let profile = Act::Url(format!("https://github.com/{user}"));
-    if !user.is_empty() {
-        // Also the way to see whether the name is right, as long as there is nothing else.
-        let w = ui.p.measure(user, 12.5, 400) + 16.0;
-        ui.spot(rect(a.right() + 8.0 - w, a.y, w, 24.0), tr("Open profile"), 8.0, profile.clone());
-    }
-    title(ui, &mut a, "GitHub", user);
+    super::github::head(ui, &mut a, profile.clone());
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
@@ -677,8 +672,9 @@ fn github(ui: &mut Ui, mut a: Rect) {
             ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
         }
     }
-    let area = rect(a.x, a.y, a.w, 7.0 * cell);
+    let area = a.cut_top(7.0 * cell);
     ui.spot(area, tr("Open profile"), 6.0, profile).glow = None;
+    super::github::rest(ui, a);
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
@@ -840,6 +836,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Apps) {
         return more_apps(ui);
+    }
+    if *w == What::Widget(Island::Github) {
+        return super::github::body(ui);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

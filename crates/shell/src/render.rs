@@ -14,11 +14,12 @@ use smooth_core::cellular::{Carrier, Role};
 use smooth_core::charge::{Cell, Contract, Offer, Pace, Partner, Port};
 use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Order, Several, Showing, StartButton, StartSize};
-use smooth_core::date::{minutes, Date};
+use smooth_core::date::{clock, minutes, Date};
 use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::folders::Folder;
+use smooth_core::github::{self, News, Pull};
 use smooth_core::hotspot::{Access, Band, Guest, Hotspot, Obstacle};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::ics::Event;
@@ -639,6 +640,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 return Some(vec![]);
             }
             What::Island(Island::Github)
+        }
+        "github" => {
+            (st.github_pulls, st.github_news) = (Some(vec![]), Some(vec![]));
+            if value != "none" {
+                hub(st, if value == "many" { 7 } else { 3 });
+            }
+            st.github_account = Some("ada".into());
+            What::Widget(Island::Github)
         }
         "phone" | "phone-bar" => {
             st.phone = linked(value);
@@ -1338,6 +1347,36 @@ fn linked(how: &str) -> PhoneLink {
     PhoneLink { card: Card { phone: Some(p), ..Default::default() }, pictures, at, ..here }
 }
 
+/// what somebody who has signed in to GitHub finds there, with so many notifications
+fn hub(st: &mut State, news: usize) {
+    let at = |minutes: i64| {
+        let t = os::util::now() - minutes * 60;
+        format!("{}T{:0>5}Z", Date::of(t).key(), clock(self::minutes(t), true))
+    };
+    let pull = |repo: &str, number, stage, minutes, title: &str| Pull { repo: repo.into(), number, title: title.into(), made: at(minutes), stage, at: at(minutes) };
+    use github::Stage;
+    st.github_pulls = Some(vec![
+        pull("ada/engine", 42, Stage::Open, 130, "Open the valves a little earlier"),
+        pull("babbage/mill", 1843, Stage::Draft, 2 * 1440, "Keep a second copy of the numbers"),
+        pull("ada/engine", 41, Stage::Merged, 26 * 60, "Oil the gears before each run"),
+        pull("babbage/mill", 1840, Stage::Closed, 5 * 1440, "Print in red"),
+    ]);
+    let all: Vec<_> = [
+        ("PullRequest", "review_requested", "babbage/notes", 12, "Notes on the second edition"),
+        ("Issue", "mention", "ada/engine", 190, "The wheel stops at 999"),
+        ("Release", "subscribed", "babbage/mill", 3 * 1440, "Version 2"),
+        ("Discussion", "subscribed", "babbage/notes", 4 * 1440, "How long is a wheel?"),
+        ("CheckSuite", "ci_activity", "ada/engine", 5 * 1440, "Tests have failed"),
+        ("Commit", "comment", "ada/engine", 6 * 1440, "Turn the other way"),
+        ("RepositoryVulnerabilityAlert", "security_alert", "babbage/mill", 9 * 1440, "A lock that opens by itself"),
+    ]
+    .into_iter()
+    .take(news)
+    .map(|(kind, reason, repo, minutes, title)| serde_json::json!({ "subject": { "title": title, "type": kind }, "reason": reason, "updated_at": at(minutes), "repository": { "full_name": repo } }))
+    .collect();
+    st.github_news = News::read(&serde_json::Value::from(all).to_string());
+}
+
 /// A made-up day, so that every view has something to show.
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
@@ -1649,6 +1688,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
     st.found = crate::jobs::Found { t3: Some(2), claude: true, copilot: true, opencode: true, ..Default::default() };
+    st.github_name = Some("Ada Nowak".into());
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {

@@ -29,6 +29,8 @@ const AWAY: u32 = 5 * 60;
 pub struct Hub {
     /// the island tells what happens
     on: bool,
+    /// somebody is looking at its panel
+    seen: bool,
     pulls: Heard,
     news: Heard,
     /// when the notifications have changed last, in the words of GitHub
@@ -36,13 +38,16 @@ pub struct Hub {
     /// not to be asked for them before that
     again: Option<Instant>,
     pushed: Option<Instant>,
+    /// when the account was asked for last, and the whole list of notifications
+    looked: Option<Instant>,
+    listed: Option<Instant>,
 }
 
 /// whose days could be had
 pub enum Found {
     Account(Overview),
-    /// of somebody whose name was typed
-    Public(Vec<(Date, u8, u32)>),
+    /// of somebody whose user name was typed, with the full name
+    Public(Vec<(Date, u8, u32)>, Option<String>),
     Nobody,
     /// nobody could be asked
     Silence,
@@ -73,16 +78,19 @@ fn look(link: &Link, user: String, account: bool) {
         if let Some(o) = answer.as_ref().and_then(|a| a.as_ref().ok()).and_then(|a| Overview::read(&a.text)) {
             return link.send(Msg::Github(turn, Found::Account(o)));
         }
-        let found = if !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            match web::get(&format!("https://github.com/users/{user}/contributions")) {
-                Ok(t) => Found::Public(feeds::contributions(&t)),
-                Err(e) if web::missing(&e) => Found::Public(vec![]),
-                Err(_) => Found::Silence,
+        let found = match answer {
+            // Somebody has signed in, and can be asked about when GitHub is well again
+            Some(Err(_) | Ok(Answer { code: 500.., .. })) => Found::Silence,
+            _ if !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => {
+                let name = || github::full_name(&web::get(&github::person(&user)).ok()?);
+                match web::get(&format!("https://github.com/users/{user}/contributions")) {
+                    Ok(t) => Found::Public(feeds::contributions(&t), name()),
+                    Err(e) if web::missing(&e) => Found::Public(vec![], name()),
+                    Err(_) => Found::Silence,
+                }
             }
-        } else if answer.is_none() {
-            Found::Nobody
-        } else {
-            Found::Silence
+            None => Found::Nobody,
+            Some(_) => Found::Silence,
         };
         link.send(Msg::Github(turn, found));
     });
@@ -96,7 +104,7 @@ fn news(link: &Link, since: Option<String>) {
 }
 
 impl App {
-    /// Start or stop looking out for something to tell
+    /// Start or stop looking out for something to tell or to show
     pub fn demand_github(&mut self) {
         let on = self.visible && !self.game && self.st.cfg.alerts.github && self.has_github();
         if on != self.hub.on {
@@ -108,15 +116,28 @@ impl App {
                 self.after(Tick::Github, 5000);
             }
         }
+        let seen = self.visible && self.panel() == Some(&What::Widget(Island::Github));
+        if seen != self.hub.seen {
+            self.hub.seen = seen;
+            if seen {
+                // What is there is new enough for a minute. Also somebody may have signed in since
+                let minute = Duration::from_millis(MINUTE);
+                let old = |t: Option<Instant>| t.map_or_else(Instant::now, |t| t + minute);
+                self.at(Tick::Github, old(self.hub.looked));
+                // Unless GitHub wants to be left alone for longer
+                let again = self.hub.again.filter(|t| *t > Instant::now() + minute);
+                self.at(Tick::News, again.unwrap_or_else(|| old(self.hub.listed)));
+            }
+        }
     }
     fn has_github(&self) -> bool {
         self.st.cfg.bar.zone(Island::Github).is_some()
     }
     /// somebody has chosen another account, or whether there is one
     pub fn another_github(&mut self) {
-        self.hub = Hub { on: self.hub.on, ..Hub::default() };
+        self.hub = Hub { on: self.hub.on, seen: self.hub.seen, ..Hub::default() };
         self.st.github.clear();
-        self.st.github_account = None;
+        (self.st.github_account, self.st.github_name, self.st.github_pulls, self.st.github_news) = Default::default();
         self.later(Tick::Github, 0);
         if self.hub.on {
             self.later(Tick::News, 0);
@@ -128,42 +149,63 @@ impl App {
         let account = f.github_account && self.has_github();
         if account || !f.github.is_empty() {
             look(&self.link, f.github.clone(), account);
+            self.hub.looked = Some(Instant::now());
             self.after(Tick::Github, 60 * MINUTE);
+            if account && self.st.github_news.is_none() {
+                // So that the panel has them from the start, also if the island tells nothing
+                self.at(Tick::News, self.hub.again.unwrap_or_else(Instant::now));
+            }
         }
     }
     pub fn look_at_news(&mut self) {
-        if self.hub.on && self.st.cfg.feeds.github_account {
-            if util::idle_seconds() < AWAY {
-                news(&self.link, self.hub.changed.clone());
+        if !self.st.cfg.feeds.github_account || !self.has_github() {
+            return;
+        }
+        if self.hub.seen || util::idle_seconds() < AWAY {
+            // GitHub says when something new has come, but not when something was read. Only the whole list shows that
+            let since = self.hub.changed.clone().filter(|_| !self.hub.seen);
+            if since.is_none() {
+                self.hub.listed = Some(Instant::now());
             }
+            news(&self.link, since);
+        }
+        if self.hub.on || self.hub.seen {
             self.after(Tick::News, MINUTE);
         }
     }
 
     pub fn found_github(&mut self, found: Found) {
-        let mut name = None;
-        self.st.github = match found {
+        let often = self.hub.on || self.hub.seen;
+        let (mut account, mut pulls) = (None, None);
+        let (days, name) = match found {
             Found::Account(o) => {
                 if self.st.github_account.as_ref().is_some_and(|n| *n != o.login) {
-                    self.hub.pulls = Heard::default();
+                    // What was heard of before is about somebody else
+                    self.hub = Hub { on: self.hub.on, seen: self.hub.seen, looked: self.hub.looked, ..Hub::default() };
+                    self.st.github_news = None;
+                    self.later(Tick::News, 0);
                 }
-                name = Some(o.login);
-                for p in self.hub.pulls.fresh(o.pulls, |p| &p.made) {
+                for p in self.hub.pulls.fresh(o.pulls.iter().collect(), |p| &p.made) {
                     if moment(&p.made).is_some_and(|t| util::now() - t < FRESH) {
                         self.github_tells(Subject::Pull, tr("Pull request opened"), &format!("{} #{}: {}", short(&p.repo), p.number, p.title), To::Link(p.page()));
                     }
                 }
-                if self.hub.on {
+                if often {
                     let soon = self.hub.pushed.is_some_and(|t| t.elapsed() < SOON);
                     self.after(Tick::Github, if soon { MINUTE } else { 5 * MINUTE });
                 }
-                o.days
+                (account, pulls) = (Some(o.login), Some(o.pulls));
+                (o.days, o.name)
             }
-            Found::Public(days) => days,
-            Found::Nobody => vec![],
-            Found::Silence => return self.later(Tick::Github, if self.hub.on { 5 } else { 60 } * MINUTE),
+            // Those without an account may not ask often. A name that was told once stays
+            Found::Public(days, name) => (days, name.or(self.st.github_name.take().filter(|_| self.st.github_account.is_none()))),
+            Found::Nobody => Default::default(),
+            Found::Silence => return self.later(Tick::Github, if often { 5 } else { 60 } * MINUTE),
         };
-        self.st.github_account = name;
+        if account.is_none() {
+            self.st.github_news = None;
+        }
+        (self.st.github, self.st.github_name, self.st.github_account, self.st.github_pulls) = (days, name, account, pulls);
         self.dirty |= topic::GITHUB;
     }
     pub fn found_news(&mut self, answer: Option<Answer>) {
@@ -172,12 +214,14 @@ impl App {
             // Nobody has signed in, or not for this
             _ => 60 * 60,
         };
-        self.hub.again = Some(Instant::now() + Duration::from_secs(wait));
-        if self.hub.on {
+        self.hub.again = answer.is_some().then(|| Instant::now() + Duration::from_secs(wait));
+        if self.hub.on || self.hub.seen {
             self.later(Tick::News, wait * 1000);
         }
         let Some((a, all)) = answer.filter(|a| a.code == 200).and_then(|a| News::read(&a.text).map(|n| (a, n))) else { return };
         self.hub.changed = a.changed;
+        self.st.github_news = Some(all.clone());
+        self.dirty |= topic::GITHUB;
         match &self.hub.news.fresh(all, |n| &n.at)[..] {
             [] => {}
             [n] => {
