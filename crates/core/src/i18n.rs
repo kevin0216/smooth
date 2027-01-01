@@ -573,6 +573,24 @@ pub fn weekday_and_day(w: usize, day: &str, month: &str) -> String {
     let day = if day == "1" { first_day() } else { day };
     current().head().long_date.replace("{weekday}", weekday(w)).replace("{day}", day).replace("{month}", month)
 }
+/// `December 24th` / `24 grudnia`: without the weekday, to stand in a sentence
+pub fn day_and_month(d: crate::date::Date) -> String {
+    day_in_month(&d.d.to_string(), name(|c| &c.months, (d.m.max(1) as usize - 1) % 12))
+}
+/// The same with the day and the month of another calendar
+pub fn day_in_month(day: &str, month: &str) -> String {
+    let ending = match day.as_bytes() {
+        _ if language_code() != "en" => "",
+        [b'1', _] => "th",
+        [.., b'1'] => "st",
+        [.., b'2'] => "nd",
+        [.., b'3'] => "rd",
+        _ => "th",
+    };
+    let day = if day == "1" { first_day() } else { day };
+    let form = current().head().long_date.replace("{weekday}", "");
+    form.trim_matches([' ', ',', '،']).replace("{day}", &format!("{day}{ending}")).replace("{month}", month)
+}
 
 pub fn span(secs: i64) -> String {
     duration_units(crate::date::span(secs))
@@ -779,6 +797,40 @@ mod tests {
         assert_eq!(crate::calendars::Day::read("1|rajab|rajab|1448|1 rajab|1/7/1448").unwrap().full, "1er rajab");
         assert_eq!(weekday_and_day(4, "1", "farvardin"), "vendredi 1er farvardin");
         set_language("en");
+    }
+    #[test]
+    fn a_day_can_stand_in_a_sentence() {
+        let _g = alone();
+        let day = |d: u8| day_and_month(crate::date::Date::new(2026, 12, d));
+        set_language("en");
+        assert_eq!([1, 2, 3, 4, 11, 12, 13].map(day), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th"].map(|d| format!("December {d}")));
+        assert_eq!([21, 22, 23, 30, 31].map(day), ["21st", "22nd", "23rd", "30th", "31st"].map(|d| format!("December {d}")));
+        for (code, first, last) in [
+            ("de", "1. Dezember", "30. Dezember"),
+            ("fr", "1er décembre", "30 décembre"),
+            ("da", "den 1. december", "den 30. december"),
+            ("lt", "gruodžio 1 d.", "gruodžio 30 d."),
+            ("hu", "december 1.", "december 30."),
+            ("ja", "12月1日", "12月30日"),
+            ("th", "วันที่ 1 ธันวาคม", "วันที่ 30 ธันวาคม"),
+            ("ar", "1 ديسمبر", "30 ديسمبر"),
+        ] {
+            set_language(code);
+            assert_eq!([1, 30].map(day), [first, last], "{code}");
+        }
+        assert_eq!(day_in_month("9", "دی"), "9 دی");
+        // Each language puts it into a sentence of its own
+        for l in LOCALES.iter() {
+            set_language(l.code);
+            for n in [0, 1, 2, 3, 5, 11, 21, 100] {
+                let (day, text) = (day(30), crate::github::on_day(n, &day(30)));
+                let rest = text.replacen(&day, "", 1);
+                assert!(rest.len() < text.len() && !rest.contains(['{', '}']) && !text.contains("..") && !text.contains("  "), "{}: {text}", l.code);
+                assert!(n < 3 || rest.contains(&n.to_string()), "{}: {text}", l.code);
+            }
+        }
+        set_language("en");
+        assert_eq!([0, 1, 3].map(|n| crate::github::on_day(n, &day(30))), ["No contributions", "1 contribution", "3 contributions"].map(|n| format!("{n} on December 30th.")));
     }
     #[test]
     fn catalogs_are_whole() {

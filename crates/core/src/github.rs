@@ -1,6 +1,6 @@
 //! What GitHub tells about the account that other programs have signed in with on this computer. It is only asked, nothing is changed there.
 use crate::date::{moment, Date, DAY};
-use crate::i18n::tr;
+use crate::i18n::{plural, tr};
 use serde_json::{json, Value};
 
 /// the only place that ever gets to see the token
@@ -80,7 +80,7 @@ impl Overview {
                  open:pullRequests(first:30,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{...pull}}\
                  closed:pullRequests(first:30,states:[CLOSED,MERGED],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{...pull}}}}\
                  fragment pull on PullRequest{number title state isDraft createdAt updatedAt closedAt repository{nameWithOwner}}";
-        (format!("{API}graphql"), json!({ "query": q }).to_string())
+        (graphql(), json!({ "query": q }).to_string())
     }
     pub fn read(text: &str) -> Option<Overview> {
         let v: Value = serde_json::from_str(text).ok()?;
@@ -110,6 +110,83 @@ impl Overview {
         days.sort();
         Some(Overview { login: me["login"].as_str()?.into(), name: name(&me["name"]), days, pulls: all })
     }
+}
+
+fn graphql() -> String {
+    format!("{API}graphql")
+}
+
+/// What somebody has done on a day. GitHub also counts other things, such as a new repository
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Kinds {
+    pub commits: u32,
+    pub pulls: u32,
+    pub issues: u32,
+    pub reviews: u32,
+}
+impl Kinds {
+    /// Where to ask for some days of the account, and what. GitHub takes the dates as they are written, and goes by the clock of whoever
+    /// did something, as in the graph
+    pub fn question(days: &[Date]) -> (String, String) {
+        let day = |d: &Date| {
+            let day = d.key();
+            format!("d{}:contributionsCollection(from:\"{day}T00:00:00Z\",to:\"{day}T23:59:59Z\"){{...kinds}}", day.replace('-', "_"))
+        };
+        let days: Vec<_> = days.iter().map(day).collect();
+        let kinds = "totalCommitContributions totalPullRequestContributions totalIssueContributions totalPullRequestReviewContributions";
+        let q = format!("{{viewer{{login {}}}}}fragment kinds on ContributionsCollection{{{kinds}}}", days.join(" "));
+        (graphql(), json!({ "query": q }).to_string())
+    }
+    /// The days there is an answer for, if that is about the same account
+    pub fn read(text: &str, login: &str) -> Vec<(Date, Kinds)> {
+        let v: Value = serde_json::from_str(text).unwrap_or_default();
+        let day = |(name, d): (&String, &Value)| {
+            let n = |kind: &str| u32::try_from(d[format!("total{kind}Contributions")].as_u64()?).ok();
+            let day = Date::parse(&name.strip_prefix('d')?.replace('_', "-"))?;
+            Some((day, Kinds { commits: n("Commit")?, pulls: n("PullRequest")?, issues: n("Issue")?, reviews: n("PullRequestReview")? }))
+        };
+        let me = v.pointer("/data/viewer").filter(|me| me["login"] == login).and_then(Value::as_object);
+        me.into_iter().flatten().filter_map(day).collect()
+    }
+    /// The same from the page of a day, which everybody may see. `None` if nothing on it looks like one
+    pub fn on_page(html: &str) -> Option<Kinds> {
+        let (mut all, mut any) = (Kinds::default(), false);
+        for part in html.split("TimelineItem-body").skip(1) {
+            any = true;
+            // "Created 7 commits in", "Opened 3 other pull requests in", "Opened their first issue on"
+            let mut words = words(part);
+            let did = words.next();
+            let n = match words.next().unwrap_or_default() {
+                "a" | "an" | "their" => 1,
+                n => n.replace(',', "").parse().unwrap_or(0),
+            };
+            let kind = match words.find(|w| !matches!(*w, "other" | "first")) {
+                Some("commit" | "commits") => &mut all.commits,
+                Some("pull") if did == Some("Reviewed") => &mut all.reviews,
+                Some("pull") => &mut all.pulls,
+                Some("issue" | "issues") => &mut all.issues,
+                _ => continue,
+            };
+            *kind = kind.saturating_add(n);
+        }
+        any.then_some(all)
+    }
+    pub fn sum(&self) -> u32 {
+        [self.commits, self.pulls, self.issues, self.reviews].into_iter().fold(0, u32::saturating_add)
+    }
+}
+/// what there is to read on a page
+fn words(html: &str) -> impl Iterator<Item = &str> {
+    html.split('<').flat_map(|p| p.rsplit_once('>').map_or(p, |p| p.1).split_whitespace())
+}
+/// the page with what somebody has done on a day
+pub fn day_page(user: &str, day: Date) -> String {
+    format!("{PAGE}{user}?tab=overview&from={0}&to={0}", day.key())
+}
+/// "3 contributions on December 30th."
+pub fn on_day(n: u32, day: &str) -> String {
+    let text = if n == 0 { tr("No contributions on {date}.").into() } else { plural(n.into(), "contribution on {date}.", "contributions on {date}.") };
+    text.replace("{date}", day)
 }
 
 /// where everybody may ask about somebody
@@ -264,6 +341,39 @@ mod tests {
         );
         assert_eq!(o.pulls[0].page(), "https://github.com/ada/engine/pull/7");
         assert_eq!(Overview::read(r#"{"data":null,"errors":[{"message":"no"}]}"#), None);
+    }
+
+    #[test]
+    fn an_account_tells_what_was_done_on_a_day() {
+        let days = [Date::new(2026, 12, 30), Date::new(2026, 1, 2)];
+        let (at, q) = Kinds::question(&days);
+        let q = serde_json::from_str::<Value>(&q).unwrap()["query"].as_str().unwrap().to_string();
+        assert!(at == "https://api.github.com/graphql" && q.matches('{').count() == q.matches('}').count());
+        assert!(q.contains(r#"d2026_12_30:contributionsCollection(from:"2026-12-30T00:00:00Z",to:"2026-12-30T23:59:59Z"){...kinds} d2026_01_02:"#), "{q}");
+        let names = ["totalCommitContributions", "totalPullRequestContributions", "totalIssueContributions", "totalPullRequestReviewContributions"];
+        assert!(names.iter().all(|n| q.contains(n)));
+        let day = |all: [u32; 4]| names.into_iter().zip(all).collect::<Value>();
+        let all = json!({"data": {"viewer": {"login": "ada", "d2026_12_30": day([2, 1, 0, 4]), "d2026_01_02": null, "d2026_13_45": day([1, 0, 0, 0])}}}).to_string();
+        let found = Kinds::read(&all, "ada");
+        assert_eq!(found, [(days[0], Kinds { commits: 2, pulls: 1, issues: 0, reviews: 4 })], "GitHub has said nothing about the other one");
+        assert_eq!(found[0].1.sum(), 7);
+        assert!(Kinds::read(&all, "grace").is_empty(), "somebody else has signed in since");
+        assert!(Kinds::read(r#"{"data":null,"errors":[{"message":"Resource limits for this query exceeded."}]}"#, "ada").is_empty());
+    }
+
+    #[test]
+    fn the_page_of_a_day_tells_what_was_done_on_it() {
+        let page = |all: &[&str]| all.iter().map(|t| format!("<div class=\"TimelineItem-body\">\n <summary><span class=\"f4\" title=\"a > b\">{t}</span>\n")).collect::<String>();
+        let kinds = |all: &[&str]| Kinds::on_page(&page(all)).map(|k| [k.commits, k.pulls, k.issues, k.reviews]);
+        assert_eq!(kinds(&["Created 1,234\n commits in <a>2 repositories</a>", "Created 1 repository"]), Some([1234, 0, 0, 0]));
+        assert_eq!(
+            kinds(&["Created a pull request in <a>ada/engine</a> that received 2 comments", "Opened 3 other pull requests in 2 repositories", "Opened their first pull request on GitHub in"]),
+            Some([0, 5, 0, 0])
+        );
+        assert_eq!(kinds(&["Created an issue in ada/engine", "Opened 6 issues in 4 repositories", "Opened 1 other issue in", "Reviewed 11 pull requests in"]), Some([0, 0, 8, 11]));
+        assert_eq!(kinds(&["Joined GitHub", "32 contributions in private repositories", "Started 1 discussion in", ""]), Some([0; 4]), "none of these is one of the kinds");
+        assert_eq!(kinds(&[]), None);
+        assert_eq!(day_page("ada", Date::new(2026, 12, 30)), "https://github.com/ada?tab=overview&from=2026-12-30&to=2026-12-30");
     }
 
     #[test]
