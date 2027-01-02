@@ -71,10 +71,17 @@ pub struct Answer {
 }
 /// The same with a text of any kind, and only for what has changed `since` then
 pub fn converse(url: &str, pass: Option<&str>, tell: Option<(&str, &str)>, since: Option<&str>) -> Result<Answer> {
+    exchange(if tell.is_some() { w!("POST") } else { w!("GET") }, url, pass, tell, since)
+}
+/// Has a server put this text, which is JSON, in the place of what is there, or without a text remove that
+pub fn change(url: &str, pass: &str, to: Option<&str>) -> Result<Answer> {
+    exchange(if to.is_some() { w!("PUT") } else { w!("DELETE") }, url, Some(pass), to.map(|t| ("application/json", t)), None)
+}
+fn exchange(verb: PCWSTR, url: &str, pass: Option<&str>, tell: Option<(&str, &str)>, since: Option<&str>) -> Result<Answer> {
     if pass.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_graphic())) || since.is_some_and(|s| !s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')) {
         return Err(E_INVALIDARG.into());
     }
-    let r = Request::new(url, if tell.is_some() { w!("POST") } else { w!("GET") })?;
+    let r = Request::new(url, verb)?;
     unsafe { WinHttpSetOption(Some(r.request.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))? };
     let headers = [("Authorization: Bearer", pass), ("Content-Type:", tell.map(|t| t.0)), ("If-Modified-Since:", since)];
     let headers: String = headers.iter().filter_map(|(k, v)| Some(format!("{k} {}\r\n", (*v)?))).collect();
@@ -196,6 +203,7 @@ mod tests {
         assert!(ask("http://example.com/a", Some("a"), None).is_err());
         assert!(ask("https://example.com/a", Some("a\r\nCookie: b"), None).is_err(), "nothing else gets in with a pass");
         assert!(converse("https://example.com/a", None, None, Some("Wed\r\nCookie: b")).is_err());
+        assert!(change("http://example.com/a", "a", None).is_err() && change("https://example.com/a", "a\r\nCookie: b", Some("{}")).is_err());
     }
     #[test]
     #[ignore = "goes online"]
