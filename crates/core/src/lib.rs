@@ -53,6 +53,7 @@ pub mod stash;
 pub mod stats;
 pub mod store;
 pub mod tasks;
+pub mod tether;
 pub mod thunderbolt;
 pub mod toast;
 pub mod tools;
