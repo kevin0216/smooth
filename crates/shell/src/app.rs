@@ -3515,7 +3515,7 @@ impl App {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
         let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
         let microphones = has(Tile::Microphones);
-        let net = net::Watch { vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))) };
+        let net = net::Watch { vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))), networks: matches!(panel, Some(What::Quick(Quick::Wifi))) };
         if std::mem::replace(&mut self.microphones, microphones) != microphones {
             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
         }

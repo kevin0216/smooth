@@ -1,11 +1,12 @@
 //! Connection, Wi-Fi networks, Bluetooth, mobile data, airplane mode.
 use crate::util::answer;
 use crate::vpn::{self, Vpn};
-use crate::{headset, Post};
+use crate::{headset, tether, Post};
 pub use smooth_core::bluetooth::Bluetooth;
 use smooth_core::bluetooth::{devices, kind, Level, Paired};
 use smooth_core::hush::{out, Hush};
 use smooth_core::mobile::{sum_up, Line, Mobile};
+pub use smooth_core::tether::{State as Tethering, Tether};
 use smooth_core::wifi::{self, Login, Method};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -91,6 +92,8 @@ pub struct Net {
     pub joining: Option<Joining>,
     /// The network that could not be joined last time.
     pub failed: Option<String>,
+    /// hotspots of linked phones, which are as new as the last look at the list
+    pub tethers: Vec<Tether>,
     pub devices: Vec<Bluetooth>,
     /// What they have not done yet, or not at all.
     pub asked: Vec<Asked>,
@@ -165,6 +168,8 @@ impl Seen {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Watch {
     pub vpn: bool,
+    /// the networks around, for the sake of the phones among them
+    pub networks: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -200,6 +205,11 @@ pub enum Cmd {
     Disconnect,
     /// Drop what Windows has saved about this network, and leave it.
     Forget(String),
+    Tethers(Vec<Tether>),
+    /// have a phone switch its hotspot on, and join it
+    Tether(u128),
+    /// leave it again
+    Untether,
 }
 
 fn radios() -> Vec<Radio> {
@@ -809,6 +819,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         let mut pending: Option<Scan> = None;
         let mut join: Option<Join> = None;
         let (mut asking, may_ask) = (false, Arc::new(AtomicBool::new(false)));
+        let (mut phones, mut looks) = (None::<Sender<tether::Cmd>>, false);
         let mut last = None;
         let mut attempts = Attempts::default();
         let mut cmd = Cmd::Refresh;
@@ -887,6 +898,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     }
                 }
                 Cmd::Connect(ssid, login) => {
+                    tell(&phones, tether::Cmd::Never);
                     net.join(&ssid);
                     join.take().into_iter().for_each(Join::undo);
                     let n = attempts.begin(&ssid);
@@ -964,6 +976,20 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     }
                     later(&own, Duration::from_secs(1), Cmd::Scan);
                 }
+                Cmd::Tethers(all) => {
+                    let used = |all: &[Tether]| all.iter().any(|t| t.state == Tethering::Joined);
+                    if used(&all) != used(&net.tethers) {
+                        // The networks say which of them is in use as well
+                        (pending, scan) = (None, true);
+                    }
+                    net.tethers = all;
+                }
+                Cmd::Tether(id) => {
+                    (net.joining, net.failed) = (None, None);
+                    join.take().into_iter().for_each(Join::undo);
+                    tell(&phones, tether::Cmd::Join(id));
+                }
+                Cmd::Untether => tell(&phones, tether::Cmd::Leave),
                 _ => {}
             }
             // Another one may have come, and one that was gone for a moment is another one, too. Those from before are kept
@@ -1006,6 +1032,20 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 }
             }
             net.scanning = pending.is_some() || (asking && !may_ask.load(Relaxed));
+            // Somebody has allowed us to see the networks by then, so Windows has no reason to ask again
+            let look = watch.networks && net.wifi == Some(true) && may_ask.load(Relaxed) && !net.blocked;
+            if look && phones.is_none() && tether::offered() {
+                let own = own.clone();
+                (phones, looks) = (Some(tether::start(move |all| drop(own.send(Cmd::Tethers(all))))), false);
+            }
+            if look != std::mem::replace(&mut looks, look) {
+                tell(&phones, tether::Cmd::Watch(look));
+            } else if look && scan {
+                tell(&phones, tether::Cmd::Look);
+            }
+            if net.wifi != Some(true) {
+                net.tethers.clear();
+            }
             if net.bluetooth != Some(true) {
                 net.listed(vec![]);
             } else if devices {
@@ -1025,6 +1065,12 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         }
     });
     tx
+}
+/// pass it on to whoever looks after the phones, if there are any
+fn tell(phones: &Option<Sender<tether::Cmd>>, c: tether::Cmd) {
+    if let Some(p) = phones {
+        let _ = p.send(c);
+    }
 }
 fn later(tx: &Sender<Cmd>, wait: Duration, c: Cmd) {
     let tx = tx.clone();
