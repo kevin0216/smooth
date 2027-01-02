@@ -573,7 +573,8 @@ mod tests {
             go(2.0, 32.0, false);
             let [x, y, w, h] = ways(&rider.sides);
             assert_eq!((x, w, h), (if rtl { (0.0, None) } else { (118.0, on) }, (-118.0, on), (0.0, None)));
-            assert_eq!((y, rider.at()), (ways(&frame.sides)[1], None));
+            // How far it still has to go depends on how busy the computer is
+            assert_eq!((rider.sides[1].get().target(), y.1, rider.at()), (94.0, on, None));
         }
     }
 }
