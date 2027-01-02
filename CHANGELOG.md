@@ -59,6 +59,7 @@ those who use Smooth: what they will notice, in plain words.
   its voltages, the one in use, and whether it is slower than your computer could charge.
 - On computers with Thunderbolt or USB4, there is a button with a bolt at the lower edge of quick settings. It has a colour while something is
   connected. A click shows each device with its speed and version, and tells about the controller and its driver.
+  The button can be switched off under Settings → Quick settings.
 - Search has a calculator, a dictionary and a file finder. Click their buttons at the end of the search field, or begin with `=`, `define` or
   `?`: `= 1250*(12+3)`, `define harbour`, `? *.pdf`. The calculator shows the result while you type. The dictionary is Wiktionary, which explains
   words of many languages in English, and is only asked when you look a word up. The file finder goes through all drives, also where Windows

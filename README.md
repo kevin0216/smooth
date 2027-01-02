@@ -116,7 +116,7 @@ While a USB stick, a card or an external disk is plugged in, it has a line there
 The headphones or speakers beside the volume are a button that changes where the sound goes.
 A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. If hardly anything reaches the
 battery although it is plugged in, the bar says so, and the bolt in the battery flashes in yellow. On computers with Thunderbolt or USB4, the
-bolt in the same row shows the controller and what is connected to it.
+bolt in the same row shows the controller and what is connected to it. It can be switched off under *Settings → Quick settings*.
 
 The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what you do not need can be hidden,
 all under *Settings → Islands*.
