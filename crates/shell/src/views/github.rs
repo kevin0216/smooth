@@ -3,10 +3,10 @@ use super::bar::{level_color, utc};
 use super::home::ago;
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::painter::Shared;
+use smooth_compose::painter::{Painter, Shared};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::date::{moment, Date};
-use smooth_core::github::{on_day, News, Pull, Stage};
+use smooth_core::github::{on_day, Deed, News, Pull, Stage};
 use smooth_core::i18n::{comma, pair, tr};
 use smooth_core::{rect, Rect};
 
@@ -24,6 +24,11 @@ const NOTHING: f32 = 24.0;
 const MOST: f32 = 400.0;
 /// how far the light under the pointer goes beyond what is in a row
 const EDGE: f32 = 8.0;
+/// each of the buttons on a notification, what is between two of them, all three, and how round they are
+const BUTTON: f32 = 28.0;
+const BETWEEN: f32 = 4.0;
+const BUTTONS: f32 = 3.0 * BUTTON + 2.0 * BETWEEN;
+const ROUND: f32 = 8.0;
 /// so many weeks are in the graph, and so much is between two days
 const WEEKS: i64 = 24;
 const GAP: f32 = 3.0;
@@ -49,7 +54,9 @@ struct Row<'a> {
     /// how it is, or why it is there
     word: &'static str,
     at: &'a str,
-    to: String,
+    to: Act,
+    /// the id of a notification, and whether that is kept
+    news: Option<(&'a str, bool)>,
 }
 /// what GitHub paints merged ones with
 fn merged(c: &Palette) -> Color {
@@ -66,9 +73,9 @@ fn pull<'a>(p: &'a Pull, c: &Palette) -> Row<'a> {
         Stage::Merged => (tr("Merged"), merged(c)),
         Stage::Closed => (tr("Closed"), c.bad),
     };
-    Row { glyph: Some(g::MERGE), col, title: &p.title, repo: &p.repo, number: Some(p.number), word, at: &p.at, to: p.page() }
+    Row { glyph: Some(g::MERGE), col, title: &p.title, repo: &p.repo, number: Some(p.number), word, at: &p.at, to: Act::Url(p.page()), news: None }
 }
-fn news<'a>(n: &'a News, c: &Palette) -> Row<'a> {
+fn news<'a>(n: &'a News, kept: bool, c: &Palette) -> Row<'a> {
     let glyph = Some(match n.kind.as_str() {
         "PullRequest" => g::MERGE,
         "Release" => g::TAG,
@@ -78,7 +85,7 @@ fn news<'a>(n: &'a News, c: &Palette) -> Row<'a> {
         _ => g::BELL,
     });
     let glyph = glyph.filter(|_| n.kind != "Issue");
-    Row { glyph, col: c.accent, title: &n.title, repo: &n.repo, number: None, word: n.why(), at: &n.at, to: n.page.clone() }
+    Row { glyph, col: c.accent, title: &n.title, repo: &n.repo, number: None, word: n.why(), at: &n.at, to: Act::News(n.id.clone(), Deed::Open), news: Some((&n.id, kept)) }
 }
 /// Those of somebody who has signed in. What GitHub has not said anything about is no empty list
 fn lists(st: &State) -> Vec<List<'_>> {
@@ -89,8 +96,8 @@ fn lists(st: &State) -> Vec<List<'_>> {
         more: Pull::all(),
         rows: all.iter().filter(|p| p.counts(now)).map(|p| pull(p, c)).collect(),
     });
-    let told = st.github_news.iter().filter(|_| st.github_account.is_some());
-    let told = told.map(|all| List { name: tr("Notifications"), none: tr("No notifications"), more: News::all(), rows: all.iter().map(|n| news(n, c)).collect() });
+    let told = st.github_list().into_iter();
+    let told = told.map(|all| List { name: tr("Notifications"), none: tr("No notifications"), more: News::all(), rows: all.into_iter().map(|(n, kept)| news(n, kept, c)).collect() });
     pulls.chain(told).collect()
 }
 fn height(all: &[List]) -> f32 {
@@ -245,19 +252,59 @@ fn row(ui: &mut Ui, r: Rect, x: Row) {
         }
     }
     q.cut_left(11.0);
+    let mut buttons = rect(q.right() - BUTTONS, r.cy() - BUTTON / 2.0, BUTTONS, BUTTON);
+    let beside = q.w - BUTTONS - 10.0;
+    let (kept, out) = x.news.map_or((false, false), |(id, kept)| (kept, ui.st.github_at.iter().flatten().any(|at| at == id)));
+    if out {
+        q.w = beside;
+    }
     let (mut top, below) = (rect(q.x, q.y + 4.0, q.w, 19.0), rect(q.x, q.y + 23.0, q.w, 17.0));
-    ui.right(&when, top.cut_right(ui.p.measure(&when, 11.5, 400) + 4.0), 11.5, 400, c.faint);
-    top.cut_right(8.0);
+    if !out {
+        ui.right(&when, top.cut_right(ui.p.measure(&when, 11.5, 400) + 4.0), 11.5, 400, c.faint);
+        if kept {
+            top.cut_right(5.0);
+            ribbon(ui.p, top.cut_right(9.0), 11.0, true, c.accent);
+        }
+        top.cut_right(8.0);
+    }
     let (full, short) = (about(x.repo), about(x.repo.rsplit('/').next().unwrap_or_default()));
     ui.p.verbatim(|| {
         ui.text(x.title, top, 13.0, 600, c.text);
         // Without the owner, if there is no room for both
         ui.text(if ui.p.measure(&full, 12.0, 400) < below.w { &full } else { &short }, below, 12.0, 400, c.dim);
     });
-    let cut = ui.p.measure(x.title, 13.0, 600) > top.w;
-    let s = ui.spot(r.inset(0.0, 1.0), &aloud(x.title, &full), 12.0, Act::Url(x.to));
+    // It has less room as soon as somebody points at it
+    let cut = ui.p.measure(x.title, 13.0, 600) > if x.news.is_some() { top.w.min(beside) } else { top.w };
+    let s = ui.spot(r.inset(0.0, 1.0), &aloud(x.title, &full), 12.0, x.to);
     s.detail = when;
     s.tip = cut.then(|| x.title.into());
+    let Some((id, kept)) = x.news else { return };
+    let keep = if kept { tr("Remove from saved") } else { tr("Save on this PC") };
+    for (deed, name) in [(Deed::Done, tr("Mark as done")), (Deed::Unsubscribe, tr("Unsubscribe")), (Deed::Keep, keep)] {
+        let b = buttons.cut_left(BUTTON);
+        buttons.cut_left(BETWEEN);
+        if out {
+            ui.plate(b, ROUND, c.track);
+            ui.p.stroke(b, ROUND, 1.0, c.line);
+            match deed {
+                Deed::Done => ui.p.icon(g::CHECK, b, 14.0, c.text),
+                Deed::Unsubscribe => ui.p.icon(g::SILENT, b, 14.0, c.text),
+                _ => ribbon(ui.p, b, 14.0, kept, if kept { c.accent } else { c.text }),
+            }
+        }
+        // They come right after their row, also for somebody who cannot see them
+        let s = ui.spot(b, &pair(name, x.title), ROUND, Act::News(id.into(), deed));
+        (s.tip, s.unseen) = (Some(name.into()), !out);
+    }
+}
+/// the ribbon that marks a page in a book. There is no such glyph
+fn ribbon(p: &Painter, r: Rect, size: f32, full: bool, col: Color) {
+    let k = size / 14.0;
+    let all = [(-4.5, -4.6), (-3.5, -5.6), (3.5, -5.6), (4.5, -4.6), (4.5, 5.6), (0.0, 2.3), (-4.5, 5.6), (-4.5, -4.6)].map(|(x, y)| (r.cx() + x * k, r.cy() + y * k));
+    if full {
+        p.shape(&all, col);
+    }
+    p.line(&all, 1.1 * k, col);
 }
 
 #[cfg(test)]
@@ -303,7 +350,8 @@ mod tests {
             let st = ada((1..=pulls).map(|n| pull(n, Stage::Open, 30)).collect(), news);
             let ((w, h), out, rows) = shown(&easel, &st, high);
             let (r, all) = out.body.unwrap();
-            assert_eq!(rows.len() as u64, 2 + pulls + news as u64, "the two headings lead somewhere too");
+            let (buttons, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|s| s.unseen);
+            assert_eq!((rows.len() as u64, buttons.len()), (2 + pulls + news as u64, 3 * news), "the two headings lead somewhere too");
             assert!(rows.windows(2).all(|x| x[0].r.bottom() <= x[1].r.y) && rows.iter().all(|s| s.r.x >= 0.0 && s.r.right() <= r.w && s.r.bottom() <= all));
             assert!(r.y > out.spots.iter().map(|s| s.r.bottom()).fold(0.0, f32::max) && r.x >= 0.0 && r.right() <= w && r.bottom() < h - 16.0, "{r:?}");
             // It scrolls only if there is more than fits, and then nobody sees a part of the panel that is empty
@@ -316,14 +364,61 @@ mod tests {
     #[test]
     fn each_row_leads_to_its_page() {
         let easel = Easel::new();
-        let (_, out, rows) = shown(&easel, &ada(vec![pull(7, Stage::Open, 40), pull(6, Stage::Draft, 9), pull(5, Stage::Merged, 2)], 1), 1000.0);
-        let to = |s: &Spot| if let Act::Url(u) = &s.act { u.trim_start_matches("https://github.com/").to_string() } else { String::new() };
+        let st = ada(vec![pull(7, Stage::Open, 40), pull(6, Stage::Draft, 9), pull(5, Stage::Merged, 2)], 1);
+        let (_, out, mut rows) = shown(&easel, &st, 1000.0);
+        rows.retain(|s| !s.unseen);
+        let page = |id: &String| st.github_list().unwrap().into_iter().find(|n| n.0.id == *id).unwrap().0.page.clone();
+        let to = |s: &Spot| match &s.act {
+            Act::Url(u) => u.clone(),
+            Act::News(id, Deed::Open) => page(id),
+            _ => String::new(),
+        };
+        let to = |s: &Spot| to(s).trim_start_matches("https://github.com/").to_string();
         assert_eq!(rows.iter().map(to).collect::<Vec<_>>(), ["pulls", "ada/engine/pull/7", "ada/engine/pull/6", "ada/engine/pull/5", "notifications", "ada/notes/releases"]);
         assert_eq!(
             rows.iter().map(|s| (s.label.as_str(), s.detail.as_str())).collect::<Vec<_>>()[1..4],
             [("Faster. ada/engine #7", "40 days"), ("Faster. ada/engine #6 · Draft", "9 days"), ("Faster. ada/engine #5 · Merged", "2 days")]
         );
         assert_eq!((to(&out.spots[0]), out.spots[0].detail.as_str()), ("ada".into(), "Ada Nowak. ada"));
+    }
+
+    #[test]
+    fn a_notification_has_its_buttons_out_while_somebody_is_on_it() {
+        let easel = Easel::new();
+        let mut st = ada(vec![pull(7, Stage::Open, 40)], 3);
+        st.github_kept.turn("ada", &st.github_news.as_ref().unwrap()[2].clone());
+        for at in [[None, None], [Some("2"), None], [None, Some("2")], [Some("1"), Some("3")], [Some("4"), None]] {
+            st.github_at = at.map(|a| a.map(String::from));
+            let (_, out, all) = shown(&easel, &st, 1000.0);
+            let all = &all[3..];
+            assert_eq!(all.len(), 12);
+            for (row, id) in all.chunks(4).zip(["1", "2", "3"]) {
+                let [r, buttons @ ..] = row else { unreachable!() };
+                assert!(row.iter().zip([Deed::Open, Deed::Done, Deed::Unsubscribe, Deed::Keep]).all(|(s, d)| matches!(&s.act, Act::News(of, deed) if of == id && *deed == d)));
+                assert!(!r.unseen && buttons.iter().all(|b| b.unseen != at.contains(&Some(id))), "{id} {at:?}");
+                assert!(buttons.iter().all(|b| b.r.x > r.r.cx() && b.r.right() < r.r.right() && b.r.y > r.r.y && b.r.bottom() < r.r.bottom()));
+                assert!(buttons.windows(2).all(|b| b[0].r.right() < b[1].r.x));
+                let keep = if id == "3" { "Remove from saved" } else { "Save on this PC" };
+                assert!(buttons.iter().zip(["Mark as done", "Unsubscribe", keep]).all(|(b, name)| b.label == format!("{name}: Notes") && b.tip.as_deref() == Some(name)));
+            }
+            assert!(out.spots.iter().all(|s| !s.unseen));
+        }
+    }
+
+    #[test]
+    fn what_is_kept_is_there_without_github() {
+        let easel = Easel::new();
+        let mut st = ada(vec![], 2);
+        let all = st.github_news.take().unwrap();
+        let rows = |st: &State| shown(&easel, st, 1000.0).2.iter().filter(|s| matches!(s.act, Act::News(_, Deed::Open))).count();
+        assert_eq!(rows(&st), 0);
+        st.github_kept.turn("ada", &all[1]);
+        assert_eq!(rows(&st), 1);
+        st.github_gone.insert("2".into(), all[1].at.clone());
+        assert_eq!(rows(&st), 0, "it is done");
+        st.github_gone.clear();
+        st.github_account = Some("grace".into());
+        assert_eq!(rows(&st), 0, "that is somebody else's");
     }
 
     #[test]

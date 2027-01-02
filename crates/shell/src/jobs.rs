@@ -152,6 +152,8 @@ pub enum Msg {
     Github(u64, crate::github::Found),
     /// the days GitHub was asked about, with how much was done on each, and what it was for those there is an answer for
     Days(u64, Vec<(Date, u32)>, Vec<(Date, Kinds)>),
+    /// The notification with this id is done for that account of GitHub, or why not
+    Settled(String, String, Result<(), String>),
     /// what GitHub answers when it is asked for notifications, if somebody has signed in
     News(Option<os::web::Answer>),
     /// what Git has done in the repositories here

@@ -1362,10 +1362,10 @@ impl Page {
         for (b, place) in [(&self.body, Place::Body as fn(usize) -> Place), (&self.day, Place::Day)] {
             if let Some(b) = b.as_ref().filter(|b| b.area.contains(x, y)) {
                 let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);
-                return b.out.spots.iter().rposition(|s| s.r.contains(bx, by)).map(place);
+                return b.out.spots.iter().rposition(|s| !s.unseen && s.r.contains(bx, by)).map(place);
             }
         }
-        self.out.spots.iter().rposition(|s| s.r.contains(x, y)).map(Place::Chrome)
+        self.out.spots.iter().rposition(|s| !s.unseen && s.r.contains(x, y)).map(Place::Chrome)
     }
     /// Grid position including the gutters, in the same coordinates as the painted cells.
     pub fn pin_cell(&self, x: f32, y: f32) -> Option<Zone> {
@@ -1385,9 +1385,9 @@ impl Page {
     pub fn unfolds(&self, from: &str) -> Option<Place> {
         self.order().into_iter().find(|p| self.spot(*p).is_some_and(|s| matches!(&s.act, Act::Unfold(f) if f == from)))
     }
-    /// where what has this name has gone, if it is not at `p` any more
+    /// where what has this key has gone, if it is not at `p` any more
     pub fn named(&self, name: &str, p: Place) -> Option<Place> {
-        let same = |p: &Place| self.spot(*p).is_some_and(|s| s.label == name);
+        let same = |p: &Place| self.spot(*p).is_some_and(|s| s.key() == name);
         Some(p).filter(same).or_else(|| self.order().into_iter().find(same))
     }
     /// Where a spot is on the page, scrolling included.
@@ -1813,6 +1813,7 @@ mod tests {
     use crate::ui::g;
     use smooth_compose::Backdrop;
     use smooth_core::config::Island;
+    use smooth_core::github::{Deed, News};
     use smooth_core::hotspot::Obstacle;
     use smooth_core::layout::Seat;
     use smooth_core::run::Origin;
@@ -1833,6 +1834,29 @@ mod tests {
             page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
             let cut = page.chrome.visual.Clip().is_ok();
             assert_eq!((cut, page.foot.is_some()), (barred.is_none(), barred.is_none()), "on: {on}, {barred:?}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_finds_a_button_only_once_it_is_painted() {
+        let (_queue, gfx) = views::paper();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let (mut st, lens, glass) = (State::new(Default::default(), look), Lens::new(&gfx).unwrap(), Glass::new(&gfx, (1920.0, 1080.0)).unwrap());
+        (st.github, st.github_account) = (vec![(st.today(), 1, 3)], Some("ada".into()));
+        st.github_news = News::read(r#"[{"id": "7", "repository": {"full_name": "ada/notes"}}]"#);
+        let (w, mut page) = (What::Widget(Island::Github), None);
+        for at in [None, Some("7".to_string())] {
+            let out = at.is_some();
+            st.github_at[0] = at;
+            let cx = cx(&gfx, &st, &lens);
+            let (wide, high) = views::size(&st, &gfx.shared, cx.ctx, &w);
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
+            let b = page.body.as_ref().unwrap();
+            let n = b.out.spots.iter().position(|s| matches!(s.act, Act::News(_, Deed::Done))).unwrap();
+            let r = b.out.spots[n].r.offset(b.area.x, b.area.y - b.scroll);
+            assert_eq!(page.hit(r.cx(), r.cy()), Some(Place::Body(if out { n } else { n - 1 })), "until then the row is there");
+            assert!(page.order().contains(&Place::Body(n)), "the keyboard finds it all the same");
         }
     }
 
@@ -2061,6 +2085,37 @@ mod tests {
         assert_eq!(find(&st, "Office", 1), Some(Place::Body(0)), "the one in use comes first");
         st.net.networks.remove(0);
         assert_eq!(find(&st, "Office", 0), None);
+    }
+
+    #[test]
+    fn the_keyboard_tells_notifications_with_the_same_title_apart() {
+        let (_queue, gfx) = views::paper();
+        let (mut st, lens, glass) = (crate::ui::tests::state(), Lens::new(&gfx).unwrap(), Glass::new(&gfx, (1920.0, 1080.0)).unwrap());
+        (st.github, st.github_account) = (vec![(st.today(), 1, 3)], Some("ada".into()));
+        let one = |id: u32| format!(r#"{{"id": "{id}", "updated_at": "2027-01-0{id}T09:00:00Z", "repository": {{"full_name": "ada/engine"}}, "subject": {{"title": "Tests have failed"}}}}"#);
+        let (w, mut page) = (What::Widget(Island::Github), None);
+        // Pressed once more, the last of the buttons does the opposite and is called something else
+        let mut find = |st: &State, key: &str| {
+            let cx = cx(&gfx, st, &lens);
+            let (wide, high) = views::size(st, &gfx.shared, cx.ctx, &w);
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
+            let all = page.order().into_iter().filter_map(|p| Some((p, page.spot(p)?))).filter(|s| matches!(s.1.act, Act::News(_, Deed::Keep)));
+            let all: Vec<_> = all.map(|(p, s)| (p, s.key(), s.label.clone())).collect();
+            let at = page.named(key, Place::Body(0)).and_then(|p| all.iter().position(|s| s.0 == p));
+            (at, all)
+        };
+        st.github_news = News::read(&format!("[{}, {}]", one(1), one(2)));
+        let (_, all) = find(&st, "");
+        assert!(all.len() == 2 && all[0].1 != all[1].1 && all[0].2 == all[1].2);
+        let key = all[1].1.clone();
+        st.github_kept.turn("ada", &st.github_news.as_ref().unwrap()[0].clone());
+        let (at, all) = find(&st, &key);
+        assert!(at == Some(1) && all[0].2 != all[1].2, "{at:?}");
+        st.github_news = News::read(&format!("[{}, {}, {}]", one(1), one(2), one(3)));
+        assert_eq!(find(&st, &key).0, Some(2), "a newer one is above it");
+        st.github_gone.insert("1".into(), "2027-01-01T09:00:00Z".into());
+        assert_eq!(find(&st, &key).0, None);
     }
 
     #[test]

@@ -775,6 +775,7 @@ impl App {
                 let page = smooth_core::github::day_page(crate::views::github::user(&self.st), day);
                 self.act(Act::Url(page), at)
             }
+            Act::News(id, deed) => self.triage(&id, deed, at),
             Act::Run(program, args, admin) => {
                 self.expect();
                 self.close(false);

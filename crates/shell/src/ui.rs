@@ -35,6 +35,7 @@ pub mod g {
     pub const NEXT: char = '\u{F8AD}';
     pub const PREV: char = '\u{F8AC}';
     pub const BELL: char = '\u{EA8F}';
+    pub const SILENT: char = '\u{E7ED}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
     pub const DOWNLOAD: char = '\u{E896}';
@@ -154,6 +155,8 @@ pub struct Spot {
     pub lit: Rect,
     /// that it is an outline, for something that is small and has a colour of its own
     pub outlined: bool,
+    /// It is not painted yet, so the pointer does not find it. The keyboard and screen readers do
+    pub unseen: bool,
     /// A slider's value.
     pub value: f32,
     /// Shown in a bubble while hovering.
@@ -164,6 +167,15 @@ pub struct Spot {
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
+}
+impl Spot {
+    /// What tells it from the others when they change places: its name, but two notifications of GitHub can have the same one
+    pub fn key(&self) -> String {
+        match &self.act {
+            Act::News(id, deed) => format!("{deed:?} {id}"),
+            _ => self.label.clone(),
+        }
+    }
 }
 
 /// A picture that keeps its identity between redraws, so it can glide to its new place.
@@ -481,6 +493,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             glow: Some(glow),
             lit: r,
             outlined: false,
+            unseen: false,
             value: 0.0,
             tip: None,
             drag: None,

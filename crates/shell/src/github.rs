@@ -1,15 +1,17 @@
 //! The island of GitHub: the account other programs have signed in with on this computer, and what Git does in the repositories
-//! here. The token is read whenever it is needed and forgotten at once. Nobody but GitHub gets to see it, and it is only used to ask.
+//! here. The token is read whenever it is needed and forgotten at once. Nobody but GitHub gets to see it. It is used to ask, and to
+//! say which notifications are done.
+use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::jobs::{Link, Msg, DAYS, GITHUB};
 use crate::overlay::Panel;
-use crate::state::{State, Subject, To, What};
+use crate::state::{Act, State, Subject, To, What};
 use crate::views::github::{days, user};
 use crate::views::topic;
 use smooth_core::config::Island;
 use smooth_core::date::{moment, Date};
 use smooth_core::feeds;
-use smooth_core::github::{self, Heard, Kinds, News, Overview};
+use smooth_core::github::{self, Deed, Heard, Kinds, News, Overview};
 use smooth_core::i18n::{plural, tr};
 use smooth_platform::repos::{Done, Event};
 use smooth_platform::util::{self, thread};
@@ -113,6 +115,21 @@ fn news(link: &Link, since: Option<String>) {
     thread("github", move || {
         let answer = signed_in(|t| web::converse(&News::place(), Some(t), None, since.as_deref()));
         link.send(Msg::News(answer.map(|a| a.unwrap_or_default())));
+    });
+}
+/// Tell GitHub that somebody is done with a notification, and with `silent` that nothing more is to come about it
+fn settle(link: &Link, login: String, n: News, silent: bool) {
+    let link = link.clone();
+    thread("github", move || {
+        let mut all = n.done(silent).into_iter();
+        let went = all.try_for_each(|(url, to)| match signed_in(|t| web::change(&url, t, to.as_deref())) {
+            Some(Ok(Answer { code: 200..=299 | 304, .. })) => Ok(()),
+            // Somebody was faster
+            Some(Ok(Answer { code: 404, .. })) if to.is_none() => Ok(()),
+            Some(Err(_) | Ok(Answer { code: 500.., .. })) => Err(tr("GitHub does not answer").to_string()),
+            _ => Err(n.title.clone()),
+        });
+        link.send(Msg::Settled(login, n.id, went));
     });
 }
 
@@ -301,6 +318,7 @@ impl App {
         if user(&self.st) != before {
             self.forget_days();
         }
+        self.renew_kept();
         self.look_at_days();
     }
     pub fn found_news(&mut self, answer: Option<Answer>) {
@@ -316,6 +334,7 @@ impl App {
         let Some((a, all)) = answer.filter(|a| a.code == 200).and_then(|a| News::read(&a.text).map(|n| (a, n))) else { return };
         self.hub.changed = a.changed;
         self.st.github_news = Some(all.clone());
+        self.renew_kept();
         self.dirty |= topic::GITHUB;
         match &self.hub.news.fresh(all, |n| &n.at)[..] {
             [] => {}
@@ -328,6 +347,46 @@ impl App {
                 repos.dedup();
                 self.github_tells(Subject::News, &plural(some.len() as u64, "new notification", "new notifications"), &repos.join(", "), To::Link(News::all()));
             }
+        }
+    }
+    /// Something is to be done with a notification
+    pub fn triage(&mut self, id: &str, deed: Deed, at: At) {
+        let n = self.st.github_list().into_iter().flatten().find(|n| n.0.id == id).map(|n| n.0.clone());
+        let (Some(n), Some(login)) = (n, self.st.github_account.clone()) else { return };
+        match deed {
+            Deed::Open => return self.act(Act::Url(n.page), at),
+            Deed::Keep => {
+                self.st.github_kept.turn(&login, &n);
+                self.kept_changed();
+            }
+            Deed::Done | Deed::Unsubscribe => {
+                self.st.github_gone.insert(n.id.clone(), n.at.clone());
+                settle(&self.link, login, n, deed == Deed::Unsubscribe);
+            }
+        }
+        self.dirty |= topic::GITHUB;
+    }
+    /// GitHub has heard that a notification is done. If not, that is there again
+    pub fn settled(&mut self, login: &str, id: &str, went: std::result::Result<(), String>) {
+        match went {
+            Ok(()) if self.st.github_kept.release(login, id) => self.kept_changed(),
+            Ok(()) => {}
+            Err(why) => {
+                self.st.github_gone.remove(id);
+                self.dirty |= topic::GITHUB;
+                self.say(tr("That did not work"), &why);
+            }
+        }
+    }
+    fn kept_changed(&mut self) {
+        self.unsaved.kept = true;
+        self.after(Tick::Save, 500);
+    }
+    /// Those that are kept are as GitHub tells them now, for when it no longer does
+    fn renew_kept(&mut self) {
+        let (Some(login), Some(all)) = (&self.st.github_account, &self.st.github_news) else { return };
+        if self.st.github_kept.renew(login, all) {
+            self.kept_changed();
         }
     }
     /// what Git has done here

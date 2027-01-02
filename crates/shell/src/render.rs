@@ -660,6 +660,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 hub(st, if value == "many" { 7 } else { 3 });
             }
             st.github_account = Some("ada".into());
+            // The pointer is on one of the notifications, and the third is kept
+            if let (Ok(_), Some([.., n])) = (value.parse::<u8>(), st.github_news.as_deref()) {
+                st.github_kept.turn("ada", n);
+                st.github_at[0] = Some(value.into());
+            }
             What::Widget(Island::Github)
         }
         // How many were done on a day, or so many altogether of which GitHub has yet to tell more

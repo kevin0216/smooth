@@ -10,7 +10,7 @@ use smooth_core::date::{countdown, Date};
 use smooth_core::dictionary::Meaning;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
-use smooth_core::github::{Kinds, News, Pull};
+use smooth_core::github::{listed, Deed, Kept, Kinds, News, Pull};
 use smooth_core::habits::Habits;
 use smooth_core::hotspot::{Access, Band, Hotspot};
 use smooth_core::i18n::{self, tr};
@@ -464,6 +464,8 @@ pub enum Act {
     Url(String),
     /// the page of GitHub about a day, which also has a bubble
     Contributions(Date),
+    /// do something with the notification of GitHub that has this id
+    News(String, Deed),
     /// start a program, with these arguments, as administrator or not
     Run(String, String, bool),
     /// what the Run box offers in this place, as administrator or not
@@ -990,6 +992,11 @@ pub struct State {
     /// what that person has opened, and what GitHub wants to be noticed, as soon as GitHub has said so
     pub github_pulls: Option<Vec<Pull>>,
     pub github_news: Option<Vec<News>>,
+    /// Those that are kept, and those that are done, as `listed` wants them
+    pub github_kept: Kept,
+    pub github_gone: HashMap<String, String>,
+    /// The ids of those that have their buttons out: where the pointer is, and where the keyboard is
+    pub github_at: [Option<String>; 2],
     /// What was done on a day, and how much that was altogether when GitHub was asked
     pub github_kinds: BTreeMap<Date, (u32, Kinds)>,
     /// GitHub did not say so a moment ago, so nobody waits for it
@@ -1229,6 +1236,9 @@ impl State {
             github_name: None,
             github_pulls: None,
             github_news: None,
+            github_kept: Default::default(),
+            github_gone: Default::default(),
+            github_at: Default::default(),
             github_kinds: Default::default(),
             github_mute: false,
             phone: Default::default(),
@@ -1370,6 +1380,12 @@ impl State {
     /// `December 24th`, to stand in a sentence
     pub fn day_and_month(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::day_and_month(day), |d| i18n::day_in_month(&d.number, &d.month))
+    }
+    /// The notifications of GitHub, and whether each is kept. `None` as long as there is nothing to say about them
+    pub fn github_list(&self) -> Option<Vec<(&News, bool)>> {
+        let kept = self.github_kept.of(self.github_account.as_ref()?);
+        let told = self.github_news.as_deref().or((!kept.is_empty()).then_some(&[]))?;
+        Some(listed(told, kept, &self.github_gone))
     }
     /// What was done on a day, as long as the graph does not say that there is more by now
     pub fn kinds(&self, day: Date, all: u32) -> Option<Kinds> {

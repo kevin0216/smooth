@@ -244,6 +244,8 @@ const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
+/// notifications of GitHub that are kept
+const KEPT: &str = "github.json";
 
 /// Where the agents of a program come from.
 #[derive(Default)]
@@ -266,6 +268,7 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub habits: bool,
+    pub kept: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -602,6 +605,7 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
+        st.github_kept = store::load_with(&file(KEPT), vault::unseal);
         st.contrast = util::contrast();
         // Windows takes a while to say what the picture is, seconds after signing in. Until then it is the colour of last time
         st.accent = store::read(&file(ACCENT)).and_then(|t| Color::parse(t.trim())).unwrap_or(st.accent);
@@ -2419,6 +2423,7 @@ impl App {
             Msg::Github(_, found) => self.found_github(found),
             Msg::Days(_, asked, found) => self.found_days(asked, found),
             Msg::News(answer) => self.found_news(answer),
+            Msg::Settled(login, id, went) => self.settled(&login, &id, went),
             Msg::Repos(all) => self.git_did(all),
             Msg::Phone(found) => self.found_phone(found),
             Msg::Limits(accounts, found) => {
@@ -4533,6 +4538,9 @@ impl App {
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
         }
+        if u.kept {
+            ok &= serde_json::to_vec(&st.github_kept).is_ok_and(|b| to.write(file(KEPT), b, vault::seal).is_ok());
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -4549,6 +4557,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
+            Some(KEPT) => u.kept = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);

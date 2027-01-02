@@ -483,7 +483,21 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
         }
+        self.reach_news();
         self.previews(hit, spot.map(|s| (told(&s), s.act)));
+    }
+    /// A notification of GitHub has its buttons out while the pointer or the keyboard is on it
+    fn reach_news(&mut self) {
+        let open = self.panel() == Some(&What::Widget(Island::Github));
+        let on = |at: Option<(isize, Slot, Option<Place>)>| {
+            let (w, slot, p) = at.filter(|_| open)?;
+            news_of(&self.screens[self.index(w)?].spot(slot, p?)?.0.act).cloned()
+        };
+        let now = [on(self.hover), on(self.focus.map(|(w, slot, p)| (w, slot, Some(p))))];
+        if now != self.st.github_at {
+            self.st.github_at = now;
+            self.dirty |= topic::GITHUB;
+        }
     }
 
     fn may_peek(&self) -> bool {
@@ -850,7 +864,7 @@ impl App {
                     Act::StartTile(tile) => Some(tile.clone()),
                     _ => None,
                 };
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
+                Grab::Press { win: h, slot, place, label: spot.key(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
             }
         };
     }
@@ -895,7 +909,7 @@ impl App {
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
                 // The page may have changed in the meantime; then this is a different button.
-                if hit != Some((slot, Some(place))) || spot.label != label || window_of(&spot.act) != window {
+                if hit != Some((slot, Some(place))) || spot.key() != label || window_of(&spot.act) != window {
                     return;
                 }
                 if pin.is_some() && !matches!(&spot.act, Act::StartTile(t) if Some(t) == pin.as_ref()) {
@@ -1811,9 +1825,10 @@ impl App {
         if let Some((w, slot, p)) = f {
             if let Some(n) = self.index(w) {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p)));
-                self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.label.clone()).unwrap_or_default();
+                self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.key()).unwrap_or_default();
             }
         }
+        self.reach_news();
         crate::uia::focused(self);
     }
     /// Where something opens that nobody has pointed at: below its button, or beside the middle of one on an upright bar.
@@ -1897,8 +1912,8 @@ impl App {
             }
         } else if let Some((w, slot, p)) = self.focus {
             let at = self.index(w).map(|n| &self.screens[n]);
-            // A network moves up once it is in use. The keyboard goes along
-            let moving = matches!(self.panel(), Some(What::Quick(Quick::Wifi)));
+            // A network moves up once it is in use, a notification of GitHub down when there is a newer one. The keyboard goes along
+            let moving = matches!(self.panel(), Some(What::Quick(Quick::Wifi) | What::Widget(Island::Github)));
             let p = at.filter(|_| moving).and_then(|s| s.surface(slot)?.page.named(&self.focus_name, p)).unwrap_or(p);
             let there = at.is_some_and(|s| s.spot(slot, p).is_some());
             // Shown again it would also be brought into view again, away from where the wheel has scrolled to
@@ -1919,6 +1934,8 @@ impl App {
                 }
             }
         }
+        // There may be another one where the pointer rests
+        self.reach_news();
         if self.st.field.is_some() {
             if let Some((n, slot)) = self.front() {
                 let s = &self.screens[n];
@@ -2671,6 +2688,14 @@ fn inside(slot: Slot, own: Option<Island>) -> bool {
 fn window_of(act: &Act) -> Option<isize> {
     match act {
         Act::Window(h) | Act::CloseWindow(h) => Some(*h),
+        _ => None,
+    }
+}
+
+/// the notification of GitHub that something belongs to
+fn news_of(act: &Act) -> Option<&String> {
+    match act {
+        Act::News(id, _) => Some(id),
         _ => None,
     }
 }
