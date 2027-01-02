@@ -480,6 +480,7 @@ Graphics card = 그래픽 카드
 Card to show = 표시할 카드
 Disks = 디스크
 Phone = 휴대폰
+Phone Link = 휴대폰과 연결
 Screen time = 화면 사용 시간
 Wallpaper = 배경 화면
 Show desktop = 바탕 화면 보기

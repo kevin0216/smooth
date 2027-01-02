@@ -481,6 +481,7 @@ Graphics card = 显卡
 Card to show = 要显示的显卡
 Disks = 磁盘
 Phone = 手机
+Phone Link = 手机连接
 Screen time = 屏幕使用时间
 Wallpaper = 壁纸
 Show desktop = 显示桌面

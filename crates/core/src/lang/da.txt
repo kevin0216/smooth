@@ -482,6 +482,7 @@ Graphics card = Grafikkort
 Card to show = Kort, der vises
 Disks = Diske
 Phone = Telefon
+Phone Link = Telefonlink
 Screen time = Skærmtid
 Wallpaper = Baggrundsbillede
 Show desktop = Vis skrivebordet

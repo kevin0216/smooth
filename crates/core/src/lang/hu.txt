@@ -479,6 +479,7 @@ Graphics card = Videókártya
 Card to show = Megjelenített kártya
 Disks = Lemezek
 Phone = Telefon
+Phone Link = Telefon-kapcsolat
 Screen time = Képernyőidő
 Wallpaper = Háttérkép
 Show desktop = Asztal megjelenítése

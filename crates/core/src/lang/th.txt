@@ -483,6 +483,7 @@ Graphics card = การ์ดจอ
 Card to show = การ์ดที่จะแสดง
 Disks = ดิสก์
 Phone = โทรศัพท์
+Phone Link = ลิงก์ไปยังโทรศัพท์
 Screen time = เวลาใช้งานหน้าจอ
 Wallpaper = วอลเปเปอร์
 Show desktop = แสดงเดสก์ท็อป

@@ -481,6 +481,7 @@ Graphics card = グラフィックカード
 Card to show = 表示するカード
 Disks = ディスク
 Phone = スマートフォン
+Phone Link = スマートフォン連携
 Screen time = 使用時間
 Wallpaper = 壁紙
 Show desktop = デスクトップを表示

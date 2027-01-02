@@ -8,7 +8,6 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{comma, percent, short_date, tr};
 use smooth_core::phone::{Link, Over, Phone, Recent, Sign, OPEN};
 use smooth_core::{rect, Rect};
-use smooth_platform::phone::FAMILY;
 use smooth_platform::util::to_local;
 
 const PAD: f32 = 18.0;
@@ -29,10 +28,6 @@ const OLD: i64 = 60 * 60;
 /// Phone Link in the store
 const STORE: &str = "ms-windows-store://pdp/?productid=9NMPJ99VJBWV";
 
-/// Phone Link, as Windows calls it
-pub fn link_name(st: &State) -> &str {
-    st.apps.iter().find(|a| a.id.starts_with(FAMILY)).map_or("Phone Link", |a| &a.name)
-}
 /// the phone, and whether it can be reached at the moment
 pub fn phone(st: &State) -> Option<(&Phone, bool)> {
     let p = st.phone.card.phone.as_ref()?;
@@ -153,11 +148,11 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut foot = a.cut_bottom(FOOT);
-    let open = tr("Open {}").replace("{}", link_name(st));
+    let open = tr("Open {}").replace("{}", tr("Phone Link"));
     let Some((p, near)) = phone(st) else {
         let begin = &st.phone.card.begin;
         if st.phone.here == Some(false) {
-            ui.empty(a, g::PHONE, &tr("{} is not on this computer").replace("{}", link_name(st)), "");
+            ui.empty(a, g::PHONE, &tr("{} is not on this computer").replace("{}", tr("Phone Link")), "");
             ui.button(foot, None, "Microsoft Store", Kind::Normal, Act::Url(STORE.into()));
         } else if begin.is_empty() {
             ui.empty(a, g::PHONE, tr("Nothing to show yet"), "");

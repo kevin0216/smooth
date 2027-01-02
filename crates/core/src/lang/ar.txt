@@ -487,6 +487,7 @@ Graphics card = بطاقة الرسومات
 Card to show = البطاقة المعروضة
 Disks = الأقراص
 Phone = الهاتف
+Phone Link = رابط الهاتف
 Screen time = وقت الشاشة
 Wallpaper = خلفية الشاشة
 Show desktop = عرض سطح المكتب

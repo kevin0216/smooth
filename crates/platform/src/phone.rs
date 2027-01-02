@@ -8,7 +8,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// how Windows calls the package of Phone Link
-pub const FAMILY: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
+const FAMILY: &str = "Microsoft.YourPhone_8wekyb3d8bbwe";
 const CARD: &str = r"LocalState\StartMenu\StartMenuCompanion.json";
 /// how often to look, in ms
 const LOOK: u64 = 2000;

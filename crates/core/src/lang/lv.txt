@@ -484,6 +484,7 @@ Graphics card = Videokarte
 Card to show = Rādāmā karte
 Disks = Diski
 Phone = Tālrunis
+Phone Link = Tālruņa saite
 Screen time = Ekrāna laiks
 Wallpaper = Fona attēls
 Show desktop = Rādīt darbvirsmu

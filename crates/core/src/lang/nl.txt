@@ -483,6 +483,7 @@ Graphics card = Grafische kaart
 Card to show = Getoonde kaart
 Disks = Schijven
 Phone = Telefoon
+Phone Link = Telefoonkoppeling
 Screen time = Schermtijd
 Wallpaper = Wallpaper
 Show desktop = Bureaublad weergeven

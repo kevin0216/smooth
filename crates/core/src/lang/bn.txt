@@ -481,6 +481,7 @@ Graphics card = গ্রাফিক্স কার্ড
 Card to show = যে কার্ড দেখানো হবে
 Disks = ডিস্ক
 Phone = ফোন
+Phone Link = ফোনের লিঙ্ক
 Screen time = স্ক্রিন টাইম
 Wallpaper = ওয়ালপেপার
 Show desktop = ডেস্কটপ দেখাও

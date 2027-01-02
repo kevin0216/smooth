@@ -484,6 +484,7 @@ Graphics card = Vaizdo plokštė
 Card to show = Rodoma plokštė
 Disks = Diskai
 Phone = Telefonas
+Phone Link = Telefono susiejimas
 Screen time = Ekrano laikas
 Wallpaper = Darbalaukio fonas
 Show desktop = Rodyti darbalaukį

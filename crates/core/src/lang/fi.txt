@@ -483,6 +483,7 @@ Graphics card = Näytönohjain
 Card to show = Näytettävä näytönohjain
 Disks = Levyt
 Phone = Puhelin
+Phone Link = Puhelinlinkki
 Screen time = Ruutuaika
 Wallpaper = Taustakuva
 Show desktop = Näytä työpöytä

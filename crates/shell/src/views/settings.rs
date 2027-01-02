@@ -777,7 +777,7 @@ fn islands(l: &mut List) {
             Island::Tray if !cfg.bar.has_tray() => {}
             _ => {
                 let sub = match l.room(i) {
-                    "" if i == Island::Phone => tr("What {} knows about your phone").replace("{}", super::phone::link_name(st)),
+                    "" if i == Island::Phone => tr("What {} knows about your phone").replace("{}", tr("Phone Link")),
                     s => s.into(),
                 };
                 l.pick(island_name(i), &sub, &places)
@@ -1470,7 +1470,7 @@ fn privacy(l: &mut List) {
     l.section(tr("What stays here"));
     l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
     l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
-    l.note(&tr("What {} knows about your phone is only read while its island is on the bar, and is not kept.").replace("{}", super::phone::link_name(st)));
+    l.note(&tr("What {} knows about your phone is only read while its island is on the bar, and is not kept.").replace("{}", tr("Phone Link")));
     l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
     if cfg.feeds.clipboard {
         l.toggle(tr("Leave out keys and tokens"), tr("Text that looks like an access key or a private key is not remembered"), cfg.feeds.skip_secrets, |c| c.feeds.skip_secrets ^= true);

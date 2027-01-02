@@ -484,6 +484,7 @@ Graphics card = Grafická karta
 Card to show = Zobrazená karta
 Disks = Disky
 Phone = Telefón
+Phone Link = Prepojenie s telefónom
 Screen time = Čas pri obrazovke
 Wallpaper = Tapeta
 Show desktop = Zobraziť plochu

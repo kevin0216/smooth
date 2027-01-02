@@ -485,6 +485,7 @@ Graphics card = Tarjeta gráfica
 Card to show = Tarjeta mostrada
 Disks = Discos
 Phone = Teléfono
+Phone Link = Enlace Móvil
 Screen time = Tiempo de pantalla
 Wallpaper = Fondo de pantalla
 Show desktop = Mostrar escritorio

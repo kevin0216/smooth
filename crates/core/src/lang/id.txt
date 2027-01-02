@@ -481,6 +481,7 @@ Graphics card = Kartu grafis
 Card to show = Kartu yang ditampilkan
 Disks = Disk
 Phone = Ponsel
+Phone Link = Koneksi ke Ponsel
 Screen time = Waktu layar
 Wallpaper = Wallpaper
 Show desktop = Tampilkan desktop
