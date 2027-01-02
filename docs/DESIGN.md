@@ -810,6 +810,19 @@ what is new. Merged and closed pull requests leave the list a week after that (`
 them by the day they were closed, but then they have changed as well, so they are among the last to change. An account that has signed in stays on the
 panel while the network or GitHub is down. What is not known yet has no list at all, rather than an empty one.
 
+**Done, unsubscribe, save.** A notification has its buttons out while the pointer or the keyboard is on it (`State::github_at`). They are always
+declared, right behind their row, so the keyboard and screen readers find them there, and the places keep their numbers. While one is not painted, the
+pointer goes through it to the row (`Spot::unseen`).
+
+- `News::done` says what GitHub has to hear. Without a subscription, somebody who watches the whole repository gets the next notification all the
+  same. So whoever unsubscribes has the thread ignored, until they write there or are mentioned, and then it is done, as on the website.
+- The row leaves at once. If GitHub refuses or does not answer, it is there again, and the bar says so. GitHub may still list it for a moment, so it is
+  left out (`State::github_gone`) until there is something newer about the same thread.
+- No interface of GitHub lets a program save a notification. So that is a mark on this computer (`Kept`), for each account, and its button says so. What
+  has it stays in the list as GitHub has told it last, also when it has been read elsewhere, and while nobody can be asked.
+- Two notifications can have the same title, and the button for saving changes its name. So the number of the notification tells them apart, both for
+  the keyboard and when the pointer lets go (`Spot::key`).
+
 **What was done on a day.** The calendar of GitHub has one number for each day. How many of them were commits, pull requests, issues and code reviews
 is another question for every single day (`Kinds`). GitHub needs a moment for each and gives up after ten seconds, so nobody asks for the whole graph.
 
@@ -1097,6 +1110,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
+| `github.json` | the notifications of GitHub that were saved, for each account; sealed |
 | `stash` | the pictures that were copied |
 | `calendars` | what was in each calendar the last time |
 | `google.key` | the key for Google and the sign-in, locked up by Windows |
@@ -1113,7 +1127,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `wifi-phone`, `wifi-phone-used`, `wifi-phone-failed`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-day`, `github-day:3`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `wifi-phone`, `wifi-phone-used`, `wifi-phone-failed`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github:2`, `github-day`, `github-day:3`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

@@ -41,6 +41,9 @@ those who use Smooth: what they will notice, in plain words.
   Settings → Weather and accounts.
 - Point at a day in the graph of GitHub, and a bubble says how many contributions it had, and how many of them were commits, pull requests, issues
   and code reviews. A click opens that day on GitHub.
+- Point at a notification in the panel of GitHub, and three buttons come out. One marks it as done, one unsubscribes you from it, and one saves it.
+  What you save stays in the list, also after you have read it on GitHub, until you take the mark away or are done with it. GitHub lets no program
+  add to its own list of saved ones, so yours are on this computer only.
 - There is an island for your phone. If the phone is linked in Phone Link, the bar shows its battery and whether it is connected. A click shows how it
   is connected, with two dots beside the sign of what connects it, and what has happened on it, and leads to its messages, calls and whatever else
   Phone Link offers for it. Messages only show up there, never on the bar.

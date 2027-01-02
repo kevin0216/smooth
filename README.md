@@ -99,8 +99,9 @@ under *Notifications*.
 computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
 GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
 branch, the pull request or what the notification is about on GitHub. With an account, a click on the island also lists the pull requests you
-have opened, with those that were merged or closed in the last seven days, and your unread notifications. Point at a day of the graph there
-to see how many commits, pull requests, issues and code reviews it had. This works without an account too.
+have opened, with those that were merged or closed in the last seven days, and your unread notifications. Point at one of these to mark it
+as done, unsubscribe from it or save it. Saved ones stay in the list, but on this computer only: GitHub lets no program add to its own. Point
+at a day of the graph to see how many commits, pull requests, issues and code reviews it had. This works without an account too.
 
 **Phone.** If your phone is linked in Phone Link, its island shows the battery of the phone and whether it is connected. A click shows how, with two
 dots beside the sign of what connects it, such as Bluetooth, what has happened on it, and the ways into Phone Link, such as messages or calls. Each
@@ -296,7 +297,7 @@ else talks to the network only once you switch it on or ask for it:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
-| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your name, your contributions and of which kind they were, your newest pull requests and your notifications. Without an account, only for the full name and the public contributions of the user name you type, and for the public page about a day you point at |
+| GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your name, your contributions and of which kind they were, your newest pull requests and your notifications, and which of those you are done with or unsubscribe from. Without an account, only for the full name and the public contributions of the user name you type, and for the public page about a day you point at |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
@@ -312,8 +313,10 @@ and never reads their keys. The pictures of people in notifications come from th
 is only read while the home panel, the pill or login codes need it.
 
 The token for GitHub is the one GitHub Desktop, Git or the GitHub CLI keeps in the Credential Manager of Windows. Smooth reads it
-whenever it asks, does not keep it, and changes nothing with it. *Settings → Weather and accounts → GitHub account of this PC* turns
-this off. Commits and pushes are noticed on your computer, from the logs Git keeps in each repository, and nobody hears of them.
+whenever it asks and does not keep it. All it changes there are your notifications, and only when you press the button that marks one as done
+or unsubscribes from it. Those you save are on your computer, encrypted for your Windows account. *Settings → Weather and accounts → GitHub
+account of this PC* turns this off. Commits and pushes are noticed on your computer, from the logs Git keeps in each repository, and nobody
+hears of them.
 
 A program in the place of the taskbar sees more than most. None of this leaves your computer:
 
@@ -408,7 +411,8 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part,
-  and what GitHub only tells an account, such as pull requests and notifications, only with answers that were made up.
+  and what GitHub only tells an account, such as pull requests and notifications, only with answers that were made up, and so have the buttons
+  that mark a notification as done or unsubscribe from it.
 - Touch screens have been tried on one computer only. Not tried at all: games in exclusive full screen, the details of the network with a modem
   that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, joining it with its QR code, and
   joining the hotspot of a phone from the list. Windows accepts what Smooth saves for such networks, though, and other programs can read the code.
