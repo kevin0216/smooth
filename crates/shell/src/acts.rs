@@ -645,6 +645,17 @@ impl App {
                 self.dirty |= topic::VIEW;
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
+            Act::Tether(id) => {
+                self.forget_password();
+                (self.st.wifi_open, self.st.wifi_forget) = (None, None);
+                let _ = self.to.net.send(net::Cmd::Tether(id));
+                self.dirty |= topic::VIEW;
+            }
+            Act::Untether => {
+                self.st.wifi_open = None;
+                let _ = self.to.net.send(net::Cmd::Untether);
+                self.dirty |= topic::VIEW;
+            }
             // The list of Win+Space has left the keyboard where it was
             Act::Input(id) if at.slot == Slot::Methods => {
                 self.st.method = Some(id);

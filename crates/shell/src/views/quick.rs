@@ -1,5 +1,5 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_color, device_color, device_glyph, net_glyph, net_name, percent, signal_glyph, volume_glyph, BATTERY};
+use super::bar::{battery_color, charged, device_color, device_glyph, net_glyph, net_name, percent, signal_glyph, volume_glyph, BATTERY};
 use super::details;
 use crate::state::*;
 use crate::ui::*;
@@ -14,7 +14,7 @@ use smooth_core::mobile::Mobile;
 use smooth_core::qr::Code;
 use smooth_core::{rect, Rect};
 use smooth_platform::drives::Drive;
-use smooth_platform::net::{Bluetooth, Net, Wants, Wifi};
+use smooth_platform::net::{Bluetooth, Net, Tether, Tethering, Wants, Wifi};
 use smooth_platform::power::{Battery, Mode};
 use smooth_platform::vpn;
 use std::rc::Rc;
@@ -769,6 +769,42 @@ fn about(st: &State, w: &Wifi) -> (String, bool) {
     (all.join(" · "), bad)
 }
 
+/// what there is to say about the hotspot of a phone, and whether it is bad news
+fn about_tether(t: &Tether) -> (String, bool) {
+    let state = match t.state {
+        Tethering::Joining => return (tr("Connecting…").into(), false),
+        Tethering::Failed => return (tr("Could not connect").into(), true),
+        Tethering::Joined => tr("Connected"),
+        Tethering::On => tr("On"),
+        Tethering::Off => tr("Off"),
+    };
+    ([tr("Mobile hotspot"), state].join(" · "), false)
+}
+/// whether there is a button under the hotspot of a phone: when it is in use and was clicked
+fn opened_tether(st: &State, t: &Tether) -> bool {
+    t.state == Tethering::Joined && st.wifi_open.as_ref() == Some(&t.key())
+}
+/// what a click on it does
+fn click_tether(t: &Tether) -> Option<Act> {
+    match t.state {
+        Tethering::Joining => None,
+        Tethering::Joined => Some(Act::Network(t.key())),
+        _ => Some(Act::Tether(t.id)),
+    }
+}
+enum Near<'a> {
+    Network(&'a Wifi),
+    Phone(&'a Tether),
+}
+/// What is around: the one in use, then the phones, then all the others. The network of a phone is only told twice when it can
+/// be joined in no other way
+fn near(st: &State) -> Vec<Near<'_>> {
+    let phones = &st.net.tethers;
+    let told = |w: &Wifi| phones.iter().any(|t| t.ssid == w.ssid && t.state != Tethering::Failed || w.connected && t.state == Tethering::Joined);
+    let networks = |used| st.net.networks.iter().filter(move |w| w.connected == used && !told(w)).map(Near::Network);
+    networks(true).chain(phones.iter().map(Near::Phone)).chain(networks(false)).collect()
+}
+
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
@@ -790,11 +826,16 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     } else if st.net.blocked {
         ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
         ui.button(rect(a.cx() - 90.0, a.bottom() - 110.0, 180.0, 34.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
-    } else if st.net.networks.is_empty() {
-        ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
     } else {
-        let below: usize = st.net.networks.iter().map(|w| below(st, w)).sum();
-        ui.out.body = Some((a, st.net.networks.len() as f32 * 48.0 + below as f32 * 46.0));
+        let all = near(st);
+        if all.is_empty() {
+            return ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");
+        }
+        let below = all.iter().map(|n| match n {
+            Near::Network(w) => below(st, w),
+            Near::Phone(t) => opened_tether(st, t) as usize,
+        });
+        ui.out.body = Some((a, all.len() as f32 * 48.0 + below.sum::<usize>() as f32 * 46.0));
     }
 }
 
@@ -1194,8 +1235,18 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Wifi => {
-            for w in &st.net.networks {
+            for n in near(st) {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);
+                let w = match n {
+                    Near::Network(w) => w,
+                    Near::Phone(t) => {
+                        tether(ui, r, t);
+                        if opened_tether(st, t) {
+                            ui.button(a.cut_top(46.0).inset(0.0, 4.0), None, tr("Disconnect"), Kind::Normal, Act::Untether);
+                        }
+                        continue;
+                    }
+                };
                 let (about, bad) = about(st, w);
                 if let Some(act) = click(st, w) {
                     let s = ui.spot(r, &w.ssid, 12.0, act);
@@ -1370,6 +1421,36 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
         s.detail = sub.into();
         s.alt = page(t);
     }
+}
+
+/// The hotspot of a phone among the networks. At the end is what Windows shows there, too: how well the phone is connected, and
+/// how full its battery is
+fn tether(ui: &mut Ui, r: Rect, t: &Tether) {
+    let c = ui.c;
+    let (about, bad) = about_tether(t);
+    let (used, more) = (t.state == Tethering::Joined, t.battery.map(smooth_core::i18n::percent));
+    let said = [about.clone()].into_iter().chain(more).collect::<Vec<_>>().join(comma());
+    if let Some(act) = click_tether(t) {
+        let s = ui.spot(r, &t.name, 12.0, act);
+        (s.role, s.detail) = (Role::Radio(used), said);
+    } else {
+        ui.reading(r, &(t.name.clone() + comma() + &said));
+    }
+    let mut r = r.inset(12.0, 0.0);
+    ui.p.icon(g::PHONE, r.cut_left(20.0), 16.0, if used { c.accent } else { c.text });
+    r.cut_left(12.0);
+    if let Some(percent) = t.battery {
+        let b = Battery { percent: percent.min(100), charging: false, plugged: false, saver: false, minutes: None };
+        charged(ui, &b, false, r.cut_right(BATTERY.0));
+        r.cut_right(8.0);
+    }
+    if let Some(bars) = t.bars {
+        ui.p.icon(g::SIGNAL[bars.min(5) as usize], r.cut_right(18.0), 14.0, c.dim);
+        r.cut_right(8.0);
+    }
+    let weight = if used || t.state == Tethering::Joining { 600 } else { 400 };
+    ui.text(&t.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, weight, c.text);
+    ui.text(&about, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, if bad { c.warn } else { c.dim });
 }
 
 fn output_glyph(st: &State) -> char {
@@ -1646,6 +1727,67 @@ mod tests {
         let list = easel.draw(&st, ctx, (area.w, whole), |ui| body(ui, Quick::Wifi));
         assert_eq!(list.spots.iter().map(|s| s.r.bottom()).fold(0.0, f32::max), whole - 4.0);
         assert_eq!(list.edits.iter().map(|e| e.0).collect::<Vec<_>>(), [Field::WifiUser, Field::WifiPassword]);
+    }
+
+    fn phone(state: Tethering) -> Tether {
+        Tether { id: 1, name: "Ada's phone".into(), ssid: "Ada".into(), state, bars: Some(4), battery: Some(85) }
+    }
+    #[test]
+    fn one_click_has_a_phone_switch_its_hotspot_on() {
+        let does = |state| match click_tether(&phone(state)) {
+            Some(Act::Tether(1)) => "joins",
+            Some(Act::Network(_)) => "opens",
+            None => "nothing",
+            _ => "",
+        };
+        assert_eq!([Tethering::Off, Tethering::On, Tethering::Failed].map(does), ["joins"; 3]);
+        assert_eq!(does(Tethering::Joining), "nothing", "it was only clicked twice");
+        assert_eq!(does(Tethering::Joined), "opens", "one click does not cut the connection");
+        let says = |state| about_tether(&phone(state));
+        assert_eq!([says(Tethering::Off).0, says(Tethering::On).0, says(Tethering::Joined).0], ["Mobile hotspot · Off", "Mobile hotspot · On", "Mobile hotspot · Connected"]);
+        assert_eq!(says(Tethering::Joining), ("Connecting…".into(), false));
+        assert_eq!(says(Tethering::Failed), ("Could not connect".into(), true));
+    }
+    #[test]
+    fn phones_come_after_the_network_in_use_and_are_listed_once() {
+        let mut st = state();
+        let names = |st: &State| {
+            let name = |n: &Near| match n {
+                Near::Network(w) => w.ssid.clone(),
+                Near::Phone(t) => t.name.clone(),
+            };
+            near(st).iter().map(name).collect::<Vec<_>>()
+        };
+        let net = |ssid: &str, connected| Wifi { ssid: ssid.into(), connected, ..office(Wants::Password, false) };
+        (st.net.networks, st.net.tethers) = (vec![net("Home", true), net("Ada", false), net("Office", false)], vec![phone(Tethering::On)]);
+        assert_eq!(names(&st), ["Home", "Ada's phone", "Office"]);
+        st.net.networks = vec![net("Android", true), net("Office", false)];
+        assert_eq!(names(&st), ["Android", "Ada's phone", "Office"]);
+        st.net.tethers = vec![phone(Tethering::Joined)];
+        assert_eq!(names(&st), ["Ada's phone", "Office"], "only one can be in use, whatever it is called");
+        (st.net.networks, st.net.tethers) = (vec![net("Ada", false)], vec![phone(Tethering::Failed)]);
+        assert_eq!(names(&st), ["Ada's phone", "Ada"], "its password may still help");
+        st.net.networks.clear();
+        assert_eq!(names(&st), ["Ada's phone"]);
+    }
+    #[test]
+    fn a_phone_in_use_can_be_left_with_the_button_below_it() {
+        let easel = Easel::new();
+        let (mut st, ctx) = (state(), screen(1080.0));
+        (st.net.wifi, st.net.tethers) = (Some(true), vec![phone(Tethering::Joined)]);
+        let list = |st: &State| {
+            let (area, whole) = easel.draw(st, ctx, size(st, ctx, Quick::Wifi), |ui| draw(ui, Quick::Wifi)).body.unwrap();
+            (whole, easel.draw(st, ctx, (area.w, whole), |ui| body(ui, Quick::Wifi)).spots)
+        };
+        let (closed, spots) = list(&st);
+        assert_eq!((closed, spots.len()), (48.0, 1), "there is something to see without any other network");
+        assert_eq!((spots[0].label.as_str(), spots[0].detail.as_str()), ("Ada's phone", "Mobile hotspot · Connected, 85%"));
+        st.wifi_open = Some(phone(Tethering::Joined).key());
+        let (open, spots) = list(&st);
+        assert_eq!(open, 48.0 + 46.0);
+        assert!(matches!(spots[1].act, Act::Untether) && spots[1].r.bottom() == open - 4.0);
+        st.net.tethers = vec![phone(Tethering::On)];
+        assert_eq!(list(&st).0, 48.0, "it has been left");
     }
 
     #[test]

@@ -434,6 +434,9 @@ pub enum Act {
     /// Shows what can be done with the network in use, or hides it.
     Network(String),
     Disconnect,
+    /// has a linked phone switch its hotspot on, and joins it
+    Tether(u128),
+    Untether,
     /// Shows the password that is being typed, or hides it again.
     ShowPassword,
     /// Asks whether to forget this network, or stops asking.

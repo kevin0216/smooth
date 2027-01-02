@@ -626,8 +626,11 @@ pub fn loud(v: f32) -> char {
 }
 /// battery filled as far as it is charged
 pub fn battery(ui: &mut Ui, b: &Battery, r: Rect) {
+    charged(ui, b, b.saver || ui.st.saver != 0, r);
+}
+/// the same for any battery, which may not be saved when that of this computer is
+pub fn charged(ui: &mut Ui, b: &Battery, saved: bool, r: Rect) {
     let (p, c, st) = (&ui.p, ui.c, ui.st);
-    let saved = b.saver || st.saver != 0;
     let (line, level) = match b {
         _ if b.percent <= 10 && !b.plugged => (c.bad, c.bad),
         _ if saved && c.edge.is_some() => (c.dim, c.warn),

@@ -39,6 +39,7 @@ use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::net::Wants;
+use smooth_platform::net::{Tether, Tethering};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -531,6 +532,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "wifi-joining" => {
             (st.wifi_ask, st.wifi_open, st.net.joining) = (None, Some("Lighthouse".into()), Some(os::net::Joining { ssid: "Library".into(), asks: false }));
+            What::Quick(Quick::Wifi)
+        }
+        "wifi-phone" | "wifi-phone-used" | "wifi-phone-failed" => {
+            // The hotspot of a linked phone, which is off until somebody wants it
+            let phone = Tether { id: 1, name: "Ada's phone".into(), bars: Some(4), battery: Some(85), ..Default::default() };
+            let state = match name {
+                "wifi-phone-used" => Tethering::Joined,
+                "wifi-phone-failed" => Tethering::Failed,
+                _ => Tethering::Off,
+            };
+            (st.wifi_ask, st.wifi_open, st.net.failed) = (None, Some(phone.key()), None);
+            st.net.tethers = vec![Tether { state, ..phone }];
             What::Quick(Quick::Wifi)
         }
         "hotspot" | "hotspot-edit" | "hotspot-save" | "hotspot-tile" => {
