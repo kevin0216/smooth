@@ -25,6 +25,9 @@ those who use Smooth: what they will notice, in plain words.
   also takes certificates and SIM cards.
 - The Wi-Fi list marks networks with Passpoint, also called Hotspot 2.0, and names the provider that gets you in. You can sign in to new ones with a
   user name and a password too.
+- The hotspot of your phone is in the Wi-Fi list, even while it is off, with the signal and the battery of the phone. A click is enough: the phone
+  switches it on, and your computer joins without a password. The phone has to be linked in Phone Link, and its hotspot has to be in the Wi-Fi list
+  of Windows as well.
 - The tile for the mobile hotspot has a page. It shows the name of the network, its password and who is in it, and you can change the name, the
   password and the band there. While it is on, there is a QR code too: a phone that looks at it with its camera joins without any typing. If your
   provider does not allow sharing, it says so.
@@ -110,6 +113,7 @@ those who use Smooth: what they will notice, in plain words.
 - The bubble of Windows no longer flashes up for a moment when the volume changes several times in a row.
 - The arrow keys go through a list to its end before they leave it, and no longer pass over a short row of apps.
 - Whoever opens the notifications of an app with the keyboard stays on that button, also if those of another app close at the same time.
+- Whoever joins a Wi-Fi network with the keyboard stays on it when it moves to the top of the list.
 - An app that stops responding keeps its icon on the bar, and no longer gets a second one beside it. Its preview shows what was last in the window,
   and you can still minimise it, bring it back or close it there.
 - On a narrow screen, such as one that stands upright, the bar keeps its distance from both sides. With a single app open it could reach over them,

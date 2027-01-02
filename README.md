@@ -206,8 +206,11 @@ on that shows the IP addresses, the cell, and the carriers the modem puts togeth
 
 A click on a Wi-Fi network joins it, and Smooth asks for what is missing: a password, or a user name and a password in the networks of
 companies and schools. *Passpoint* below a name means that a provider gets you in, and which one, if you are with one of them. Before Windows
-trusts a network it does not know, it asks you itself. The arrow of *Hotspot* leads to the name and the password with which others can use your connection,
-and while it is on, to a QR code that gets a phone in without any typing.
+trusts a network it does not know, it asks you itself. If your phone is linked in Phone Link and shares its connection there, its hotspot is in the
+list too, even while it is off: a click has the phone switch it on, and your computer joins.
+
+The other way round, the arrow of *Hotspot* leads to the name and the password with which others can use the connection of your computer, and while
+it is on, to a QR code that gets a phone in without any typing.
 
 If the icon of the battery is enough for you, *Settings → Islands → Battery percentage* can leave out the number, or show it only when little
 is left. The switch after it puts the percentage below the icon.
@@ -407,8 +410,10 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part,
   and what GitHub only tells an account, such as pull requests and notifications, only with answers that were made up.
 - Touch screens have been tried on one computer only. Not tried at all: games in exclusive full screen, the details of the network with a modem
-  that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code.
-  Windows accepts what Smooth saves for such networks, though, and other programs can read the code.
+  that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, joining it with its QR code, and
+  joining the hotspot of a phone from the list. Windows accepts what Smooth saves for such networks, though, and other programs can read the code.
+- The hotspot of your phone comes from where Windows has it for its own list, which is no official interface: after an update of Windows it may be
+  missing in the one of Smooth.
 - The island of the phone is as new as the file Phone Link writes, which is no official interface: after an update of Phone Link it may be that a click
   on the island only opens Phone Link.
 

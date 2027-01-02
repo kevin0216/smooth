@@ -673,6 +673,24 @@ profile of a provider does not know what the network is called. A new one gets a
 and passwords. The name goes out only once the connection is encrypted. Before that, everybody around can read along, and the network hears no more
 than `anonymous@example.com`, which is enough to find the provider.
 
+## Hotspots of phones
+
+A phone that is linked in Phone Link can share its connection, and Windows lists it among the networks although its hotspot is off. `wlanapi.dll`, where
+the other networks come from, only knows what is on the air. So `platform/tether.rs` asks what fills the list of Windows, `WindowsUdk.UI.Networking`. It
+is not documented, and every one of its interfaces is asked for by its number. If Windows changes one, no phone is listed, and the rest of the list
+stays as it is.
+
+- The registry says whether any program has told Windows about a phone. If none has, nothing of this is even loaded. Otherwise the list is open while
+  somebody looks at the one of Smooth, or until a phone that was clicked is joined.
+- The networks around tell where somebody is. So this list, too, is only asked once Windows has allowed Smooth to see them. Of anything in it that is
+  not a phone, not even the name is read.
+- An interface is described for the signal and the battery of a phone, but nothing in the list has it. Phone Link leaves both in the registry, beside
+  the name of the phone, and they are read there. What it does not know is not shown.
+- Joining is up to Windows: it asks the phone through Bluetooth to switch its hotspot on, and has the password from Phone Link. Nobody tells when that
+  fails. So `core/tether.rs` gives Windows twelve seconds to begin, and five in which nothing goes on. After that the row says that it did not work.
+- Joining also saves whether Windows may do so by itself from now on. That is handed back the way it was.
+- Once the hotspot is on, it is one of the other networks too. It is left out there, unless the phone could not be joined: then its password may help.
+
 ## Mobile hotspot
 
 `platform/hotspot.rs` uses the public interface of Windows, which any program may do without special rights. Nothing announces a change, so there is a look
@@ -1095,7 +1113,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg] [face=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-day`, `github-day:3`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `start-beside`, `start-apps`, `start-grid`, `start-letters`, `search`, `search:notepad.exe`, `search:define harbour`, `search:? report`, `run`, `run:cm`, `run-chosen`, `run-pointed`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `outputs`, `mixer`, `wifi`, `wifi-login`, `wifi-asks`, `wifi-passpoint`, `wifi-phone`, `wifi-phone-used`, `wifi-phone-failed`, `mobile`, `cellular`, `hotspot`, `hotspot-edit`, `hotspot-save`, `hotspot-tile`, `hotspot-barred`, `airplane`, `battery-charging`, `battery-below`, `battery-slow`, `battery-slow:alone`, `github`, `github:none`, `github:many`, `github-day`, `github-day:3`, `github-told:push`, `phone`, `phone:away`, `phone:saving`, `phone:new`, `phone-bar`, `battery`, `battery-used`, `battery-adapter`, `thunderbolt`, `thunderbolt-none`, `input`, `methods`, `sound`, `weather`, `weather-here`, `place`, `place:refused`, `windows`, `apps`, `apps-windows`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-dot`, `pill-music-wave`, `pill-music-keys`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `bar-apps:18` (with so many apps), `menu-system`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
