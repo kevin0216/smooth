@@ -1,7 +1,10 @@
-//! What GitHub tells about the account that other programs have signed in with on this computer. It is only asked, nothing is changed there.
+//! What GitHub tells about the account that other programs have signed in with on this computer. Nothing is changed there but the
+//! notifications somebody is done with.
 use crate::date::{moment, Date, DAY};
 use crate::i18n::{plural, tr};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
 
 /// the only place that ever gets to see the token
 const API: &str = "https://api.github.com/";
@@ -201,10 +204,13 @@ fn name(v: &Value) -> Option<String> {
     Some(v.as_str()?.trim()).filter(|n| !n.is_empty()).map(String::from)
 }
 
-/// `owner/name`, and nothing that could lead elsewhere
+/// one step of a path, and nothing that could lead elsewhere
+fn is_step(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+/// `owner/name`
 pub(crate) fn is_repo(s: &str) -> bool {
-    let fine = |p: &str| !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
-    s.split_once('/').is_some_and(|(owner, name)| fine(owner) && fine(name))
+    s.split_once('/').is_some_and(|(owner, name)| is_step(owner) && is_step(name))
 }
 /// the page of a branch
 pub fn branch_page(repo: &str, branch: &str) -> String {
@@ -212,8 +218,10 @@ pub fn branch_page(repo: &str, branch: &str) -> String {
 }
 
 /// something GitHub wants to be noticed
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct News {
+    /// What comes later about the same thing has the same one
+    pub id: String,
     pub repo: String,
     pub title: String,
     /// what it is about, and why one hears of it, in the words of GitHub
@@ -236,9 +244,10 @@ impl News {
         let one = |t: &Value| {
             let (s, word) = (&t["subject"], |v: &Value| v.as_str().unwrap_or_default().to_string());
             let repo = t.pointer("/repository/full_name").and_then(Value::as_str).filter(|r| is_repo(r))?;
+            let id = t["id"].as_str().filter(|id| is_step(id))?;
             let kind = word(&s["type"]);
             let page = page(repo, &kind, &word(&s["url"]), &word(&s["latest_comment_url"]));
-            Some(News { repo: repo.into(), title: word(&s["title"]), kind, reason: word(&t["reason"]), at: word(&t["updated_at"]), page })
+            Some(News { id: id.into(), repo: repo.into(), title: word(&s["title"]), kind, reason: word(&t["reason"]), at: word(&t["updated_at"]), page })
         };
         Some(v.iter().filter(|t| t["unread"] != false).filter_map(one).collect())
     }
@@ -256,6 +265,67 @@ impl News {
             _ => "",
         }
     }
+    /// What GitHub has to be told once it is done, one after the other: where, and what to put there. Without that, what is there goes.
+    /// `silent`: nothing more is to come about it
+    pub fn done(&self, silent: bool) -> Vec<(String, Option<String>)> {
+        let thread = format!("{}/threads/{}", News::place(), self.id);
+        // To be without a subscription is not enough for those who watch the whole repository
+        let mute = silent.then(|| (format!("{thread}/subscription"), Some(json!({ "ignored": true }).to_string())));
+        mute.into_iter().chain([(thread, None)]).collect()
+    }
+}
+/// what can be done with a notification
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Deed {
+    Open,
+    /// it leaves the list
+    Done,
+    /// The same, and nothing more comes about it until somebody mentions this person
+    Unsubscribe,
+    /// Keep it on this computer, or let go of it
+    Keep,
+}
+
+/// The notifications somebody keeps, by account. GitHub has a list for that too, but programs cannot put anything there
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept(BTreeMap<String, Vec<News>>);
+impl Kept {
+    pub fn of(&self, login: &str) -> &[News] {
+        self.0.get(login).map_or(&[], |all| all)
+    }
+    /// Returns whether it was kept
+    pub fn release(&mut self, login: &str, id: &str) -> bool {
+        let Some(all) = self.0.get_mut(login) else { return false };
+        let before = all.len();
+        all.retain(|n| n.id != id);
+        all.len() < before
+    }
+    /// Keep it, or let go of it if it is kept
+    pub fn turn(&mut self, login: &str, n: &News) {
+        if !self.release(login, &n.id) {
+            self.0.entry(login.into()).or_default().push(n.clone());
+        }
+    }
+    /// What GitHub tells about one of them now takes its place. Returns whether anything is different
+    pub fn renew(&mut self, login: &str, told: &[News]) -> bool {
+        let mut any = false;
+        for old in self.0.get_mut(login).into_iter().flatten() {
+            if let Some(new) = told.iter().find(|n| n.id == old.id && *n != old) {
+                (*old, any) = (new.clone(), true);
+            }
+        }
+        any
+    }
+}
+/// Everything that belongs in the list, the newest first, and whether it is kept: what GitHub tells, and what is kept though somebody has read it.
+/// `gone`: what is done, by its id and the time it had then. What comes later about that is there again
+pub fn listed<'a>(told: &'a [News], kept: &'a [News], gone: &HashMap<String, String>) -> Vec<(&'a News, bool)> {
+    let among = |all: &[News], n: &News| all.iter().any(|k| k.id == n.id);
+    let read = kept.iter().filter(|n| !among(told, n));
+    let all = told.iter().chain(read).filter(|n| gone.get(&n.id).is_none_or(|at| n.at > *at));
+    let mut all: Vec<_> = all.map(|n| (n, among(kept, n))).collect();
+    all.sort_by(|a, b| b.0.at.cmp(&a.0.at));
+    all
 }
 /// The page for people about something only the address for programs is told of
 fn page(repo: &str, kind: &str, url: &str, comment: &str) -> String {
@@ -297,6 +367,7 @@ impl Heard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     #[test]
     fn a_token_is_read_however_it_was_kept() {
@@ -399,7 +470,7 @@ mod tests {
     #[test]
     fn a_notification_leads_to_its_page() {
         let all = |kind: &str, url: &str, comment: &str, reason: &str| {
-            let t = json!([{"unread": true, "reason": reason, "updated_at": "2026-12-30T09:00:00Z", "repository": {"full_name": "ada/engine"},
+            let t = json!([{"id": "1", "unread": true, "reason": reason, "updated_at": "2026-12-30T09:00:00Z", "repository": {"full_name": "ada/engine"},
                 "subject": {"title": "Notes", "url": url, "latest_comment_url": comment, "type": kind}}]);
             News::read(&t.to_string()).unwrap().remove(0)
         };
@@ -419,9 +490,61 @@ mod tests {
             ["Your review is wanted", "You were mentioned", "Pull request", "Pull request"]
         );
         assert_eq!(all("CheckSuite", "", "", "ci_activity").why(), "");
-        assert_eq!(News::read(r#"[{"unread":false,"repository":{"full_name":"a/b"}},{"repository":{"full_name":"a"}}]"#), Some(vec![]));
+        let none = r#"[{"id":"1","unread":false,"repository":{"full_name":"a/b"}},{"id":"1","repository":{"full_name":"a"}},{"id":"../1","repository":{"full_name":"a/b"}},{"repository":{"full_name":"a/b"}}]"#;
+        assert_eq!(News::read(none), Some(vec![]));
         assert_eq!(News::read(r#"{"message":"Bad credentials"}"#), None);
         assert_eq!(branch_page("ada/engine", "fix/ä b"), "https://github.com/ada/engine/tree/fix/%C3%A4%20b");
+    }
+
+    fn told(id: &str, hour: u32) -> News {
+        let t = json!([{"id": id, "reason": "subscribed", "updated_at": format!("2027-01-02T{hour:02}:00:00Z"), "repository": {"full_name": "ada/engine"}, "subject": {"title": format!("No. {id}"), "type": "Issue"}}]);
+        News::read(&t.to_string()).unwrap().remove(0)
+    }
+
+    #[test]
+    fn github_hears_what_somebody_is_done_with() {
+        let n = told("71", 9);
+        let thread = "https://api.github.com/notifications/threads/71";
+        assert_eq!(n.done(false), [(thread.into(), None)]);
+        assert_eq!(n.done(true), [(format!("{thread}/subscription"), Some(r#"{"ignored":true}"#.into())), (thread.into(), None)], "only then it may leave the list");
+    }
+
+    #[test]
+    fn what_is_kept_stays_after_it_was_read() {
+        let mut kept = Kept::default();
+        let (a, b, c) = (told("1", 9), told("2", 8), told("3", 7));
+        let list = |told: &[News], kept: &Kept, gone: &[(&str, &News)]| {
+            let gone = gone.iter().map(|(id, n)| (id.to_string(), n.at.clone())).collect();
+            listed(told, kept.of("ada"), &gone).into_iter().map(|(n, kept)| format!("{}{}", n.id, if kept { "*" } else { "" })).collect::<Vec<_>>().join(" ")
+        };
+        let all = [a.clone(), b.clone(), c.clone()];
+        assert_eq!(list(&all, &kept, &[]), "1 2 3");
+        kept.turn("ada", &b);
+        assert_eq!((list(&all, &kept, &[]), list(&[a.clone(), c.clone()], &kept, &[]), list(&[], &kept, &[])), ("1 2* 3".into(), "1 2* 3".into(), "2*".into()));
+        assert_eq!((kept.of("grace").len(), kept.release("grace", "2"), kept.release("ada", "3")), (0, false, false), "somebody else has not kept it");
+        // Somebody has answered in the meantime
+        let later = told("2", 11);
+        assert!(kept.renew("ada", &[a.clone(), later.clone()]) && !kept.renew("ada", &[a.clone(), later.clone()]) && !kept.renew("grace", from_ref(&b)));
+        assert_eq!((list(&all, &kept, &[]), list(&[], &kept, &[])), ("1 2* 3".into(), "2*".into()));
+        assert_eq!(kept.of("ada"), [later]);
+        // It is the same after the next start
+        let text = serde_json::to_string(&kept).unwrap();
+        assert_eq!(serde_json::from_str::<Kept>(&text).unwrap(), kept);
+        kept.turn("ada", &a);
+        assert!(kept.release("ada", "2") && !kept.release("ada", "2"));
+        assert_eq!(list(&[], &kept, &[]), "1*");
+        kept.turn("ada", &a);
+        assert_eq!(list(&[], &kept, &[]), "");
+    }
+
+    #[test]
+    fn what_is_done_comes_back_only_with_something_new() {
+        let (a, b) = (told("1", 9), told("2", 8));
+        let gone = HashMap::from([("2".to_string(), b.at.clone())]);
+        let ids = |told: &[News], kept: &[News]| listed(told, kept, &gone).into_iter().map(|n| n.0.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&[a.clone(), b.clone()], &[]), ["1"], "GitHub may take a while to notice");
+        assert!(ids(&[], from_ref(&b)).is_empty(), "kept or not");
+        assert_eq!(ids(&[told("2", 10), a], &[b]), ["2", "1"]);
     }
 
     #[test]

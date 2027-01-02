@@ -1394,8 +1394,8 @@ fn hub(st: &mut State, news: usize) {
         ("RepositoryVulnerabilityAlert", "security_alert", "babbage/mill", 9 * 1440, "A lock that opens by itself"),
     ]
     .into_iter()
-    .take(news)
-    .map(|(kind, reason, repo, minutes, title)| serde_json::json!({ "subject": { "title": title, "type": kind }, "reason": reason, "updated_at": at(minutes), "repository": { "full_name": repo } }))
+    .zip(1..=news)
+    .map(|((kind, reason, repo, minutes, title), id)| serde_json::json!({ "id": id.to_string(), "subject": { "title": title, "type": kind }, "reason": reason, "updated_at": at(minutes), "repository": { "full_name": repo } }))
     .collect();
     st.github_news = News::read(&serde_json::Value::from(all).to_string());
 }

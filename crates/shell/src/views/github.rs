@@ -284,8 +284,8 @@ mod tests {
         st.github = vec![(st.today(), 1, 3)];
         (st.github_account, st.github_name) = (Some("ada".into()), Some("Ada Nowak".into()));
         st.github_pulls = Some(pulls);
-        let one = serde_json::json!({ "subject": { "title": "Notes", "type": "Release" }, "reason": "subscribed", "updated_at": at(1), "repository": { "full_name": "ada/notes" } });
-        st.github_news = News::read(&serde_json::Value::from(vec![one; news]).to_string());
+        let one = |id: usize| serde_json::json!({ "id": id.to_string(), "subject": { "title": "Notes", "type": "Release" }, "reason": "subscribed", "updated_at": at(1), "repository": { "full_name": "ada/notes" } });
+        st.github_news = News::read(&serde_json::Value::from((1..=news).map(one).collect::<Vec<_>>()).to_string());
         st
     }
     /// what the panel shows, and everything in its lists
