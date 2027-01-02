@@ -148,6 +148,7 @@ Screens = स्क्रीन
 Memory access protection = मेमोरी एक्सेस सुरक्षा
 Connected to = इससे जुड़ा
 USB settings = USB सेटिंग
+A button that shows what is connected = एक बटन जो दिखाता है कि क्या कनेक्ट है
 This card does not tell its temperature = यह कार्ड अपना तापमान नहीं बताता
 Meters = मीटर
 Memory, processor and the like = मेमोरी, प्रोसेसर और ऐसे दूसरे

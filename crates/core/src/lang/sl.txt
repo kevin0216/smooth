@@ -154,6 +154,7 @@ Screens = Zasloni
 Memory access protection = Zaščita dostopa do pomnilnika
 Connected to = Priključeno na
 USB settings = Nastavitve USB
+A button that shows what is connected = Gumb, ki pokaže, kaj je priključeno
 This card does not tell its temperature = Ta kartica ne sporoča svoje temperature
 Meters = Merilniki
 Memory, processor and the like = Pomnilnik, procesor in podobno

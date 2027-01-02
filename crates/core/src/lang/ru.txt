@@ -153,6 +153,7 @@ Screens = Экраны
 Memory access protection = Защита доступа к памяти
 Connected to = Подключено к
 USB settings = Настройки USB
+A button that shows what is connected = Кнопка, которая показывает, что подключено
 This card does not tell its temperature = Эта видеокарта не сообщает температуру
 Meters = Показатели
 Memory, processor and the like = Память, процессор и прочее

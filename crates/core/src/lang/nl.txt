@@ -153,6 +153,7 @@ Screens = Schermen
 Memory access protection = Beveiliging van geheugentoegang
 Connected to = Aangesloten op
 USB settings = USB-instellingen
+A button that shows what is connected = Een knop die laat zien wat er is aangesloten
 This card does not tell its temperature = Deze kaart geeft haar temperatuur niet door
 Meters = Meters
 Memory, processor and the like = Geheugen, processor en dergelijke

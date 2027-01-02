@@ -150,6 +150,7 @@ Screens = Ecrane
 Memory access protection = Protecție acces la memorie
 Connected to = Conectat la
 USB settings = Setări USB
+A button that shows what is connected = Un buton care arată ce este conectat
 This card does not tell its temperature = Această placă nu își comunică temperatura
 Meters = Indicatoare
 Memory, processor and the like = Memorie, procesor și altele asemenea

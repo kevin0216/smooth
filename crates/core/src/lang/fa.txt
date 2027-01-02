@@ -157,6 +157,7 @@ Screens = نمایشگرها
 Memory access protection = محافظت از دسترسی به حافظه
 Connected to = متصل به
 USB settings = تنظیمات USB
+A button that shows what is connected = دکمه‌ای که نشان می‌دهد چه چیزی متصل است
 This card does not tell its temperature = این کارت دمای خود را اعلام نمی‌کند
 Meters = نشانگرها
 Memory, processor and the like = حافظه، پردازنده و مانند آن

@@ -151,6 +151,7 @@ Screens = স্ক্রিন
 Memory access protection = মেমরি অ্যাক্সেস সুরক্ষা
 Connected to = এর সাথে যুক্ত
 USB settings = USB সেটিংস
+A button that shows what is connected = কী কানেক্ট করা আছে তা দেখানোর একটি বোতাম
 This card does not tell its temperature = এই কার্ড নিজের তাপমাত্রা জানায় না
 Meters = মিটার
 Memory, processor and the like = মেমরি, প্রসেসর ইত্যাদি

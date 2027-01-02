@@ -155,6 +155,7 @@ Screens = Màn hình
 Memory access protection = Bảo vệ truy cập bộ nhớ
 Connected to = Kết nối với
 USB settings = Cài đặt USB
+A button that shows what is connected = Một nút cho biết thiết bị nào đang được kết nối
 This card does not tell its temperature = Card này không cho biết nhiệt độ
 Meters = Chỉ số
 Memory, processor and the like = Bộ nhớ, bộ xử lý, v.v.

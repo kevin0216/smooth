@@ -153,6 +153,7 @@ Screens = หน้าจอ
 Memory access protection = การป้องกันการเข้าถึงหน่วยความจำ
 Connected to = เชื่อมต่อกับ
 USB settings = การตั้งค่า USB
+A button that shows what is connected = ปุ่มที่แสดงว่ามีอะไรเชื่อมต่ออยู่
 This card does not tell its temperature = การ์ดนี้ไม่บอกอุณหภูมิ
 Meters = มาตรวัด
 Memory, processor and the like = หน่วยความจำ โปรเซสเซอร์ และอื่น ๆ

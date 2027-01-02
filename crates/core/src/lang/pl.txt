@@ -151,6 +151,7 @@ Screens = Ekrany
 Memory access protection = Ochrona dostępu do pamięci
 Connected to = Podłączono do
 USB settings = Ustawienia USB
+A button that shows what is connected = Przycisk, który pokazuje, co jest podłączone
 This card does not tell its temperature = Ta karta nie podaje temperatury
 Meters = Wskaźniki
 Memory, processor and the like = Pamięć, procesor i podobne

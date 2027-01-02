@@ -152,6 +152,7 @@ Screens = Schermi
 Memory access protection = Protezione dell'accesso alla memoria
 Connected to = Collegato a
 USB settings = Impostazioni USB
+A button that shows what is connected = Un pulsante che mostra cosa è collegato
 This card does not tell its temperature = Questa scheda non comunica la temperatura
 Meters = Indicatori
 Memory, processor and the like = Memoria, processore e simili

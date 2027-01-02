@@ -151,6 +151,7 @@ Screens = 画面
 Memory access protection = メモリ アクセス保護
 Connected to = 接続先
 USB settings = USB の設定
+A button that shows what is connected = 接続されているものを表示するボタン
 This card does not tell its temperature = このカードは温度を通知しません
 Meters = メーター
 Memory, processor and the like = メモリ、CPU など

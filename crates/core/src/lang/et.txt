@@ -152,6 +152,7 @@ Screens = Ekraanid
 Memory access protection = Mälupöörduse kaitse
 Connected to = Ühendatud seadmega
 USB settings = USB-sätted
+A button that shows what is connected = Nupp, mis näitab, mis on ühendatud
 This card does not tell its temperature = See kaart ei teata oma temperatuuri
 Meters = Näidikud
 Memory, processor and the like = Mälu, protsessor ja muu selline

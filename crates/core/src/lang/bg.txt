@@ -155,6 +155,7 @@ Screens = Екрани
 Memory access protection = Защита на достъпа до паметта
 Connected to = Свързано към
 USB settings = Настройки за USB
+A button that shows what is connected = Бутон, който показва какво е свързано
 This card does not tell its temperature = Тази карта не съобщава температурата си
 Meters = Измерватели
 Memory, processor and the like = Памет, процесор и подобни

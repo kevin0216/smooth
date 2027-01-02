@@ -1604,7 +1604,7 @@ impl App {
             Ev::Plan => self.refresh_power(),
             Ev::Brightness(percent) => self.light(percent as f32 / 100.0),
             Ev::Devices => {
-                if matches!(self.panel(), Some(What::Quick(_))) {
+                if self.st.cfg.quick.thunderbolt && matches!(self.panel(), Some(What::Quick(_))) {
                     let _ = self.to.thunderbolt.send(());
                 }
             }
@@ -3571,7 +3571,9 @@ impl App {
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 // Known before its page is opened, which would change its size otherwise
                 let _ = self.to.charge.send(());
-                let _ = self.to.thunderbolt.send(());
+                if self.st.cfg.quick.thunderbolt {
+                    let _ = self.to.thunderbolt.send(());
+                }
                 if *q == Quick::Mobile {
                     let _ = self.to.cellular.send(());
                 }

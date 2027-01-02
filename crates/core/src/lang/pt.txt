@@ -157,6 +157,7 @@ Screens = Telas
 Memory access protection = Proteção de acesso à memória
 Connected to = Conectado a
 USB settings = Configurações de USB
+A button that shows what is connected = Um botão que mostra o que está conectado
 This card does not tell its temperature = Esta placa não informa a temperatura
 Meters = Medidores
 Memory, processor and the like = Memória, processador e afins

@@ -153,6 +153,7 @@ Screens = Экрандар
 Memory access protection = Жадқа қатынасудан қорғау
 Connected to = Қосылған жері
 USB settings = USB параметрлері
+A button that shows what is connected = Не қосылғанын көрсететін түйме
 This card does not tell its temperature = Бұл карта температурасын айтпайды
 Meters = Өлшегіштер
 Memory, processor and the like = Жад, процессор және сол сияқтылар

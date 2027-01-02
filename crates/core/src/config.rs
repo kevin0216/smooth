@@ -945,6 +945,8 @@ pub struct QuickCfg {
     pub chime: bool,
     /// What can be pulled out, while there is something.
     pub drives: bool,
+    /// The button for Thunderbolt or USB4, if the computer has it.
+    pub thunderbolt: bool,
 }
 
 impl QuickCfg {
@@ -1241,6 +1243,7 @@ impl Default for QuickCfg {
             all_screens: false,
             chime: false,
             drives: true,
+            thunderbolt: true,
         }
     }
 }

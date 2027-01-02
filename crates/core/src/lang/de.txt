@@ -152,6 +152,7 @@ Screens = Bildschirme
 Memory access protection = Speicherzugriffsschutz
 Connected to = Angeschlossen an
 USB settings = USB-Einstellungen
+A button that shows what is connected = Eine Schaltfläche, die zeigt, was angeschlossen ist
 This card does not tell its temperature = Diese Karte meldet keine Temperatur
 Meters = Messwerte
 Memory, processor and the like = Arbeitsspeicher, Prozessor usw.

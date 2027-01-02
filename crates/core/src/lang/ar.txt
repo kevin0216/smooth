@@ -157,6 +157,7 @@ Screens = الشاشات
 Memory access protection = حماية الوصول إلى الذاكرة
 Connected to = متصل بـ
 USB settings = إعدادات USB
+A button that shows what is connected = زر يعرض ما هو متصل
 This card does not tell its temperature = لا تعرض هذه البطاقة حرارتها
 Meters = المقاييس
 Memory, processor and the like = الذاكرة والمعالج وغيرها

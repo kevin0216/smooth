@@ -149,6 +149,7 @@ Screens = Képernyők
 Memory access protection = Memória-hozzáférés védelme
 Connected to = Csatlakozik ehhez
 USB settings = USB-beállítások
+A button that shows what is connected = Egy gomb, amely megmutatja, mi van csatlakoztatva
 This card does not tell its temperature = Ez a kártya nem árulja el a hőmérsékletét
 Meters = Mérők
 Memory, processor and the like = Memória, processzor és hasonlók

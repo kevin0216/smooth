@@ -153,6 +153,7 @@ Screens = Näytöt
 Memory access protection = Muistin käytön suojaus
 Connected to = Kytketty laitteeseen
 USB settings = USB-asetukset
+A button that shows what is connected = Painike, joka näyttää, mitä on kytkettynä
 This card does not tell its temperature = Tämä näytönohjain ei kerro lämpötilaansa
 Meters = Mittarit
 Memory, processor and the like = Muisti, suoritin ja vastaavat

@@ -151,6 +151,7 @@ Screens = 螢幕
 Memory access protection = 記憶體存取保護
 Connected to = 連接到
 USB settings = USB 設定
+A button that shows what is connected = 一個顯示已連接裝置的按鈕
 This card does not tell its temperature = 這張顯示卡不提供溫度
 Meters = 效能指標
 Memory, processor and the like = 記憶體、處理器等

@@ -150,6 +150,7 @@ Screens = 화면
 Memory access protection = 메모리 액세스 보호
 Connected to = 연결 대상
 USB settings = USB 설정
+A button that shows what is connected = 연결된 기기를 보여 주는 단추
 This card does not tell its temperature = 이 카드는 온도를 알려 주지 않습니다
 Meters = 측정값
 Memory, processor and the like = 메모리, 프로세서 등

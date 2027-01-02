@@ -153,6 +153,7 @@ Screens = Skjermer
 Memory access protection = Beskyttelse av minnetilgang
 Connected to = Koblet til
 USB settings = USB-innstillinger
+A button that shows what is connected = En knapp som viser hva som er koblet til
 This card does not tell its temperature = Kortet oppgir ikke temperaturen sin
 Meters = Målere
 Memory, processor and the like = Minne, prosessor og lignende

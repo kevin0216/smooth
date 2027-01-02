@@ -643,7 +643,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let (glyph, name) = tile(Tile::Accessibility);
         ui.icon_button(foot.cut_right(36.0), glyph, name, page(Tile::Accessibility));
     }
-    if !st.thunderbolt.controllers.is_empty() {
+    if st.cfg.quick.thunderbolt && !st.thunderbolt.controllers.is_empty() {
         let (state, tone) = details::connected(st);
         let r = foot.cut_right(36.0);
         bolt(ui.p, r, 15.0, thunder_ink(c, tone));
@@ -1625,6 +1625,19 @@ mod tests {
             assert_eq!(volume(&easel.draw(&st, ctx, s, |ui| draw(ui, Quick::Main))), volume(&out), "at {h}");
             st.drawer = None;
         }
+    }
+    #[test]
+    fn the_bolt_is_there_if_there_is_a_controller_and_it_is_wanted() {
+        let (easel, mut st, ctx) = (Easel::new(), state(), screen(1080.0));
+        let bolt = |st: &State| {
+            let out = easel.draw(st, ctx, size(st, ctx, Quick::Main), |ui| draw(ui, Quick::Main));
+            out.spots.iter().any(|s| matches!(s.act, Act::Open(What::Quick(Quick::Thunderbolt))))
+        };
+        assert!(!bolt(&st));
+        st.thunderbolt.controllers = vec![Default::default()];
+        assert!(bolt(&st));
+        st.cfg.quick.thunderbolt = false;
+        assert!(!bolt(&st));
     }
     #[test]
     fn accessibility_is_at_the_foot_unless_it_has_a_tile() {

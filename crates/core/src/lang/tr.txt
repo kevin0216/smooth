@@ -152,6 +152,7 @@ Screens = Ekranlar
 Memory access protection = Bellek erişimi koruması
 Connected to = Bağlı olduğu cihaz
 USB settings = USB ayarları
+A button that shows what is connected = Nelerin bağlı olduğunu gösteren bir düğme
 This card does not tell its temperature = Bu kart sıcaklığını bildirmiyor
 Meters = Göstergeler
 Memory, processor and the like = Bellek, işlemci ve benzerleri

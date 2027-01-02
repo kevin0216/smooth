@@ -151,6 +151,7 @@ Screens = Layar
 Memory access protection = Perlindungan akses memori
 Connected to = Terhubung ke
 USB settings = Pengaturan USB
+A button that shows what is connected = Tombol yang menampilkan apa yang terhubung
 This card does not tell its temperature = Kartu ini tidak memberi tahu suhunya
 Meters = Pengukur
 Memory, processor and the like = Memori, prosesor, dan sejenisnya

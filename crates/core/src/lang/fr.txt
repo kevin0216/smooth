@@ -154,6 +154,7 @@ Screens = Écrans
 Memory access protection = Protection de l'accès à la mémoire
 Connected to = Branché sur
 USB settings = Paramètres USB
+A button that shows what is connected = Un bouton qui montre ce qui est branché
 This card does not tell its temperature = Cette carte ne donne pas sa température
 Meters = Mesures
 Memory, processor and the like = Mémoire, processeur, etc.

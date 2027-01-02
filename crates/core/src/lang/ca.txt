@@ -156,6 +156,7 @@ Screens = Pantalles
 Memory access protection = Protecció d'accés a la memòria
 Connected to = Connectat a
 USB settings = Configuració USB
+A button that shows what is connected = Un botó que mostra què hi ha connectat
 This card does not tell its temperature = Aquesta targeta no indica la temperatura
 Meters = Mesuradors
 Memory, processor and the like = Memòria, processador i similars

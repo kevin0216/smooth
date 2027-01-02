@@ -154,6 +154,7 @@ Screens = Ekrāni
 Memory access protection = Atmiņas piekļuves aizsardzība
 Connected to = Savienots ar
 USB settings = USB iestatījumi
+A button that shows what is connected = Poga, kas rāda, kas ir pievienots
 This card does not tell its temperature = Šī karte neziņo savu temperatūru
 Meters = Mērītāji
 Memory, processor and the like = Atmiņa, procesors un tamlīdzīgi

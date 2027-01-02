@@ -152,6 +152,7 @@ Screens = Οθόνες
 Memory access protection = Προστασία προσπέλασης μνήμης
 Connected to = Συνδεδεμένο σε
 USB settings = Ρυθμίσεις USB
+A button that shows what is connected = Ένα κουμπί που δείχνει τι είναι συνδεδεμένο
 This card does not tell its temperature = Αυτή η κάρτα δεν αναφέρει τη θερμοκρασία της
 Meters = Μετρητές
 Memory, processor and the like = Μνήμη, επεξεργαστής και παρόμοια
