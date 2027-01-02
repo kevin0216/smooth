@@ -2,7 +2,7 @@
 //! browser brings back is kept in the folder of Smooth, locked up by Windows.
 use crate::acts::At;
 use crate::app::{file, App, Tick};
-use crate::jobs::{Link, Msg};
+use crate::jobs::{Link, Msg, CALENDARS};
 use crate::state::{Act, Google, Sign, Source};
 use crate::views::topic;
 use serde_json::Value;
@@ -123,7 +123,7 @@ fn done(link: &Link, mut key: Key, begun: u64, found: Result<(Vec<Value>, String
             (events(&last), state)
         }
     };
-    link.send(Msg::Events(Source::Google, Some(events)));
+    link.send(Msg::Events(CALENDARS.now(), Source::Google, Some(events)));
     link.send(Msg::Google(state));
 }
 

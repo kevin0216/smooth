@@ -1,10 +1,10 @@
 //! What the pages of quick settings about the battery, Thunderbolt and the mobile network tell: facts under headings.
-use super::bar::degrees;
+use super::bar::temperature;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::cellular::{Carrier, Role};
 use smooth_core::charge::{Cell, Offer, Pace, Partner, Port};
-use smooth_core::i18n::{decimal_comma, month_year, percent, tr};
+use smooth_core::i18n::{decimal_comma, pair, percent, tr};
 use smooth_core::thunderbolt::{Device, Link, Router};
 use smooth_core::{rect, Rect};
 
@@ -85,16 +85,26 @@ pub fn draw(ui: &mut Ui, mut a: Rect, all: &[Group]) {
                         Tone::Faint => c.faint,
                         Tone::Warn => c.warn,
                     };
-                    ui.right(is, line, 13.0, 600, ink);
+                    let value = || ui.right(is, line, 13.0, 600, ink);
+                    // What every language calls the same, such as an address, keeps its digits as well
+                    if what.is_ascii() {
+                        ui.p.verbatim(value)
+                    } else {
+                        value()
+                    }
                 }
             }
             let title: String = [&g.title, &g.note].into_iter().filter(|s| !s.is_empty()).map(|s| format!("{s}. ")).collect();
-            let all: Vec<_> = g.facts.iter().chain(&g.beside).map(|(what, is, _)| format!("{what}: {is}")).collect();
+            let all: Vec<_> = g.facts.iter().chain(&g.beside).map(|(what, is, _)| pair(what, is)).collect();
             ui.reading(card, &(title + &all.join(", ")));
         }
         for row in g.offers.chunks(TILES) {
             for ((o, on), r) in row.iter().zip(a.cut_top(TILE).columns(TILES, GAP)) {
-                ui.p.fill(r, 13.0, if *on { c.accent.alpha(0.24) } else { c.card });
+                if *on {
+                    ui.chosen(r, 13.0, 0.24)
+                } else {
+                    ui.plate(r, 13.0, c.card)
+                }
                 let line = |y: f32, h: f32| rect(r.x + 4.0, r.y + y, r.w - 8.0, h);
                 ui.center(&volts(o), line(9.0, 20.0), 14.5, 600, c.text);
                 ui.center(&amount(o.ma, 2, "A"), line(29.0, 15.0), 11.5, 400, c.dim);
@@ -191,7 +201,7 @@ fn cell(st: &State, title: String, c: &Cell) -> Group {
         g.fact(tr("Voltage"), amount(mv, 2, "V"));
     }
     if let Some(t) = c.temperature {
-        g.fact(tr("Temperature"), degrees(st, t));
+        g.fact(tr("Temperature"), temperature(st, t));
     }
     // Some makers write their name into both
     let maker = Some(c.maker.as_str()).filter(|m| !c.model.to_lowercase().starts_with(&m.to_lowercase()));
@@ -201,7 +211,7 @@ fn cell(st: &State, title: String, c: &Cell) -> Group {
         g.fact(tr("Model"), model.join(" · "));
     }
     if let Some(d) = c.made {
-        g.fact(tr("Made"), month_year(d));
+        g.fact(tr("Made"), st.month_year(d));
     }
     g
 }
@@ -418,8 +428,7 @@ mod tests {
     use smooth_platform::power::Battery;
 
     fn state(plugged: bool, cells: Vec<Cell>, ports: Vec<Port>) -> State {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        let mut st = State::new(Default::default(), look);
+        let mut st = crate::ui::tests::state();
         st.battery = Some(Battery { percent: 60, charging: plugged, plugged, saver: false, minutes: None });
         st.charge = Charge { cells, ports };
         st
@@ -458,6 +467,8 @@ mod tests {
         let shares = battery(&state(false, vec![Cell { relative: true, model: "ACME A1".into(), ..old() }], vec![]));
         assert_eq!(lines(&shares[0])[1], "Health: 90%", "its numbers are not watt hours");
         assert_eq!(lines(&shares[0])[4], "Model: ACME A1 · Li-ion");
+        let warm = battery(&state(false, vec![Cell { temperature: Some(31.4), ..old() }], vec![]));
+        assert_eq!(lines(&warm[0])[5], "Temperature: 31 °C");
         assert_eq!(battery(&state(false, vec![old(), old()], vec![]))[1].title, "Battery 2");
         let mut full = state(true, vec![Cell { flow: Some(0), ..old() }], vec![]);
         assert_eq!(lines(&battery(&full)[0])[0], "Charging with: 0 W", "it waits for its turn");

@@ -8,12 +8,13 @@ use windows::Globalization::Collation::CharacterGroupings;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Globalization::{LCMapStringEx, LCMAP_SORTKEY, NORM_IGNORECASE, NORM_IGNOREKANATYPE, NORM_IGNOREWIDTH, NORM_LINGUISTIC_CASING, SORT_DIGITSASNUMBERS};
 
-/// sort apps, and give the list as Windows shows it, with or without their folders
-pub fn arrange(apps: &mut [App], order: Order, folders: bool) -> Vec<Group> {
+/// sort apps, and give the list as Windows shows it, with or without their folders (`hidden`: ids of those it leaves out)
+pub fn arrange(apps: &mut [App], order: Order, folders: bool, hidden: &[String]) -> Vec<Group> {
     let (key, headings) = (|n: &str| sort_key(n, order), Headings::new(order));
     apps.sort_by_cached_key(|a| key(&a.name));
-    let apps: Vec<_> = apps.iter().map(|a| (a.id.as_str(), a.name.as_str(), if folders { a.folder.as_str() } else { "" })).collect();
-    grouped(&apps, key, |n| headings.of(n))
+    let shown = apps.iter().filter(|a| !hidden.contains(&a.id));
+    let shown: Vec<_> = shown.map(|a| (a.id.as_str(), a.name.as_str(), if folders { a.folder.as_str() } else { "" })).collect();
+    grouped(&shown, key, |n| headings.of(n))
 }
 
 /// what names are sorted by: as in the region of the user, but those in Chinese characters come last and in this order
@@ -141,8 +142,9 @@ mod tests {
         let app = |name: &str, folder: &str| App { id: name.into(), name: name.into(), folder: folder.into(), ..Default::default() };
         let mut apps = [app("Services", "Windows Tools"), app("記事本", ""), app("Event Viewer", "Windows Tools"), app("Word", "")];
         let count = |v: Vec<Group>| v.iter().map(|g| format!("{} {}", g.heading, g.entries.len())).collect::<Vec<_>>().join(", ");
-        assert_eq!(count(arrange(&mut apps, Order::Strokes, true)), "W 2, 10筆 1");
-        assert_eq!(count(arrange(&mut apps, Order::Strokes, false)), "E 1, S 1, W 1, 10筆 1");
+        assert_eq!(count(arrange(&mut apps, Order::Strokes, true, &[])), "W 2, 10筆 1");
+        assert_eq!(count(arrange(&mut apps, Order::Strokes, false, &[])), "E 1, S 1, W 1, 10筆 1");
+        assert_eq!(count(arrange(&mut apps, Order::Strokes, true, &["Services".into()])), "E 1, W 1, 10筆 1", "the other one is alone in its folder now");
         assert_eq!(apps.map(|a| a.name), ["Event Viewer", "Services", "Word", "記事本"]);
     }
 }

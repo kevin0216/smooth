@@ -71,7 +71,6 @@ pub(crate) struct Pic {
     /// The place it was given, and the part of it that it fills.
     at: Rect,
     fills: Rect,
-    k: f32,
     id: isize,
     /// Only with rounded corners: what it is on, and its own.
     page: Option<[IDCompositionVisual2; 2]>,
@@ -222,8 +221,8 @@ fn fit((w, h): (f32, f32), at: Rect, cut: f32) -> (f32, (f32, f32)) {
 }
 
 impl Pic {
-    /// Not on show yet. Also says how large the window is, and how much of it to show; none if it has no picture
-    fn plain(win: HWND, src: isize, at: Rect, cut: f32) -> Option<(Pic, SIZE, (f32, f32))> {
+    /// Not on show yet. Also says how large the window is, and its scale; none if it has no picture
+    fn plain(win: HWND, src: isize, at: Rect, cut: f32) -> Option<(Pic, SIZE, f32)> {
         unsafe {
             let id = DwmRegisterThumbnail(win, HWND(src as _)).ok()?;
             let size = DwmQueryThumbnailSourceSize(id).unwrap_or_default();
@@ -232,21 +231,22 @@ impl Pic {
                 return None;
             }
             let (k, seen) = fit((size.cx as f32, size.cy as f32), at, cut);
-            let q = at.center((seen.0 * k).round(), (seen.1 * k).round());
+            let q = at.center((seen.0 * k).round().max(1.0), (seen.1 * k).round().max(1.0));
             let q = rect(q.x.round(), q.y.round(), q.w, q.h);
-            Some((Pic { source: src, at, fills: q, k, id, page: None }, size, seen))
+            Some((Pic { source: src, at, fills: q, id, page: None }, size, k))
         }
     }
     /// With rounded corners, on something of ours. To fill its place it may lose the share `cut` of the window
     pub(crate) fn round(t: &Tree, on: &IDCompositionVisual2, win: HWND, src: isize, at: Rect, radius: f32, cut: f32) -> Option<Pic> {
         const ENABLE_3D: u32 = 0x400_0000;
         let f = shared()?;
-        let (p, size, seen) = Pic::plain(win, src, at, cut)?;
-        let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
+        let (p, size, k) = Pic::plain(win, src, at, cut)?;
+        let small = |v: i32| (v as f32 * k).round().max(1.0) as i32;
+        // Windows makes it small. Shrunk by the compositor, text loses whole rows of pixels.
         let how = DWM_THUMBNAIL_PROPERTIES {
             dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
-            rcDestination: whole,
-            rcSource: whole,
+            rcDestination: RECT { left: 0, top: 0, right: small(size.cx), bottom: small(size.cy) },
+            rcSource: RECT { left: 0, top: 0, right: size.cx, bottom: size.cy },
             opacity: 255,
             fVisible: true.into(),
             ..Default::default()
@@ -257,8 +257,8 @@ impl Pic {
                 return None;
             }
             let v = IUnknown::from_raw(v);
-            match place(t, on, &v, p.fills, p.k, seen, radius) {
-                Ok(page) => Some(Pic { source: src, at, fills: p.fills, k: p.k, id, page: Some([on.clone(), page]) }),
+            match place(t, on, &v, p.fills, radius) {
+                Ok(page) => Some(Pic { source: src, at, fills: p.fills, id, page: Some([on.clone(), page]) }),
                 Err(_) => {
                     let _ = DwmUnregisterThumbnail(id);
                     None
@@ -267,7 +267,9 @@ impl Pic {
         }
     }
     fn moved(mut self, at: Rect) -> Pic {
-        self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
+        let q = at.center(self.fills.w, self.fills.h);
+        // Between two pixels it would be blurred.
+        self.fills = rect(q.x.round(), q.y.round(), q.w, q.h);
         self.at = at;
         self.put();
         self
@@ -276,7 +278,7 @@ impl Pic {
         let q = self.fills;
         unsafe {
             let _ = match &self.page {
-                Some([_, v]) => v.SetTransform2(&Matrix3x2 { M11: self.k, M12: 0.0, M21: 0.0, M22: self.k, M31: q.x, M32: q.y }),
+                Some([_, v]) => v.SetTransform2(&Matrix3x2::translation(q.x, q.y)),
                 None => {
                     let to = RECT { left: q.x as i32, top: q.y as i32, right: q.right() as i32, bottom: q.bottom() as i32 };
                     let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION, rcDestination: to, fVisible: true.into(), ..Default::default() };
@@ -301,17 +303,17 @@ pub(crate) fn round(clip: &IDCompositionRectangleClip, q: f32) -> Result<()> {
     }
 }
 
-fn place(t: &Tree, on: &IDCompositionVisual2, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32) -> Result<IDCompositionVisual2> {
+fn place(t: &Tree, on: &IDCompositionVisual2, v: &IUnknown, at: Rect, radius: f32) -> Result<IDCompositionVisual2> {
     unsafe {
         let v: IDCompositionVisual2 = v.cast()?;
         let clip = t.dev.CreateRectangleClip()?;
         clip.SetLeft2(0.0)?;
         clip.SetTop2(0.0)?;
-        clip.SetRight2(size.0)?;
-        clip.SetBottom2(size.1)?;
-        round(&clip, radius / k)?;
+        clip.SetRight2(at.w)?;
+        clip.SetBottom2(at.h)?;
+        round(&clip, radius)?;
         let page = t.dev.CreateVisual()?;
-        page.SetTransform2(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: at.x, M32: at.y })?;
+        page.SetTransform2(&Matrix3x2::translation(at.x, at.y))?;
         page.SetClip(&clip)?;
         page.AddVisual(&v, false, None)?;
         on.AddVisual(&page, false, None)?;

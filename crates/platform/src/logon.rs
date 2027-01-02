@@ -57,6 +57,15 @@ pub fn on(app: &str) -> bool {
     let task = || unsafe { folder()?.GetTask(&BSTR::from(name(app, &account()?)))?.Enabled() };
     task().is_ok_and(|on| on.as_bool())
 }
+/// what the task starts, if it is there and switched on
+pub fn program(app: &str) -> Option<String> {
+    let task = || unsafe {
+        let (task, mut path) = (folder()?.GetTask(&BSTR::from(name(app, &account()?)))?, BSTR::new());
+        task.Definition()?.Actions()?.get_Item(1)?.cast::<IExecAction>()?.Path(&mut path)?;
+        Ok::<_, Error>(task.Enabled()?.as_bool().then(|| path.to_string()))
+    };
+    task().ok().flatten()
+}
 /// start this program whenever the user signs in (replaces an earlier task, needs no administrator)
 pub fn add(app: &str, exe: &Path, about: &str) -> Result<()> {
     let (account, none) = (account()?, VARIANT::default());
@@ -92,9 +101,10 @@ mod tests {
         assert!(!on(&app));
         remove(&app).expect("nothing to take away is fine");
         let added = add(&app, &std::env::current_exe().unwrap(), "A <test> & more").and_then(|()| add(&app, Path::new(r"C:\R&D\none.exe"), "again"));
-        let there = on(&app);
+        let (there, program) = (on(&app), super::program(&app));
         let removed = remove(&app);
         assert!(added.is_ok() && there && removed.is_ok(), "{added:?}, on: {there}, {removed:?}");
-        assert!(!on(&app));
+        assert_eq!(program.as_deref(), Some(r#""C:\R&D\none.exe""#));
+        assert!(!on(&app) && super::program(&app).is_none());
     }
 }

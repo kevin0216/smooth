@@ -3,7 +3,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::color::{rgb, Color};
 use smooth_core::config::Edge;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::run::Origin;
 use smooth_core::{rect, Rect};
 
@@ -79,12 +79,12 @@ fn line(ui: &mut Ui, r: Rect) {
     let b = a.cut_right(w).center(w, 30.0);
     a.cut_right(12.0);
     ui.edit(a, Field::Run, hint, 14.0);
-    ui.p.fill(b, 9.0, c.track);
+    ui.plate(b, 9.0, c.track);
     ui.p.stroke(b, 9.0, 1.0, c.line);
     let mut q = b.inset(15.0, 0.0);
     ui.p.icon(g::ENTER, q.cut_right(16.0), 16.0, c.text);
     ui.text(label, q, 13.0, 400, c.text);
-    ui.spot(b, label, 9.0, Act::Submit(Field::Run)).tip = Some(format!("{}: Ctrl+Shift+Enter", tr("Run as administrator")));
+    ui.spot(b, label, 9.0, Act::Submit(Field::Run)).tip = Some(pair(tr("Run as administrator"), "Ctrl+Shift+Enter"));
 }
 /// a leaning window with something small in it, as Windows shows for its own box
 fn sign(ui: &Ui, r: Rect) {
@@ -113,7 +113,7 @@ pub fn body(ui: &mut Ui) {
         if st.run.chosen == Some(i) {
             ui.out.ring = Some((q, 12.0));
         } else if st.run.on() == Some(i) {
-            ui.p.fill(q, 12.0, c.glow);
+            ui.plate(q, 12.0, c.glow);
         }
         ui.spot(q, &l.text, 12.0, Act::Line(i)).role = Role::Radio(st.run.on() == Some(i));
         if !ui.p.sees(q) {

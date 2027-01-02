@@ -1,7 +1,8 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
 use crate::effect::{Effect, FADING};
-use crate::glass::{fade, remove, span, ui_color, Glass};
+use crate::glass::{fade, fade_late, remove, span, ui_color, Glass};
+use crate::springs::run;
 use crate::{Bitmap, Gfx, Painter, Pose};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
@@ -52,13 +53,25 @@ impl Carrier {
         self.pose.scale(start(from.scale), 1.0, on, after)?;
         fade(&self.visual, start(0.0), 1.0, time, after)
     }
-    /// Go there and disappear.
-    pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
+    /// Put it where it is by now, for the reason `Glass::settle` gives.
+    pub fn settle(&self) -> Result<()> {
+        match self.gone.get() {
+            Some(t) if Instant::now() < t => Ok(()),
+            Some(_) => fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO),
+            None => {
+                self.pose.glide(0.0, 0.0, None)?;
+                self.pose.scale(None, 1.0, None, Duration::ZERO)?;
+                fade(&self.visual, None, 1.0, Duration::ZERO, Duration::ZERO)
+            }
+        }
+    }
+    /// Go there and disappear. `run_up`: see `Motion`.
+    pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration, run_up: Option<f32>) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));
-        self.pose.slide(None, to.x, on, after)?;
-        self.pose.rise(None, to.y, on, after)?;
+        let back = |way: f32| run_up.map_or(0.0, |r| -way * r);
+        self.pose.toss((to.x, to.y), (back(to.x), back(to.y)), on, after)?;
         self.pose.scale(None, to.scale, on, after)?;
-        fade(&self.visual, None, 0.0, time, after)
+        fade_late(&self.visual, 0.0, time, after)
     }
 }
 
@@ -68,15 +81,15 @@ impl Drop for Carrier {
     }
 }
 
-/// Leave the ground and land again, `up` pixels high, squashed a little on both occasions.
-/// The centre point of the visual is where it stands.
-pub fn hop(p: &Pose, up: f32, time: Duration) -> Result<()> {
+/// Leave the ground and land again, squashed a little on both occasions. `to`: how far it gets, in one of the four
+/// directions. The centre point of the visual is where it stands.
+pub fn hop(p: &Pose, to: (f32, f32), time: Duration) -> Result<()> {
     if time.is_zero() {
         return Ok(());
     }
     let v = &p.visual;
     let c = v.Compositor()?;
-    p.jump(time);
+    p.jump(to.0 != 0.0, time);
     let rise = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.2, Y: 0.75 }, Vector2 { X: 0.45, Y: 1.0 })?;
     let fall = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.55, Y: 0.0 }, Vector2 { X: 0.8, Y: 0.25 })?;
     let move_through = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
@@ -85,17 +98,18 @@ pub fn hop(p: &Pose, up: f32, time: Duration) -> Result<()> {
             a.InsertKeyFrameWithEasingFunction(*t, *x, *e)?;
         }
         a.SetDuration(span(time))?;
-        v.StartAnimation(name, &a)
+        run(&v.cast()?, name, &a)
     };
-    move_through(h!("Offset.Y"), &[(0.08, 0.0, &fall), (0.36, -up, &rise), (0.64, 0.0, &fall), (0.80, -up * 0.16, &rise), (1.0, 0.0, &fall)])?;
-    move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
-    move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
+    let (way, to, wide, high) = if to.0 != 0.0 { (h!("Offset.X"), to.0, h!("Scale.Y"), h!("Scale.X")) } else { (h!("Offset.Y"), to.1, h!("Scale.X"), h!("Scale.Y")) };
+    move_through(way, &[(0.08, 0.0, &fall), (0.36, to, &rise), (0.64, 0.0, &fall), (0.80, to * 0.16, &rise), (1.0, 0.0, &fall)])?;
+    move_through(wide, &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
+    move_through(high, &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
-/// Sink by about `down` pixels and come back up: what it stands for went away.
-pub fn dip(p: &Pose, down: f32, on: Option<Spring>) -> Result<()> {
+/// Sink by about so many pixels, in one of the four directions, and come back up: what it stands for went away.
+pub fn dip(p: &Pose, to: (f32, f32), on: Option<Spring>) -> Result<()> {
     // Out of the air it comes down by itself
     let Some(s) = on.filter(|_| !p.curved()) else { return Ok(()) };
-    p.push(down * s.omega * 1.7, s)?;
+    p.push((to.0 * s.omega * 1.7, to.1 * s.omega * 1.7), s)?;
     p.scale(None, 1.0, on, Duration::ZERO)
 }
 
@@ -274,6 +288,9 @@ impl Touch {
         visual.SetBrush(&light(c, col)?)?;
         visual.SetOpacity(0.0)?;
         Ok(Touch { visual, size })
+    }
+    pub fn tint(&self, col: Color) -> Result<()> {
+        self.visual.SetBrush(&light(&self.visual.Compositor()?, col)?)
     }
     /// Light up around a point and go out again.
     pub fn at(&self, x: f32, y: f32, time: Duration) -> Result<()> {

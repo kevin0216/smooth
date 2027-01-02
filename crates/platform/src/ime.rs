@@ -109,6 +109,8 @@ fn focus() -> Option<(HWND, bool)> {
         let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         let _ = GetGUIThreadInfo(0, &mut g);
         let h = [g.hwndFocus, g.hwndActive, GetForegroundWindow()].into_iter().find(|h| !h.is_invalid())?;
+        // An app from the Store has a frame that belongs to somebody else
+        let h = FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None).unwrap_or(h);
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         Some((h, pid == GetCurrentProcessId()))
@@ -129,12 +131,14 @@ fn program() -> Option<HWND> {
 
 /// language a window types in
 fn language(h: HWND) -> Option<u16> {
-    // A console belongs to the program in it, and that has no keyboard of its own
-    if crate::wins::class(h) == "ConsoleWindowClass" {
-        return None;
+    unsafe {
+        // Windows says that a console belongs to the program in it, and that has no keyboard. Whoever draws it has one, and the
+        // window of the input method is theirs
+        let typed = if crate::wins::class(h) == "ConsoleWindowClass" { ImmGetDefaultIMEWnd(h) } else { h };
+        // Asked about no thread, Windows would tell about whatever is in front
+        let thread = GetWindowThreadProcessId(typed, None);
+        Some(GetKeyboardLayout(thread).0 as usize as u16).filter(|l| thread != 0 && *l != 0)
     }
-    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(h, None)) };
-    Some(layout.0 as usize as u16).filter(|l| *l != 0)
 }
 /// None: the window does not answer, like those of an administrator
 fn mode(h: HWND) -> Option<Mode> {
@@ -222,20 +226,44 @@ fn native_name(tag: &str) -> String {
     unsafe { GetLocaleInfoEx(&HSTRING::from(tag), LOCALE_SNATIVELANGUAGENAME, Some(&mut name)) };
     text(&name)
 }
+const KEYBOARDS: &str = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts";
+/// where a plain keyboard is described in there
+fn key(layout: usize) -> Option<String> {
+    match ime::keyboard(layout) {
+        // An old input method goes by its whole number
+        _ if layout as u32 >> 28 == 0xe => Some(format!("{:08x}", layout as u32)),
+        Keyboard::Key(n) => Some(format!("{n:08x}")),
+        Keyboard::Variant(n) => {
+            let has = |k: &String| reg_text(HKEY_LOCAL_MACHINE, &format!(r"{KEYBOARDS}\{k}"), "Layout Id").is_some_and(|v| u16::from_str_radix(&v, 16) == Ok(n));
+            reg_keys(HKEY_LOCAL_MACHINE, KEYBOARDS).into_iter().find(has)
+        }
+    }
+}
 /// name of a plain keyboard, as the settings of Windows have it
 fn keyboard_name(layout: usize) -> Option<String> {
-    const ALL: &str = r"SYSTEM\CurrentControlSet\Control\Keyboard Layouts";
-    let path = match ime::keyboard(layout) {
-        Keyboard::Key(n) => format!(r"{ALL}\{n:08x}"),
-        Keyboard::Variant(n) => {
-            let has = |k: &String| reg_text(HKEY_LOCAL_MACHINE, &format!(r"{ALL}\{k}"), "Layout Id").is_some_and(|v| u16::from_str_radix(&v, 16) == Ok(n));
-            format!(r"{ALL}\{}", reg_keys(HKEY_LOCAL_MACHINE, ALL).into_iter().find(has)?)
-        }
-    };
+    let path = format!(r"{KEYBOARDS}\{}", key(layout)?);
     let translated = reg_text(HKEY_LOCAL_MACHINE, &path, "Layout Display Name").and_then(|name| {
         let mut b = [0u16; 128];
         unsafe { SHLoadIndirectString(&HSTRING::from(name), &mut b, None) }.ok()?;
         Some(text(&b))
     });
     translated.or_else(|| reg_text(HKEY_LOCAL_MACHINE, &path, "Layout Text"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_of_layout_is_found_in_the_registry() {
+        // Numbers are sign-extended; the second is the international keyboard of the United States.
+        assert_eq!(key(0x0415_0415).as_deref(), Some("00000415"));
+        assert_eq!(key(0xF001_0409u32 as i32 as usize).as_deref(), Some("00020409"));
+        assert_eq!(key(0xE001_0411u32 as i32 as usize).as_deref(), Some("e0010411"));
+    }
+    #[test]
+    fn a_window_that_is_gone_says_nothing() {
+        let gone = crate::util::hwnd(0x7FFF_FFF0);
+        assert_eq!((language(gone), mode(gone)), (None, None));
+    }
 }

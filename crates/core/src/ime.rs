@@ -56,7 +56,12 @@ impl Input {
         let Some(m) = self.method() else { return (None, None) };
         let mode = self.mode.and_then(|x| mode(m.id.lang, x));
         let choice = self.methods.len() > 1 || mode.is_none();
-        (choice.then(|| language(m.id.lang, &m.tag)), mode)
+        (self.labels().into_iter().nth(self.current.unwrap_or(0)).filter(|_| choice), mode)
+    }
+    /// short names of all methods
+    pub fn labels(&self) -> Vec<String> {
+        let region = |tag: &str| tag.split('-').skip(1).find(|p| p.len() == 2).unwrap_or_default().to_uppercase();
+        labels(&self.methods.iter().map(|m| (language(m.id.lang, &m.tag), region(&m.tag))).collect::<Vec<_>>())
     }
     /// ways to write and which one is on: signs of the language, letters (None: there is only one)
     pub fn modes(&self) -> Option<[(&'static str, bool); 2]> {
@@ -155,6 +160,31 @@ pub fn language(lang: u16, tag: &str) -> String {
     }
 }
 
+/// Give each language and region a short label. The language says it all until there are two of one language. Then their
+/// regions do, `US` and `UK`, or a small number where these are the same.
+fn labels(all: &[(String, String)]) -> Vec<String> {
+    let region = |l: &(String, String)| if l.1 == "GB" { "UK".to_string() } else { l.1.clone() };
+    // Only languages with several keyboards can claim a region as their label.
+    let repeated: Vec<_> = all.iter().filter(|l| all.iter().filter(|o| o.0 == l.0).nth(1).is_some()).collect();
+    let label = |(i, l): (usize, &(String, String))| {
+        let same: Vec<usize> = (0..all.len()).filter(|k| all[*k].0 == l.0).collect();
+        if same.len() == 1 {
+            return l.0.clone();
+        }
+        // `CA` is Canada, but next to Catalan it would be anybody's guess.
+        let clear = |k: &usize| {
+            let r = region(&all[*k]);
+            !r.is_empty() && repeated.iter().filter(|o| region(o) == r).count() == 1 && !all.iter().any(|o| o.0 == r && o.0 != l.0)
+        };
+        match same.iter().position(|k| *k == i) {
+            _ if same.iter().all(clear) => region(l),
+            Some(n) if n > 0 => l.0.clone() + &(n + 1).to_string().bytes().map(|b| ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'][(b - b'0') as usize]).collect::<String>(),
+            _ => l.0.clone(),
+        }
+    };
+    all.iter().enumerate().map(label).collect()
+}
+
 /// what the next key press writes: signs of the language or letters
 pub fn mode(lang: u16, m: Mode) -> Option<&'static str> {
     let has = |bit| m.conversion & bit != 0;
@@ -244,6 +274,39 @@ mod tests {
         let mut plain = input(&[JAPAN, US], 1);
         plain.methods[1].tag = "en-US".into();
         assert_eq!(plain.signs(), (Some("EN".into()), None));
+    }
+    fn named(all: &[(&str, &str)]) -> Vec<String> {
+        labels(&all.iter().map(|(l, r)| (l.to_uppercase(), r.to_string())).collect::<Vec<_>>())
+    }
+    #[test]
+    fn two_keyboards_never_share_a_label() {
+        assert_eq!(named(&[("pl", "PL"), ("en", "US")]), ["PL", "EN"]);
+        assert_eq!(named(&[("en", "US"), ("de", "DE"), ("en", "GB")]), ["US", "DE", "UK"]);
+        assert_eq!(named(&[("en", "US"), ("en", "US"), ("en", "GB")]), ["EN", "EN²", "EN³"], "a region that says nothing");
+        assert_eq!(named(&[("fr", "FR"), ("ca", "ES"), ("fr", "CA")]), ["FR", "CA", "FR²"], "not two languages under one name");
+        assert_eq!(named(&[("sr", ""), ("sr", "RS")]), ["SR", "SR²"]);
+        assert_eq!(named(&[("fil", "PH")]), ["FIL"]);
+    }
+    #[test]
+    fn languages_sharing_a_region_stay_distinct() {
+        assert_eq!(named(&[("en", "US"), ("en", "CA"), ("fr", "FR"), ("fr", "CA")]), ["EN", "EN²", "FR", "FR²"]);
+        assert_eq!(named(&[("fa", "IR"), ("en", "US")]), ["FA", "EN"]);
+        assert_eq!(named(&[("fr", "CA"), ("en", "US"), ("en", "CA")]), ["FR", "US", "CA"]);
+        assert_eq!(named(&[("en", "US"), ("en", "CA"), ("fr", "CA"), ("fr", "FR"), ("de", "DE"), ("de", "AT")]), ["EN", "EN²", "FR", "FR²", "DE", "AT"]);
+    }
+    #[test]
+    fn more_than_ten_keyboards_of_one_language_stay_distinct() {
+        let names = named(&[("en", "US"); 11]);
+        assert_eq!(&names[8..], ["EN⁹", "EN¹⁰", "EN¹¹"]);
+    }
+    #[test]
+    fn a_label_comes_from_the_tag() {
+        let mut i = input(&[US, 0x0809, TAIWAN, TAIWAN, CHINA], 1);
+        for (m, tag) in i.methods.iter_mut().zip(["en-US", "en-GB", "zh-Hant-TW", "zh-Hant-TW", "zh-Hans-CN"]) {
+            m.tag = tag.into();
+        }
+        assert_eq!(i.labels(), ["US", "UK", "繁", "繁²", "简"]);
+        assert_eq!(i.signs(), (Some("UK".into()), None));
     }
     #[test]
     fn a_silent_program_leaves_the_language() {

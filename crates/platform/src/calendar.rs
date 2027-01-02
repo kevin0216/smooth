@@ -1,7 +1,7 @@
 //! The calendar of Windows: what programs and the accounts in its settings have put there.
 use crate::util::{answer, to_local};
 use smooth_core::date::{Date, DAY};
-use smooth_core::ics::Event;
+use smooth_core::ics::{meeting, Event};
 use windows::core::*;
 use windows::ApplicationModel::Appointments::*;
 use windows::Foundation::{DateTime, TimeSpan};
@@ -19,7 +19,7 @@ pub fn events(from: Date, to: Date) -> Result<Vec<Event>> {
     how.SetMaxCount(EVENTS)?;
     let wanted = how.FetchProperties()?;
     use AppointmentProperties as P;
-    for p in [P::Subject(), P::Location(), P::StartTime(), P::Duration(), P::AllDay(), P::IsCanceledMeeting(), P::UserResponse()] {
+    for p in [P::Subject(), P::Location(), P::StartTime(), P::Duration(), P::AllDay(), P::IsCanceledMeeting(), P::UserResponse(), P::OnlineMeetingLink(), P::Details()] {
         wanted.Append(&p?)?;
     }
     let (start, length) = (DateTime { UniversalTime: (from.days() * DAY + BEGIN) * TICKS }, TimeSpan { Duration: (to.days() - from.days()) * DAY * TICKS });
@@ -34,7 +34,10 @@ fn event(a: &Appointment) -> Result<Option<Event>> {
     let text = |s: HSTRING| s.to_string_lossy().trim().to_string();
     let all_day = a.AllDay()?;
     let (start, end) = span(to_local(a.StartTime()?.UniversalTime.div_euclid(TICKS) - BEGIN), a.Duration()?.Duration / TICKS, all_day);
-    Ok(Some(Event { title: text(a.Subject()?), place: text(a.Location()?), start, end, all_day }))
+    let place = text(a.Location()?);
+    // Most invitations only have it in their text. Nothing is left out for want of a link
+    let link = [Ok(place.clone()), a.OnlineMeetingLink().map(text), a.Details().map(text)].into_iter().flatten().find_map(|t| meeting(&t).map(String::from));
+    Ok(Some(Event { title: text(a.Subject()?), place, start, end, all_day, link }))
 }
 
 /// Start and end. A whole day begins at midnight, also when it was midnight somewhere else
@@ -68,6 +71,7 @@ mod tests {
         let today = Date::of(crate::util::local_now());
         let since = std::time::Instant::now();
         let all = events(today.add(-60), today.add(370)).unwrap();
-        println!("{} events, {} of them all day, {} ms", all.len(), all.iter().filter(|e| e.all_day).count(), since.elapsed().as_millis());
+        let count = |f: fn(&Event) -> bool| all.iter().filter(|e| f(e)).count();
+        println!("{} events, {} of them all day, {} of them calls, {} ms", all.len(), count(|e| e.all_day), count(|e| e.link.is_some()), since.elapsed().as_millis());
     }
 }

@@ -5,6 +5,7 @@
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::pose::{spring, Pose};
+use crate::springs::{run, swing};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -40,23 +41,32 @@ pub enum Backdrop {
 
 pub struct GlassStyle {
     pub backdrop: Backdrop,
-    pub shadow: CompositionNineGridBrush,
-    pub shadow_reach: f32,
+    /// None at all, if nobody wants one.
+    shadow: Option<CompositionNineGridBrush>,
+    shadow_reach: f32,
+    /// How far it falls, and which way.
+    shadow_drop: (f32, f32),
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
-        let inset = reach + corner;
-        let n = (inset * 2.0) as u32 + 2;
-        let px = shadow_pixels(n, reach, corner, strength);
-        let layer = gfx.layer()?;
-        layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
-        layer.stretch()?;
-        let nine = gfx.compositor.CreateNineGridBrush()?;
-        nine.SetInsets(inset)?;
-        nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+    /// `round`: 1 for a shadow of round corners, 0 for one of square ones. `way`: where it falls, `(0, 1)` is down.
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, (strength, round): (f32, f32), way: (f32, f32)) -> Result<GlassStyle> {
+        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale * round).round());
+        let make = || -> Result<CompositionNineGridBrush> {
+            let inset = reach + corner;
+            let n = (inset * 2.0) as u32 + 2;
+            let px = shadow_pixels(n, reach, corner, strength);
+            let layer = gfx.layer()?;
+            layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &px))?;
+            layer.stretch()?;
+            let nine = gfx.compositor.CreateNineGridBrush()?;
+            nine.SetInsets(inset)?;
+            nine.SetSource(layer.brush())?;
+            Ok(nine)
+        };
+        let shadow = if strength > 0.0 { Some(make()?) } else { None };
+        let drop = (reach * 0.18).round();
+        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, shadow_drop: (way.0 * drop, way.1 * drop) })
     }
 }
 
@@ -87,6 +97,15 @@ pub struct Shape {
     pub radius: f32,
 }
 
+impl Shape {
+    /// rolled up into the edge that stays, which an upright bar has at its side
+    fn rolled(self, (ax, ay): (f32, f32)) -> Shape {
+        let r = self.rect;
+        let flat = if ay == 0.5 && ax != 0.5 { rect(r.x + r.w * ax, r.y, 0.0, r.h) } else { rect(r.x, r.y + r.h * ay, r.w, 0.0) };
+        Shape { rect: flat, ..self }
+    }
+}
+
 /// a shape on its way to another one, for what lies on the glass without being part of it
 #[derive(Clone, Copy, Debug)]
 pub struct Way {
@@ -108,7 +127,8 @@ impl Way {
         let [px, py, w, h, r] = self.numbers.map(|n| n.at(t));
         let on = |a: (f32, f32), k: f32, b: (f32, f32)| (a.0 + k * b.0, a.1 + k * b.1);
         let (ax, ay) = self.anchor;
-        let half = (h.0 / 2.0, h.1 / 2.0);
+        let low = if w.0 < h.0 { w } else { h };
+        let half = (low.0 / 2.0, low.1 / 2.0);
         [on(px, -ax, w), on(py, -ay, h), on(px, 1.0 - ax, w), on(py, 1.0 - ay, h), if r.0 < half.0 { r } else { half }]
     }
     /// How long until none of it is more than `near` from where it belongs
@@ -148,6 +168,8 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    /// Hardly a trace of white, and only while the glass is drawn anew.
+    veil: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -158,7 +180,8 @@ pub struct Glass {
     values: RefCell<[Animated; 5]>,
     visible: Cell<bool>,
     pressed: Cell<bool>,
-    lifted: Cell<f32>,
+    bare: Cell<bool>,
+    lifted: Cell<(f32, f32)>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -182,7 +205,7 @@ impl Glass {
         let pos2 = expr(&HSTRING::from(POS))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
+        let radius = expr(h!("Vector2(Min(g.r, Min(g.w, g.h) / 2), Min(g.r, Min(g.w, g.h) / 2))"))?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
         geo.StartAnimation(h!("Offset"), &pos2)?;
@@ -194,8 +217,10 @@ impl Glass {
         let body = c.CreateContainerVisual()?;
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
-        let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        for v in [&backdrop, &tint] {
+        let (backdrop, tint, veil) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+        veil.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 1, R: 255, G: 255, B: 255 })?)?;
+        veil.SetOpacity(0.0)?;
+        for v in [&backdrop, &tint, &veil] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -209,7 +234,7 @@ impl Glass {
         let line = c.CreateRoundedRectangleGeometry()?;
         line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
         line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
@@ -227,6 +252,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            veil,
             shadow,
             rim,
             content,
@@ -235,7 +261,8 @@ impl Glass {
             values: RefCell::new([Animated::new(0.0); 5]),
             visible: Cell::new(false),
             pressed: Cell::new(false),
-            lifted: Cell::new(0.0),
+            bare: Cell::new(false),
+            lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -307,13 +334,16 @@ impl Glass {
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim.0))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.1))?)?;
+        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        line.SetStrokeBrush(&rim)?;
+        line.SetStrokeThickness(if p.edge.is_some() { 2.0 } else { 1.0 })?;
 
-        self.shadow.SetBrush(&s.shadow)?;
-        let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
+        let Some(shadow) = &s.shadow else { return self.shadow.SetBrush(None::<&CompositionBrush>) };
+        self.shadow.SetBrush(shadow)?;
+        let (r, (dx, dy)) = (s.shadow_reach, s.shadow_drop);
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {}, g.py - g.h * g.ay - {}, 0)", r - dx, r - dy)))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
@@ -390,6 +420,18 @@ impl Glass {
         }
         Ok(())
     }
+    /// Put what has arrived where it belongs once more. A spring that runs while the screen is off can get
+    /// stuck on its way, and nothing tells.
+    pub fn settle(&self) -> Result<()> {
+        let now = Instant::now();
+        for (a, name) in self.values.borrow_mut().iter_mut().zip(NAMES) {
+            if a.settled(now) {
+                let to = a.target();
+                drive(&self.gfx.compositor, &self.props, name, a, to, None, now)?;
+            }
+        }
+        Ok(())
+    }
     /// Where it is on screen right now.
     pub fn shape(&self, now: Instant) -> Shape {
         let v = self.values.borrow();
@@ -428,6 +470,23 @@ impl Glass {
         self.fade_until.set(None);
         self.root.SetIsVisible(false)
     }
+    /// Have all of it drawn again for a moment. Windows keeps the blur it has until something in front of
+    /// it changes, even one that was made while other glass was open.
+    pub fn freshen(&self) -> Result<()> {
+        fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
+    }
+    /// Only what is in it can be seen, because it lies on glass that is there for several.
+    pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
+        if self.bare.replace(on) == on {
+            return Ok(());
+        }
+        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
+        parts.iter().try_for_each(|v| fade(v, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO))
+    }
+    /// It ends where windows begin, so it throws no shadow on them.
+    pub fn flat(&self) -> Result<()> {
+        self.shadow.SetIsVisible(false)
+    }
     /// Give way a little under the finger.
     pub fn press(&self, down: bool, on: Option<Spring>) -> Result<()> {
         if self.pressed.replace(down) == down {
@@ -437,12 +496,16 @@ impl Glass {
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
         self.pose.scale(None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
     }
-    /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
-    pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {
-        if self.lifted.replace(dy) == dy {
-            return Ok(());
+    /// Rise towards the pointer by so many pixels; none to lie down again.
+    pub fn lift(&self, by: (f32, f32), on: Option<Spring>) -> Result<()> {
+        let was = self.lifted.replace(by);
+        if was.0 != by.0 {
+            self.pose.slide(None, by.0, on, Duration::ZERO)?;
         }
-        self.pose.rise(None, dy, on, Duration::ZERO)
+        if was.1 != by.1 {
+            self.pose.rise(None, by.1, on, Duration::ZERO)?;
+        }
+        Ok(())
     }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
@@ -467,21 +530,27 @@ impl Glass {
         if time.is_zero() || !self.visible() {
             return self.hide();
         }
-        self.visible.set(false);
-        self.fade_until.set(Some(Instant::now() + time));
-        fade(&self.root, None, 0.0, time, Duration::ZERO)?;
+        self.fade_out(time)?;
         self.pose.zoom(None, 0.96, time)
     }
-    /// The shape rolled up into the edge that stays
-    fn rolled(&self, s: Shape) -> Shape {
-        let r = s.rect;
-        Shape { rect: rect(r.x, r.y + r.h * self.anchor.get().1, r.w, 0.0), ..s }
+    /// Appear in place. On its way out it turns around where it is.
+    pub fn fade_in(&self, time: Duration) -> Result<()> {
+        let from = (!self.leaving()).then_some(0.0);
+        self.visible.set(true);
+        self.fade_until.set(None);
+        self.root.SetIsVisible(true)?;
+        fade(&self.root, from, 1.0, time, Duration::ZERO)
+    }
+    pub fn fade_out(&self, time: Duration) -> Result<()> {
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        fade(&self.root, None, 0.0, time, Duration::ZERO)
     }
     /// Roll out of the edge that stays
     pub fn roll_out(&self, on: Option<Spring>, time: Duration) -> Result<()> {
         let s = self.target();
         self.show()?;
-        self.move_to(self.rolled(s), None)?;
+        self.move_to(s.rolled(self.anchor()), None)?;
         self.move_to(s, on)?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
     }
@@ -490,7 +559,7 @@ impl Glass {
         if on.is_none() || !self.visible() {
             return self.hide();
         }
-        self.move_to(self.rolled(self.target()), on)?;
+        self.move_to(self.target().rolled(self.anchor()), on)?;
         let now = Instant::now();
         let time = self.left(now);
         self.visible.set(false);
@@ -524,10 +593,14 @@ pub fn remove(v: &impl Interface) -> Result<()> {
 }
 /// Run one number on a spring in the compositor, starting from where it is and how fast it moves.
 pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: &mut Animated, target: f32, on: Option<Spring>, now: Instant) -> Result<()> {
+    // What is no number is no place to go to
+    if !target.is_finite() {
+        return Ok(());
+    }
     let from = a.value(now);
     let v = a.go(now, target, on);
     match on {
-        Some(s) if !a.settled(now) => props.StartAnimation(name, &spring(c, s, (from, v), target)?),
+        Some(s) if !a.settled(now) => swing(&props.cast()?, name, &spring(c, s, (from, v), target)?, s, target, Duration::ZERO),
         _ => {
             props.InsertScalar(name, target)?;
             put(props, name, target)
@@ -536,6 +609,13 @@ pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: 
 }
 
 pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
+    fade_by(ease, v, from, to, time, delay)
+}
+/// Stays in sight for most of the time, for what should be seen leaving.
+pub fn fade_late(v: &impl Interface, to: f32, time: Duration, delay: Duration) -> Result<()> {
+    fade_by(|c| c.CreateCubicBezierEasingFunction(Vector2 { X: 0.4, Y: 0.0 }, Vector2 { X: 0.85, Y: 1.0 }), v, None, to, time, delay)
+}
+fn fade_by(ease: impl Fn(&Compositor) -> Result<CubicBezierEasingFunction>, v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
     let v: Visual = v.cast()?;
     if time.is_zero() {
         v.SetOpacity(to)?;
@@ -567,7 +647,7 @@ pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> R
     }
     a.InsertKeyFrameWithEasingFunction(1.0, to, &ease(&c)?)?;
     a.SetDuration(span(time.max(Duration::from_millis(1))))?;
-    SIDES.iter().try_for_each(|n| v.StartAnimation(n, &a))
+    SIDES.iter().try_for_each(|n| run(&v.cast()?, n, &a))
 }
 
 /// Set one number of something that may be moving, at once. An animation surely takes the place of
@@ -579,7 +659,7 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
     a.InsertKeyFrame(0.0, v)?;
     a.InsertKeyFrame(1.0, v)?;
     a.SetDuration(span(Duration::from_millis(1)))?;
-    o.StartAnimation(name, &a)
+    run(&o, name, &a)
 }
 
 /// Quick start, long soft landing.
@@ -651,5 +731,17 @@ mod tests {
         let now = Instant::now();
         let radius = |h: f32| glass(400.0, 600.0, h, 34.0).at(now)[4].0;
         assert_eq!([0.0, 30.0, 68.0, 280.0].map(radius), [0.0, 15.0, 34.0, 34.0]);
+        // and so are those of narrow glass, as on an upright bar
+        let radius = |w: f32| glass(400.0, w, 600.0, 34.0).at(now)[4].0;
+        assert_eq!([0.0, 30.0, 68.0, 280.0].map(radius), [0.0, 15.0, 34.0, 34.0]);
+    }
+
+    #[test]
+    fn glass_rolls_up_into_the_edge_of_the_bar() {
+        let s = Shape { rect: rect(100.0, 200.0, 300.0, 80.0), radius: 20.0 };
+        let up = |ax, ay| s.rolled((ax, ay)).rect;
+        assert_eq!([up(0.5, 0.0), up(0.5, 1.0)], [rect(100.0, 200.0, 300.0, 0.0), rect(100.0, 280.0, 300.0, 0.0)]);
+        assert_eq!([up(0.0, 0.5), up(1.0, 0.5)], [rect(100.0, 200.0, 0.0, 80.0), rect(400.0, 200.0, 0.0, 80.0)]);
+        assert_eq!(up(0.5, 0.5), rect(100.0, 240.0, 300.0, 0.0), "in the middle of the screen there is none");
     }
 }

@@ -51,7 +51,7 @@ fn picture(st: &State, line: &str) -> IconRef {
 pub fn offer(st: &mut State) {
     let typed = st.run.typed.trim();
     let all = run::offers(&st.run.typed, &st.run.before, st.programs.keys().map(String::as_str), &st.run.folder.1);
-    let rows: Vec<Line> = all.into_iter().map(|(text, origin)| Line { icon: picture(st, &text), text, origin }).collect();
+    let rows: Vec<Offer> = all.into_iter().map(|(text, origin)| Offer { icon: picture(st, &text), text, origin }).collect();
     // What can be run as it was typed needs no help
     st.run.likely = match meant(st, typed, false) {
         Some(_) => rows.iter().position(|l| l.text.to_lowercase() == typed.to_lowercase()),

@@ -8,19 +8,20 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
-previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
-screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
-while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
-sides.
+**The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan
+limits, GitHub activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
+ends, or put them all on one strip of glass from side to side. Icons grow under the pointer, windows show live previews
+that can be dragged to where the window should go, a program that wants you turns amber. It appears on every screen, at
+the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
+touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
+when a program wants you.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
@@ -34,13 +35,16 @@ without the bounces, and three speeds.
 notification, a change of volume or brightness, a microphone or camera in use, a login code to copy. Click it and it
 becomes the home panel:
 
-- player with seeking, timer and focus mode;
+- player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event, and those from Windows and from your Google account
-  come by themselves.
+  come by themselves. The pill can remind you a few minutes before one, and when it is a video call, a click joins it. The days of a second
+  calendar can stand below those of the month: the Persian, Islamic or Hebrew one, or the lunar one of China, Vietnam or Korea. The first
+  three can also count the months.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
+The text in a picture can be copied, and a link becomes a QR code for your phone. How many things stay, and for how long, is up to you.
 
 **The Run box** grows out of the pill with <kbd>Win</kbd>+<kbd>R</kbd>. It offers what you ran before, programs that begin like what you type,
 and what is in a folder as soon as you type a path. Arrows choose, <kbd>Tab</kbd> completes and goes on into a folder, and <kbd>Enter</kbd> runs it.
@@ -48,13 +52,17 @@ What you ran before is the list that Windows keeps for its own Run box. If Windo
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
+A finished download can wait there in the same way, if you switch that on under *Settings → Notifications*.
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
-**Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
-of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. Apps and files are found despite a typing error, and apps by their
-English names too if Windows is in another language. A command such as `notepad.exe` runs as in the Run box of Windows, and a path
-opens in Explorer.
+**Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
+the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web.
+One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round, and apps are found by their
+English names too if Windows is in another language. What you chose for the same letters before comes first. A command such as `notepad.exe`
+runs as in the Run box of Windows, and a path opens in Explorer. Pinned apps can be dragged into order, and onto one another to make a folder.
+Start opens out of the pill, at its button or in the middle of the screen, and the web is searched with the engine you like, or with an
+address of your own.
 
 Three buttons at the end of the search field are tools, and so is a text that begins like this: `= 1250*(12+3)` calculates while you
 type, `define harbour` looks a word of any language up in Wiktionary, which explains it in English, and `? report` or `? *.pdf` finds
@@ -69,56 +77,81 @@ another one. The settings can turn the list into a grid. The button beside *All 
 the Start menu of Windows; a click opens one in place. Names in Chinese characters come after those from A to Z, in the order
 Windows has for them or one you choose in the settings, each with its own headings: by strokes, Pinyin, Zhuyin or as in Japanese.
 
-**Alt+Tab** lets the pill grow into a row of live windows. Type to find one, press its number to jump there, Delete to close it.
+**Alt+Tab** lets the pill grow into a row of live windows. Type to find one, press its number to jump there, Delete or Ctrl+W to close it.
+
+**On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
+Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
-this pace. *Refresh now* looks at the numbers at once, and *Settings → AI limits → Update interval* says how often that happens
-by itself. They come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(every account you use in it), the Claude app, Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
+this pace. Those who want more on the bar can have a ring with the symbol of the service for each account, numbers, names, and the session together
+with the week. With many accounts the panel can put those of one service together. *Refresh now* looks at the numbers at once, and
+*Settings → AI limits → Update interval* says how often that happens by itself. They come from what other programs keep on your computer:
+[T3 Code](https://github.com/pingdotgg/t3code) (every account you use in it, also when it works in WSL), the Claude app, Claude Code, Codex,
+Orca, or [any file or address of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
-permission, and a click opens that thread. Off until you switch it on under *Notifications*.
+permission, and a click opens that thread. Sessions of GitHub Copilot, in its app or in a terminal, and those of OpenCode or OpenChamber can do the same. Off until you switch it on
+under *Notifications*.
 
 **GitHub.** Its island shows your contributions, with the account GitHub Desktop, Git or the GitHub CLI has signed in with on this
 computer, or the public ones of a name you type. When you commit or push, open a pull request, or get a notification from
 GitHub, the island grows and says so for a few seconds, and after a commit also how many of them wait to be pushed. A click opens the
 branch, the pull request or what the notification is about on GitHub.
 
-**Quick settings** hold Wi-Fi, Bluetooth, mobile data, a mobile hotspot, airplane mode, input methods, sound output, a volume for every app,
-brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in the notification area.
+**Quick settings** hold Wi-Fi, Bluetooth with the batteries of your devices, mobile data, a mobile hotspot, airplane mode, input methods, sound
+output, a volume for every app, brightness (external monitors too), power mode, colour picker, night light, and the icons other programs keep in
+the notification area. The tiles can be chosen and put in order under *Settings → Quick settings*, where more of them wait: dark mode, VPN,
+battery saver, muting the microphones, and what a second screen shows, as with <kbd>Win</kbd>+<kbd>P</kbd>.
+While a USB stick, a card or an external disk is plugged in, it has a line there to open or eject it.
 The headphones or speakers beside the volume are a button that changes where the sound goes.
 A click on the battery tells how healthy it is, what flows in or out, and which voltages the charger offers. If hardly anything reaches the
 battery although it is plugged in, the bar says so, and the bolt in the battery flashes in yellow. On computers with Thunderbolt or USB4, the
 bolt in the same row shows the controller and what is connected to it.
 
+The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what you do not need can be hidden,
+all under *Settings → Islands*.
+
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
-and no movement when Windows is told to show no animations.
+and no movement when Windows is told to show no animations, or when you switch them off in Smooth alone.
+While Windows saves energy, Smooth does too: calmer, with glass made from the wallpaper and nothing that keeps moving.
+If you use a contrast theme in Windows, Smooth takes on its colours, with plain backgrounds instead of glass and outlines around cards,
+buttons and fields.
 
-**Languages:** English, Čeština, Deutsch, Español, Français, Italiano, Magyar, Polski, Português, Tiếng Việt, Türkçe, Русский, 日本語,
-简体中文, 繁體中文 and 한국어. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word
-or another language is [a small change](CONTRIBUTING.md#languages).
+**Languages:** English, Bahasa Indonesia, Català, Čeština, Dansk, Deutsch, Eesti, Español, Français, Hrvatski, Italiano, Latviešu, Lietuvių,
+Magyar, Nederlands, Norsk bokmål, Polski, Português, Română, Slovenčina, Slovenščina, Srpski, Suomi, Svenska, Tiếng Việt, Türkçe, Ελληνικά,
+Български, Қазақша, Русский, Українська, العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文 and 한국어. Arabic and Persian turn the layout around,
+from right to left. Smooth follows the display language of Windows, or the one you choose under *Settings → General*. A better word or another
+language is [a small change](CONTRIBUTING.md#languages).
 
 | Keys | |
 |---|---|
-| <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search |
-| <kbd>Win</kbd>+<kbd>X</kbd> or right-click Start | System tools, Terminal, Task Manager and power options |
+| <kbd>Win</kbd> or <kbd>Ctrl</kbd>+<kbd>Esc</kbd> | Start and search; <kbd>→</kbd> at the end of what you typed reaches the buttons of the chosen result |
 | <kbd>Win</kbd>+<kbd>1</kbd>…<kbd>9</kbd> | that app on the bar; with <kbd>Shift</kbd> a new window |
 | <kbd>Win</kbd>+<kbd>R</kbd> | the Run box; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> runs it as administrator |
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
+| <kbd>Win</kbd>+<kbd>X</kbd>, or a right click on Start | the tools of Windows, a terminal, and shutting down |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
-| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
+| <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings, or behind the arrow of the tray icons. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>Space</kbd> | the next input method, with <kbd>Shift</kbd> the one before. Let go of <kbd>Win</kbd> to type with it, or press <kbd>Esc</kbd> to keep the one you had. *Settings → Shortcuts* can let <kbd>Win</kbd>+<kbd>S</kbd> do the same |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
-| middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
+| wheel over the pill or the status | volume. *Settings → Bar → Mouse wheel over the bar* makes it switch virtual desktops instead, over every island |
+| middle click on an app | new window by default. Turn on *Settings → Apps and windows → Middle-click to close an app* to close all its windows instead |
 | click the three dots among the apps | those the bar has no room for. Rest on one to see its windows, and click the one you want |
+| drag a pinned app in Start | put it where you like; dropped on another app it makes a folder. <kbd>Ctrl</kbd> with an arrow does the same without a mouse |
+| <kbd>Shift</kbd>+click on an app | new window |
+| wheel over an app | goes through its windows or changes its volume, once *Settings → Apps and windows → Scrolling over an app* says so |
+| click on an app with several windows | the next one. *Settings → Apps and windows → Several windows of an app* can show all of them instead, or give each an icon |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| rest on a window's preview, or keep <kbd>Alt</kbd>+<kbd>Tab</kbd> open | see only that window, at its place on the screen. *Settings → Bar → Apps → Peek at windows* turns it off |
+| rest on a window's preview, or keep <kbd>Alt</kbd>+<kbd>Tab</kbd> open | see only that window, at its place on the screen. *Settings → Apps and windows → Peek at windows* turns it off |
+| drop a file on an app | the app opens it. Wait instead, and its window comes forward, or its windows to choose from; over *Show desktop* the desktop does |
+| drop a program or a shortcut between the apps | it is pinned there |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
+| <kbd>Shift</kbd>+*Restart* | restart into the recovery options of Windows |
 
 Each of these can be handed back to Windows in the settings.
 
@@ -126,18 +159,35 @@ Turn on *Settings → Bar → Floating panels* to open Start, search, quick sett
 If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
-whether each shows all open apps or only those with a window on that screen.
+whether each shows all open apps or only those with a window on that screen. With several monitors, *Settings for* at the top of the pages *Bar*
+and *Islands* chooses one of them: whether it has a bar, when that hides, and which islands are left out there.
 
-Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
+Turn on *Settings → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
-Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+*Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
+goes to the next, and a right click opens a menu to add or close one.
+
+If an open window is missing from the bar and Alt+Tab, look under *Settings → Apps and windows → Always show*. Apps that ask to be left out are listed
+there, and so are overlays that let clicks through. Switch one on to see its windows.
+
+To keep a notification-area icon on the bar, open quick settings and drag it there, or choose *Pin icons* beside *In the background*.
+You can also use *Settings → Islands → Tray icons*, where icons you never need can be hidden. Pinned icons appear together while their
+apps are running. Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out,
+select the count to see the rest in quick settings. If a click on an app that only runs in the notification area starts a second one, choose
+*Open by its tray icon* in its menu on the bar. Switch on *An arrow for the other tray icons* there to open all that are not pinned
+in a small panel at the bar instead.
+
+If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
+switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,
+leave its notifications in the notification center on: Smooth reads them there.
+
+A right click on a message, in the pill or in the home panel, keeps its app quiet from then on. If it only said that a window or an icon flashes, that
+alone can be ignored. *Settings → Notifications* lists both.
 
 With more than one input method or keyboard layout, the bar shows the one you type with. For Japanese, Chinese and Korean it also shows
-whether you write signs of the language or letters, such as `あ` or `A`. A click on that sign switches between the two, and a click on
-the language lists your input methods.
+whether you write signs of the language or letters, such as `あ` or `A`. A click on that sign switches between the two, a click on
+the language lists your input methods, and the wheel over it goes to the next one.
 
 When the bar gets tight, processor, memory and disk shrink to a ring with their sign in it before anything has to go. Point at a ring to
 read the numbers.
@@ -151,8 +201,8 @@ companies and schools. *Passpoint* below a name means that a provider gets you i
 trusts a network it does not know, it asks you itself. The arrow of *Hotspot* leads to the name and the password with which others can use your connection,
 and while it is on, to a QR code that gets a phone in without any typing.
 
-If the icon of the battery is enough for you, turn off *Settings → Bar → Show battery percentage*. The switch after it puts the
-percentage below the icon.
+If the icon of the battery is enough for you, *Settings → Islands → Battery percentage* can leave out the number, or show it only when little
+is left. The switch after it puts the percentage below the icon.
 
 ## Your taskbar always comes back
 
@@ -167,7 +217,8 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
+an ARM processor. It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -175,16 +226,33 @@ smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```
 
+The last one is also a button under *Settings → General* while Smooth is not installed.
+
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 Turn on *Settings → General → Start with Windows* to have it there as soon as you sign in. Windows takes its time with the startup apps in Task
 Manager, so Smooth is not one of them but a task for your account in the Task Scheduler. A startup entry from an earlier version becomes one by itself.
 
-`--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
-`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand. They are only deleted if you say so.
+**If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
+that the [release page](https://github.com/fursonek/smooth/releases) shows next to the file:
 
-Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
+```
+(Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
+```
+
+If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
+a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with the name Defender gave. Names that end in `!ml` come from
+machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
+
+From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
+`gh attestation verify smooth.exe -R fursonek/smooth`.
+
+`--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
+`%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
+*Settings → Privacy* writes the settings into a file for another PC, and reads them from one.
+
+Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
 it. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
@@ -196,11 +264,11 @@ Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, Dece
 
 | | |
 |---|---|
-| Program file | 4.2 MB, nothing beside it |
+| Program file | 4 MB, nothing beside it |
 | From starting it to seeing the bar | 120–150 ms |
-| Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
-| Private memory, three screens | 37 MB |
-| Processor while nothing is touched | 0.4–0.9 % of one core (of sixteen), with the memory, processor and disk islands on |
+| Private memory, one 1080p screen | 20 MB; 44 MB after Start has shown its apps |
+| Private memory, three screens | 26 MB |
+| Processor while nothing is touched | 0.2–0.4 % of one core (of sixteen), with the memory, processor and disk islands on |
 | The guard process | under 1 MB |
 
 The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor
@@ -215,23 +283,46 @@ else talks to the network only once you switch it on or ask for it:
 | | |
 |---|---|
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
-| Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
+| Weather, and the air if you ask for it | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com). If the weather follows you, where you are to about a kilometre instead, which [Photon](https://photon.komoot.io) also gets to name the town. *Show on a map* takes that to [OpenStreetMap](https://www.openstreetmap.org) in your browser |
 | Dictionary | the word you look up, to [Wiktionary](https://en.wiktionary.org) |
 | GitHub | with the island on the bar and an account signed in on this computer: its token, which nobody but GitHub gets, and the question for your contributions, your newest pull requests and your notifications. Without an account, only for the public contributions of the name you type |
 | Google Calendar | your sign-in, which stays between your browser and Google, and then the question what is in the calendars you have ticked there |
 | Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+| Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
+| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
-pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
-leaves out what password managers mark as private. AI plan limits come from files T3 Code, the Claude app and Codex keep on
-your computer and from the status line of Claude Code, which you can connect and disconnect in the settings; Smooth never
-signs in anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps, which
+pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
+you drag out or open is an ordinary file from then on. The list can be switched off, and
+leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
+switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
+also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in there,
+and never reads their keys. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
 The token for GitHub is the one GitHub Desktop, Git or the GitHub CLI keeps in the Credential Manager of Windows. Smooth reads it
 whenever it asks, does not keep it, and changes nothing with it. *Settings → Weather and accounts → GitHub account of this PC* turns
 this off. Commits and pushes are noticed on your computer, from the logs Git keeps in each repository, and nobody hears of them.
+
+A program in the place of the taskbar sees more than most. None of this leaves your computer:
+
+- **Keys.** To answer <kbd>Win</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Win</kbd>+<kbd>V</kbd> and the volume keys before Windows does, every key passes through
+  [a hook](crates/platform/src/keys.rs), which some virus scanners warn about. It knows which keys are down, picks out its shortcuts and lets the rest through;
+  only while the window switcher is open it takes what you type there. It is gone once everything under *Settings → Shortcuts* and *Small changes*
+  are switched off. The colour picker has one of its own while you choose.
+- **Sound.** While the wave of the music is on the screen, Smooth measures what the speakers play. Nothing is kept but the height of five bars. It never
+  records a microphone or a camera, and only asks Windows which programs do.
+- **Screen.** Windows draws the previews of windows itself, without giving Smooth the pictures. Only the colour picker looks at the screen, at the one point
+  under the pointer.
+- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
+  what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
+  file beside it, and the shortcut to a recent file that you take off the list.
+
+## Several accounts of Claude Code
+
+If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its own, named after its folder: `.claude-work` is *Claude work*.
+Smooth connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
+WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_DIR` in front of it.
 
 ## Limits from anywhere
 
@@ -248,6 +339,22 @@ can put a limit on the bar:
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
 may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as often as *Update interval* on the same
 page says, an address every five minutes at most.
+
+Where you pay by use there is no share, only what is left. Give that instead, or next to the windows:
+
+```json
+[
+  { "name": "API", "balance": 12.40, "currency": "USD" },
+  { "name": "Work", "maker": "Claude", "windows": [{ "label": "Spending", "used": 250, "of": 1000, "currency": "USD" }] }
+]
+```
+
+`currency` is a code of three letters, or a word such as `credits`. `maker` names the service an account belongs to, so that accounts of one
+service stand together. What [DeepSeek](https://api-docs.deepseek.com/api/get-user-balance/) and
+[OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) answer to a question for the balance is understood as
+it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Smooth has no place for one,
+and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Smooth does not start
+that one, because Google does not want other programs to.
 
 ## Weather
 
@@ -273,23 +380,25 @@ read them. *Disconnect* ends the sign-in at Google too. What is in two calendars
 
 ## Known limits
 
-- Virtual desktops and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Virtual desktops and Win+Tab stay with Windows. The island for them presses its shortcuts, which does nothing while a program that runs as
+  administrator is in front.
+- Night light has no public interface. Its tile switches it as long as Windows writes it down the way it does today, and
+  otherwise opens the page Windows has for it. Casting has none either, so that tile always opens the page.
 - Smooth signs in to Wi-Fi with a user name and a password (PEAP, or TTLS for Passpoint, both with MSCHAPv2). For certificates, SIM cards and other
   methods it opens the list of Windows. Once a network is saved there, Smooth joins it like any other.
 - A name and a password you type for a Passpoint network are saved for that network only. For all networks of a provider, set it up the way they
   tell you to.
-- While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key and
-  Alt+Tab behave as usual there.
+- While a program that runs as administrator is in front, Windows keeps its keys from normal programs, and some games do the same. The Start
+  menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
 - The sign for the input method has been tried with Japanese and both ways of writing Chinese, mobile data with one LTE modem, the pages
   about the battery and Thunderbolt on one laptop with a USB-C charger. Korean, 5G, the switch for airplane mode, the energy saver and what
   is connected through Thunderbolt have only been tested with made-up data. Signing in with Google has only been tried with a server that plays its part,
   and pull requests and notifications of GitHub only with answers that were made up.
-- Not tried at all: touch screens, games in exclusive full screen, ARM64, the details of the network with a modem that is not by Qualcomm, signing in
-  to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code. Windows accepts what Smooth saves for
-  such networks, though, and other programs can read the code.
+- Touch screens have been tried on one computer only. Not tried at all: games in exclusive full screen, the details of the network with a modem
+  that is not by Qualcomm, signing in to a new network of a company, Passpoint, switching the mobile hotspot on, and joining it with its QR code.
+  Windows accepts what Smooth saves for such networks, though, and other programs can read the code.
 
 ## The code
 

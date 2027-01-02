@@ -1,10 +1,12 @@
 //! Alt+Tab: live pictures of all windows side by side, numbered, found by typing
+use crate::layout::strip;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::deck::{self, Card, Hand, DIM};
 use smooth_compose::painter::Shared;
 use smooth_compose::{Align, Painter};
 use smooth_core::color::Color;
+use smooth_core::config::SwitcherAt;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -43,6 +45,11 @@ fn height(w: f32) -> f32 {
     shot(w).bottom() + NAMES
 }
 
+/// the screen without an upright bar, if they are next to that
+fn beside(st: &State, ctx: Ctx) -> Ctx {
+    let bar = st.cfg.bar.edge.upright() && st.cfg.switcher.place == SwitcherAt::Bar;
+    Ctx { w: ctx.w - if bar { strip(st) + 16.0 } else { 0.0 }, ..ctx }
+}
 /// Columns for `n` windows on this screen, and how wide their cards are: one row while there is something to see on them,
 /// then as few rows as possible
 fn grid(n: usize, ctx: Ctx) -> (usize, f32) {
@@ -83,7 +90,7 @@ fn widths(sh: &Shared) -> f32 {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let n = st.switch.len().max(1);
+    let (n, ctx) = (st.switch.len().max(1), beside(st, ctx));
     let (cols, w) = grid(n, ctx);
     let row = |cols: usize, w: f32| cols as f32 * (w + GAP) - GAP + 2.0 * PAD;
     // The line below stays readable, however few windows there are
@@ -102,7 +109,10 @@ struct Face<'a> {
     minimized: bool,
     /// its button is pointed at
     hot: bool,
+    /// a click would hit it, although pointing at it does not choose it
+    pointed: bool,
     dark: bool,
+    contrast: bool,
 }
 
 impl Face<'_> {
@@ -110,26 +120,27 @@ impl Face<'_> {
         let hwnd = st.switch.get(i)?;
         let w = st.wins.iter().find(|w| w.hwnd == *hwnd)?;
         let id = st.owner.get(hwnd).map_or("", |o| o.as_str());
-        let app = st.app_name(id);
-        Some(Face { number: i + 1, title: &w.title, app, id, minimized: w.minimized, hot: st.hot == Some(*hwnd), dark: st.pal.dark })
+        let (app, pointed) = (st.app_name(id), st.cfg.switcher.by_click && st.pointed == Some(*hwnd));
+        Some(Face { number: i + 1, title: &w.title, app, id, minimized: w.minimized, hot: st.hot == Some(*hwnd), pointed, dark: st.pal.dark, contrast: st.pal.edge.is_some() })
     }
     /// Another one whenever the card looks different
     fn mark(&self, st: &State) -> u64 {
         let mut h = DefaultHasher::new();
         self.hash(&mut h);
-        st.icon(self.id).map(|b| Rc::as_ptr(&b) as usize).hash(&mut h);
+        st.app_icon(self.id).map(|b| Rc::as_ptr(&b) as usize).hash(&mut h);
         h.finish()
     }
 }
 
 /// Paint what card `i` has besides the live picture, which some windows do not have. `k`: how bright
-pub fn face(p: &Painter, st: &State, i: usize, pictured: bool, k: f32) {
+pub fn face(p: &mut Painter, st: &State, i: usize, pictured: bool, k: f32) {
     let Some(f) = Face::of(st, i) else { return };
-    let (a, mut c) = (p.area(), st.pal);
+    p.mirror(st.rtl);
+    let (p, a, mut c) = (&*p, p.area(), st.pal);
     for col in [&mut c.text, &mut c.dim, &mut c.track] {
         col.a *= k;
     }
-    let icon = |r: Rect| match st.icon(f.id) {
+    let icon = |r: Rect| match st.app_icon(f.id) {
         Some(b) => p.image_fit(&b, r, k),
         None => letter(p, &c, &f.app, r),
     };
@@ -137,6 +148,13 @@ pub fn face(p: &Painter, st: &State, i: usize, pictured: bool, k: f32) {
     if !pictured {
         let s = (shot.h * 0.4).min(60.0);
         icon(shot.center(s, s));
+    }
+    if f.pointed {
+        // The light that is under everything else would be behind the picture
+        match c.edge {
+            Some(e) => p.stroke(a, ROUND, 1.0, e),
+            None => p.fill(a, ROUND, c.glow),
+        }
     }
     // On a picture of any colour, so not in those of the theme
     if f.number < 10 {
@@ -159,8 +177,8 @@ pub fn face(p: &Painter, st: &State, i: usize, pictured: bool, k: f32) {
 
 /// What has been typed, and which keys there are
 fn line(ui: &Ui, r: Rect) {
-    let (sh, c, typed) = (ui.p.shared(), ui.c, ui.st.draft(Field::Filter));
-    let (s, weight, tone) = if typed.is_empty() { (tr("Type to find a window"), 400, c.faint) } else { (typed, 600, c.text) };
+    let (sh, c, typed) = (ui.p.shared(), ui.c, ui.st.query(Field::Filter));
+    let (s, weight, tone) = if typed.is_empty() { (tr("Type to find a window"), 400, c.faint) } else { (&*typed, 600, c.text) };
     let row = |x: f32, w: f32| rect(x, r.y + 9.5, w, 20.0);
     ui.p.icon(g::SEARCH, row(r.x + 23.5, 20.0), 13.0, tone);
     let (from, to) = (r.x + TEXT, r.right() - END);
@@ -171,7 +189,7 @@ fn line(ui: &Ui, r: Rect) {
     for (key, s) in keys().into_iter().filter(|_| both) {
         let w = width(sh, (key, s));
         if key {
-            ui.p.fill(row(x, w).inset(0.0, 0.5), 6.0, c.well);
+            ui.plate(row(x, w).inset(0.0, 0.5), 6.0, c.well);
             ui.center(s, row(x, w), 12.0, 600, c.dim);
         } else {
             ui.text(s, row(x, w + 1.0), 12.5, 400, c.faint);
@@ -186,9 +204,9 @@ pub fn draw(ui: &mut Ui) {
     line(ui, a.cut_bottom(LINE));
     let n = st.switch.len();
     if n == 0 {
-        return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+        return ui.empty(a, g::WINDOW, tr("No windows"), if st.query(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
-    let (cols, w) = grid(n, ui.ctx);
+    let (cols, w) = grid(n, beside(st, ui.ctx));
     let mut hand = Hand { round: ROUND - INSET, ..Default::default() };
     for (i, hwnd) in st.switch.iter().enumerate() {
         let (x, y) = cell(i, n, cols);
@@ -223,6 +241,7 @@ pub fn draw(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_core::config::Edge;
     use smooth_platform::wins::Win;
 
     fn state(n: isize) -> State {
@@ -238,24 +257,32 @@ mod tests {
         Ctx { apps: 0, monitor: 0, w, h }
     }
     fn drawn(st: &State, ctx: Ctx) -> Out {
-        let (_queue, gfx) = super::super::paper();
-        let (w, h) = size(st, &gfx.shared, ctx);
-        let mut out = Out::default();
-        gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
-            p.inner(rect(0.0, 0.0, w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
-                draw(&mut ui);
-                out = ui.out;
-            })
-        })
-        .unwrap();
-        out
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        crate::ui::tests::Easel::new().draw(st, ctx, size(st, &sh, ctx), draw)
     }
 
     #[test]
     fn minimized_windows_have_a_picture_too() {
         let out = drawn(&state(2), screen(1920.0, 1080.0));
         assert_eq!(out.hand.unwrap().cards.iter().map(|c| c.win).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn the_window_under_the_pointer_can_be_closed() {
+        let mut st = state(2);
+        st.pointed = Some(1);
+        let is = drawn(&st, screen(1920.0, 1080.0)).spots.into_iter().map(|s| s.act).collect::<Vec<_>>();
+        assert!(matches!(is[..], [Act::Window(1), Act::Window(2), Act::CloseWindow(1), Act::CloseWindow(2)]), "the windows keep their places");
+    }
+    #[test]
+    fn a_chosen_icon_is_shown_here_too() {
+        let mut st = state(2);
+        st.cfg.bar.icons.insert("a".into(), r"C:\a.png".into());
+        st.owner.extend([(1, "a".into()), (2, "b".into())]);
+        drawn(&st, screen(1920.0, 1080.0));
+        let mut asked: Vec<String> = st.wanted.borrow_mut().drain().collect();
+        asked.sort();
+        assert_eq!(asked, [r"C:\a.png", "a", "b"], "its own one as well, until the chosen one is there");
     }
 
     #[test]
@@ -278,6 +305,19 @@ mod tests {
                 assert!(s.0 <= w * 0.941 && s.1 <= h * 0.801, "{n} on {w}x{h}: {s:?}");
                 // Number and button are still next to each other
                 assert!(card > 80.0 && cols <= n, "{n} on {w}x{h}: {cols} of {card}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_cards_leave_the_bar_its_place_on_every_edge() {
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0)] {
+            for (edge, n) in Edge::ALL.iter().flat_map(|e| [(*e, 2), (*e, 30)]) {
+                let (ctx, mut st) = (screen(w, h), state(n));
+                st.cfg.bar.edge = edge;
+                let r = crate::layout::hanging(&st, ctx, size(&st, &sh, ctx), true);
+                assert!(edge.seat((w, h), r).off > strip(&st) && r.x > 0.0 && r.right() < w && r.y > 0.0 && r.bottom() < h, "{edge:?} {n} on {w}x{h}: {r:?}");
             }
         }
     }
@@ -320,7 +360,12 @@ mod tests {
         assert_eq!(first, mark(&st), "that is the other one");
         st.hot = Some(2);
         assert_ne!(first, mark(&st));
-        st.hot = None;
+        (st.hot, st.pointed) = (None, Some(2));
+        assert_eq!(first, mark(&st), "it is the chosen one then");
+        st.cfg.switcher.by_click = true;
+        assert_ne!(first, mark(&st), "a click would hit it");
+        st.pointed = Some(1);
+        assert_eq!(first, mark(&st));
         st.wins[1].title.push('!');
         assert_ne!(first, mark(&st));
     }

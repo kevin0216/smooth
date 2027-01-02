@@ -1,16 +1,23 @@
-//! QR codes: a text in dark and light dots for the camera of a phone, as in ISO/IEC 18004. Only bytes, and only the nine
-//! smallest sizes, which have room for 230 of them
+//! QR codes: a text in dark and light dots for the camera of a phone, as in ISO/IEC 18004. Only bytes, and only the
+//! twenty smallest sizes, which have room for 858 of them
 
 /// the bytes in a code of each size, with those that guard the others
-const ROOM: [usize; 9] = [26, 44, 70, 100, 134, 172, 196, 242, 292];
+const ROOM: [usize; 20] = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532, 581, 655, 733, 815, 901, 991, 1085];
 /// how well a code is guarded, from little to much: the number for it, and for each size how many bytes guard a block and how many
 /// blocks there are
-const LEVELS: [(usize, [(usize, usize); 9]); 4] = [
-    (1, [(7, 1), (10, 1), (15, 1), (20, 1), (26, 1), (18, 2), (20, 2), (24, 2), (30, 2)]),
-    (0, [(10, 1), (16, 1), (26, 1), (18, 2), (24, 2), (16, 4), (18, 4), (22, 4), (22, 5)]),
-    (3, [(13, 1), (22, 1), (18, 2), (26, 2), (18, 4), (24, 4), (18, 6), (22, 6), (20, 8)]),
-    (2, [(17, 1), (28, 1), (22, 2), (16, 4), (22, 4), (28, 4), (26, 5), (26, 6), (24, 8)]),
+#[rustfmt::skip]
+const LEVELS: [(usize, [(usize, usize); 20]); 4] = [
+    (1, [(7, 1), (10, 1), (15, 1), (20, 1), (26, 1), (18, 2), (20, 2), (24, 2), (30, 2), (18, 4),
+         (20, 4), (24, 4), (26, 4), (30, 4), (22, 6), (24, 6), (28, 6), (30, 6), (28, 7), (28, 8)]),
+    (0, [(10, 1), (16, 1), (26, 1), (18, 2), (24, 2), (16, 4), (18, 4), (22, 4), (22, 5), (26, 5),
+         (30, 5), (22, 8), (22, 9), (24, 9), (24, 10), (28, 10), (28, 11), (26, 13), (26, 14), (26, 16)]),
+    (3, [(13, 1), (22, 1), (18, 2), (26, 2), (18, 4), (24, 4), (18, 6), (22, 6), (20, 8), (24, 8),
+         (28, 8), (26, 10), (24, 12), (20, 16), (30, 12), (24, 17), (28, 16), (28, 18), (26, 21), (30, 20)]),
+    (2, [(17, 1), (28, 1), (22, 2), (16, 4), (22, 4), (28, 4), (26, 5), (26, 6), (24, 8), (28, 8),
+         (24, 11), (28, 11), (22, 16), (24, 16), (24, 18), (30, 16), (28, 19), (28, 21), (26, 25), (28, 25)]),
 ];
+/// from this size on it takes two bytes to say how long the text is
+const LONG: usize = 10;
 
 /// the text can be read from it, so it has no `Debug`: there may be a password in it
 #[derive(PartialEq)]
@@ -23,10 +30,10 @@ pub struct Code {
 impl Code {
     /// the smallest one with this text (None: it is too long)
     pub fn new(text: &str) -> Option<Code> {
-        // Two more say what follows, how long it is and where it ends
+        // A few more say what follows, how long it is and where it ends
         let fits = |version: usize, level: usize| {
             let (guards, blocks) = LEVELS[level].1[version - 1];
-            text.len() + 2 <= ROOM[version - 1] - guards * blocks
+            text.len() + if version < LONG { 2 } else { 3 } <= ROOM[version - 1] - guards * blocks
         };
         let version = (1..=ROOM.len()).find(|v| fits(*v, 0))?;
         // Room that is left makes it safer
@@ -108,7 +115,8 @@ fn bytes(text: &str, version: usize, level: usize) -> Vec<u8> {
     let (guards, blocks) = LEVELS[level].1[version - 1];
     let room = ROOM[version - 1];
     // The sign for bytes, how many there are, the bytes and the sign for the end: all of it comes in halves of a byte
-    let halves: Vec<u8> = [4].into_iter().chain([text.len() as u8].into_iter().chain(text.bytes()).flat_map(|b| [b >> 4, b & 15])).chain([0]).collect();
+    let many = &(text.len() as u16).to_be_bytes()[(version < LONG) as usize..];
+    let halves: Vec<u8> = [4].into_iter().chain(many.iter().copied().chain(text.bytes()).flat_map(|b| [b >> 4, b & 15])).chain([0]).collect();
     let mut data: Vec<u8> = halves.as_chunks().0.iter().map(|[a, b]| a << 4 | b).collect();
     data.extend([0xec, 0x11].into_iter().cycle().take(room - guards * blocks - data.len()));
     // The last blocks are one byte longer if it does not come out even
@@ -164,12 +172,15 @@ fn fixed(version: usize, form: usize, x: usize, y: usize) -> Option<bool> {
     if let Some(r) = [(3, 3), (size - 4, 3), (3, size - 4)].iter().map(|m| ring(m.0, m.1)).find(|r| *r < 5) {
         return Some(r != 2 && r != 4);
     }
-    // Smaller marks tell how it is bent
-    let (middle, far) = (version * 2 + 8, size - 7);
-    let marks = [(far, far), (middle, 6), (6, middle), (middle, middle), (middle, far), (far, middle)];
-    let used = [0, 1, 6][(version > 1) as usize + (version > 6) as usize];
-    if let Some(r) = marks[..used].iter().map(|m| ring(m.0, m.1)).find(|r| *r < 3) {
-        return Some(r != 1);
+    // Smaller marks tell how it is bent. They stand in rows with the same way between them, only the first one is always at 6.
+    // The three corners have no room for one
+    let (far, gaps) = (size - 7, version / 7 + 1);
+    let step = (version * 8 + gaps * 3 + 8) / (gaps * 4) * 2;
+    let near = |a: usize| (0..=gaps).map(|i| if i == 0 { 6 } else { far - (gaps - i) * step }).find(|m| m.abs_diff(a) < 3);
+    if let (Some(a), Some(b)) = (near(x), near(y)) {
+        if version > 1 && ![(6, 6), (6, far), (far, 6)].contains(&(a, b)) {
+            return Some(ring(a, b) != 1);
+        }
     }
     // Two lines with every other dot tell how large the dots are
     if x == 6 || y == 6 {
@@ -215,7 +226,35 @@ mod tests {
     use super::*;
 
     /// how many bytes fit by the table of the standard, for each level and size
-    const FIT: [[usize; 9]; 4] = [[17, 32, 53, 78, 106, 134, 154, 192, 230], [14, 26, 42, 62, 84, 106, 122, 152, 180], [11, 20, 32, 46, 60, 74, 86, 108, 130], [7, 14, 24, 34, 44, 58, 64, 84, 98]];
+    const FIT: [[usize; 20]; 4] = [
+        [17, 32, 53, 78, 106, 134, 154, 192, 230, 271, 321, 367, 425, 458, 520, 586, 644, 718, 792, 858],
+        [14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624, 666],
+        [11, 20, 32, 46, 60, 74, 86, 108, 130, 151, 177, 203, 241, 258, 292, 322, 364, 394, 442, 482],
+        [7, 14, 24, 34, 44, 58, 64, 84, 98, 119, 137, 155, 177, 194, 220, 250, 280, 310, 338, 382],
+    ];
+    /// where the small marks are, by the same table
+    const MARKS: [&[usize]; 20] = [
+        &[],
+        &[6, 18],
+        &[6, 22],
+        &[6, 26],
+        &[6, 30],
+        &[6, 34],
+        &[6, 22, 38],
+        &[6, 24, 42],
+        &[6, 26, 46],
+        &[6, 28, 50],
+        &[6, 30, 54],
+        &[6, 32, 58],
+        &[6, 34, 62],
+        &[6, 26, 46, 66],
+        &[6, 26, 48, 70],
+        &[6, 26, 50, 74],
+        &[6, 30, 54, 78],
+        &[6, 30, 56, 82],
+        &[6, 30, 58, 86],
+        &[6, 34, 62, 90],
+    ];
 
     /// reads the text and the level from the dots as a phone does, only that nothing may be wrong with them. It knows the places
     /// of everything from the drawings in the standard, not from the code above
@@ -235,7 +274,7 @@ mod tests {
             assert!(whole(size, 0b1111100100101));
         }
 
-        let marks: &[usize] = [&[][..], &[6, 18], &[6, 22], &[6, 26], &[6, 30], &[6, 34], &[6, 22, 38], &[6, 24, 42], &[6, 26, 46]][version - 1];
+        let marks = MARKS[version - 1];
         let corner = |x: usize, y: usize| x < 9 && (y < 9 || y >= n - 8) || x >= n - 8 && y < 9;
         let mark = |x: usize, y: usize| marks.iter().any(|a| marks.iter().any(|b| !corner(*a, *b) && x.abs_diff(*a) < 3 && y.abs_diff(*b) < 3));
         let size = |x: usize, y: usize| version > 6 && (x < 6 && y >= n - 11 || y < 6 && x >= n - 11);
@@ -256,7 +295,7 @@ mod tests {
         }
 
         let all: Vec<u8> = bits.as_chunks::<8>().0.iter().map(|b| b.iter().fold(0, |v, b| (v << 1) | *b as u8)).collect();
-        assert_eq!((all.len(), bits.len() % 8), (ROOM[version - 1], if (2..7).contains(&version) { 7 } else { 0 }));
+        assert_eq!((all.len(), bits.len() % 8), (ROOM[version - 1], [0, 7, 0, 3][(version > 1) as usize + (version > 6) as usize + (version > 13) as usize]));
         let (guards, blocks) = LEVELS[level].1[version - 1];
         let mut parts = vec![vec![]; blocks];
         let (even, texts) = ((all.len() / blocks - guards) * blocks, all.len() - guards * blocks);
@@ -264,7 +303,7 @@ mod tests {
             let block = match i {
                 _ if i < even => i % blocks,
                 // Only the last ones have one more
-                _ if i < texts => blocks - texts + i,
+                _ if i < texts => i + blocks - texts,
                 _ => (i - texts) % blocks,
             };
             parts[block].push(*b);
@@ -280,12 +319,13 @@ mod tests {
         let halves: Vec<u8> = parts.concat().iter().flat_map(|b| [b >> 4, b & 15]).collect();
         assert_eq!(halves[0], 4, "bytes come next");
         let text: Vec<u8> = halves[1..].as_chunks().0.iter().map(|[a, b]| a << 4 | b).collect();
-        (String::from_utf8(text[1..=text[0] as usize].into()).unwrap(), level)
+        let (long, text) = if version < LONG { (text[0] as usize, &text[1..]) } else { (text[0] as usize * 256 + text[1] as usize, &text[2..]) };
+        (String::from_utf8(text[..long].into()).unwrap(), level)
     }
 
     #[test]
     fn a_text_is_the_same_when_it_is_read() {
-        for n in FIT.into_iter().flatten().flat_map(|n| [n, n + 1]).filter(|n| *n <= 230) {
+        for n in FIT.into_iter().flatten().flat_map(|n| [n, n + 1]).filter(|n| *n <= 858) {
             let text: String = ('!'..='~').cycle().skip(n % 90).take(n).collect();
             let c = Code::new(&text).unwrap();
             let size = FIT[0].iter().position(|most| n <= *most).unwrap();
@@ -293,7 +333,7 @@ mod tests {
             assert_eq!((c.size, read(&c)), (21 + size * 4, (text, level)), "as small as can be, and then as safe as can be");
         }
         assert_eq!(read(&Code::new("Bücher im Café, 電波").unwrap()).0, "Bücher im Café, 電波");
-        assert!(Code::new(&"x".repeat(231)).is_none());
+        assert!(Code::new(&"x".repeat(859)).is_none());
     }
 
     #[test]

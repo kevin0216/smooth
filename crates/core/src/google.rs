@@ -1,6 +1,6 @@
 //! The calendar of a Google account: what has to be asked for, and what the answers mean.
 use crate::date::{moment, Date, DAY};
-use crate::ics::{Event, PLACE, TITLE};
+use crate::ics::{meeting, Event, PLACE, TITLE};
 use crate::search::encode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,7 +16,7 @@ const EVENTS: &str = "https://www.googleapis.com/calendar/v3/calendars";
 /// to read calendars, not to change them
 const SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly";
 /// all that is read of an event
-const FIELDS: &str = "nextPageToken,items(status,summary,location,start,end,eventType,attendees(self,responseStatus))";
+const FIELDS: &str = "nextPageToken,items(status,summary,location,start,end,eventType,attendees(self,responseStatus),conferenceData(entryPoints(uri)))";
 
 /// What a program shows Google to be let in. Everybody has one of their own: a common one would have to be approved by Google
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -186,7 +186,9 @@ fn event(e: &Value, to_local: &dyn Fn(i64) -> i64) -> Option<Event> {
     };
     let (start, all_day) = at("start")?;
     let end = at("end").map_or(start, |e| e.0).max(start);
-    Some(Event { title: text("summary", TITLE), place: text("location", PLACE), start, end, all_day })
+    let calls = e["conferenceData"]["entryPoints"].as_array().into_iter().flatten().filter_map(|p| p["uri"].as_str());
+    let link = e["location"].as_str().into_iter().chain(calls).find_map(meeting).map(String::from);
+    Some(Event { title: text("summary", TITLE), place: text("location", PLACE), start, end, all_day, link })
 }
 
 #[cfg(test)]
@@ -288,10 +290,23 @@ mod tests {
             {"start": {"dateTime": "2026-12-28T05:00:00Z"}, "end": {}}]});
         // An hour ahead of UTC
         let all = events(&v, &|t| t + 3600);
-        let event = |title: &str, place: &str, start, end, all_day| Event { title: title.into(), place: place.into(), start, end, all_day };
+        let event = |title: &str, place: &str, start, end, all_day| Event { title: title.into(), place: place.into(), start, end, all_day, link: None };
         assert_eq!(all[0], event("Design review", "Small room", d.at(3 * 60), d.at(4 * 60 + 30), false));
         assert_eq!(all[1], event("Trip", "", d.at(0), d.add(3).at(0), true));
         assert_eq!(all[2], event("", "", d.at(6 * 60), d.at(6 * 60), false), "a time that is taken, and nothing else is known");
+    }
+    #[test]
+    fn a_video_call_is_one_click_away() {
+        let link = |more: Value| {
+            let mut e = json!({"summary": "x", "start": {"date": "2026-12-28"}});
+            more.as_object().unwrap().iter().for_each(|(k, v)| e[k] = v.clone());
+            events(&json!({"items": [e]}), &|t| t)[0].link.clone()
+        };
+        let calls = json!({"entryPoints": [{"uri": "tel:+48-12-345-67-89"}, {"uri": "https://meet.google.com/abc-defg-hij"}]});
+        assert_eq!(link(json!({"conferenceData": calls})).as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+        let both = json!({"location": "Room 5, https://us02web.zoom.us/j/123", "conferenceData": calls});
+        assert_eq!(link(both).as_deref(), Some("https://us02web.zoom.us/j/123"), "what somebody has written there comes first");
+        assert_eq!((link(json!({"location": "https://example.com/map"})), link(json!({}))), (None, None));
     }
     #[test]
     fn leaves_out_what_does_not_take_place() {

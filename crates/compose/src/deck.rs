@@ -248,9 +248,9 @@ fn paint(t: &Tree, gfx: &Gfx, (w, h): (f32, f32), scale: f32, draw: impl FnOnce(
     unsafe {
         let s = t.dev.CreateSurface(w.max(1.0) as u32, h.max(1.0) as u32, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
         let mut at = POINT::default();
-        let dc: ID2D1DeviceContext = s.BeginDraw(None, &mut at)?;
+        let dc: ID2D1DeviceContext = gfx.note(s.BeginDraw(None, &mut at))?;
         gfx.draw(&dc, at, scale, (w / scale, h / scale), draw);
-        s.EndDraw()?;
+        gfx.note(s.EndDraw())?;
         Ok(s)
     }
 }

@@ -108,7 +108,7 @@ fn like(pattern: &[char], name: &[char]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{known, set_language, tests::alone};
+    use crate::i18n::{alone, known, set_language};
     use Tool::*;
 
     #[test]

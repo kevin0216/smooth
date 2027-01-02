@@ -1,7 +1,7 @@
 //! The island of GitHub: the account other programs have signed in with on this computer, and what Git does in the repositories
 //! here. The token is read whenever it is needed and forgotten at once. Nobody but GitHub gets to see it, and it is only used to ask.
 use crate::app::{App, Tick};
-use crate::jobs::{Link, Msg};
+use crate::jobs::{Link, Msg, GITHUB};
 use crate::state::{Subject, To, What};
 use crate::views::topic;
 use smooth_core::config::Island;
@@ -66,14 +66,14 @@ fn signed_in(ask: impl Fn(&str) -> Result<Answer>) -> Option<Result<Answer>> {
     None
 }
 fn look(link: &Link, user: String, account: bool) {
-    let link = link.clone();
+    let (link, turn) = (link.clone(), GITHUB.next());
     thread("github", move || {
         let (url, question) = Overview::question();
         let answer = if account { signed_in(|t| web::converse(&url, Some(t), Some(("application/json", &question)), None)) } else { None };
         if let Some(o) = answer.as_ref().and_then(|a| a.as_ref().ok()).and_then(|a| Overview::read(&a.text)) {
-            return link.send(Msg::Github(Found::Account(o)));
+            return link.send(Msg::Github(turn, Found::Account(o)));
         }
-        link.send(Msg::Github(if !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        let found = if !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             match web::get(&format!("https://github.com/users/{user}/contributions")) {
                 Ok(t) => Found::Public(feeds::contributions(&t)),
                 Err(e) if web::missing(&e) => Found::Public(vec![]),
@@ -83,7 +83,8 @@ fn look(link: &Link, user: String, account: bool) {
             Found::Nobody
         } else {
             Found::Silence
-        }));
+        };
+        link.send(Msg::Github(turn, found));
     });
 }
 fn news(link: &Link, since: Option<String>) {
@@ -109,7 +110,7 @@ impl App {
         }
     }
     fn has_github(&self) -> bool {
-        self.st.cfg.bar.order.contains(&Island::Github)
+        self.st.cfg.bar.zone(Island::Github).is_some()
     }
     /// somebody has chosen another account, or whether there is one
     pub fn another_github(&mut self) {

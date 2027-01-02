@@ -11,6 +11,8 @@ use windows::Networking::NetworkOperators::{
     TetheringWiFiBand,
 };
 
+pub const PAGE: &str = "ms-settings:network-mobilehotspot";
+
 type Done = std::result::Result<(), Obstacle>;
 
 #[derive(Clone, Debug)]

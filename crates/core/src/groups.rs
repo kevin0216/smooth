@@ -13,6 +13,11 @@ pub struct Group {
     pub entries: Vec<Entry>,
 }
 
+/// The shell can include the shortcut extension in the display name.
+pub fn shortcut_name(name: &str) -> &str {
+    name.rsplit_once('.').filter(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("lnk")).map_or(name, |(stem, _)| stem)
+}
+
 /// apps (id, name and folder) that are sorted by such a key, each under the heading of its name
 pub fn grouped<K: Ord>(apps: &[(&str, &str, &str)], key: impl Fn(&str) -> K, heading: impl Fn(&str) -> String) -> Vec<Group> {
     let mut folders = BTreeMap::<&str, Vec<String>>::new();
@@ -49,6 +54,12 @@ mod tests {
         grouped(&apps, str::to_lowercase, first).iter().map(|g| format!("{}: {}", g.heading, g.entries.iter().map(entry).collect::<Vec<_>>().join(", "))).collect()
     }
 
+    #[test]
+    fn only_the_last_shortcut_suffix_is_hidden() {
+        for (name, shown) in [("foobar2000.lnk", "foobar2000"), ("程式.2.LNK", "程式.2"), ("A.lnk.bak", "A.lnk.bak"), (".lnk", ".lnk"), ("Notepad", "Notepad")] {
+            assert_eq!(shortcut_name(name), shown);
+        }
+    }
     #[test]
     fn apps_stand_under_their_letters() {
         assert_eq!(list(&[("3D Viewer", ""), ("7zip", ""), ("Calculator", ""), ("camera", ""), ("Mail", "")]), ["#: 3D Viewer, 7zip", "C: Calculator, camera", "M: Mail"]);
