@@ -1385,6 +1385,11 @@ impl Page {
     pub fn unfolds(&self, from: &str) -> Option<Place> {
         self.order().into_iter().find(|p| self.spot(*p).is_some_and(|s| matches!(&s.act, Act::Unfold(f) if f == from)))
     }
+    /// where what has this name has gone, if it is not at `p` any more
+    pub fn named(&self, name: &str, p: Place) -> Option<Place> {
+        let same = |p: &Place| self.spot(*p).is_some_and(|s| s.label == name);
+        Some(p).filter(same).or_else(|| self.order().into_iter().find(same))
+    }
     /// Where a spot is on the page, scrolling included.
     pub fn place(&self, p: Place) -> Option<Rect> {
         let r = self.spot(p)?.r;
@@ -2035,6 +2040,27 @@ mod tests {
             s.tick(Instant::now() + Duration::from_secs(2));
             assert_eq!((on_the_way(&s), light(&s)), ((false, false), lit(&s, other).filter(|_| open == &mail)));
         }
+    }
+
+    #[test]
+    fn a_network_is_found_again_when_its_row_moves() {
+        let (_queue, gfx) = views::paper();
+        let (mut st, lens, glass) = (crate::ui::tests::state(), Lens::new(&gfx).unwrap(), Glass::new(&gfx, (1920.0, 1080.0)).unwrap());
+        let (w, mut page) = (What::Quick(Quick::Wifi), None);
+        let mut find = |st: &State, name: &str, was| {
+            let cx = cx(&gfx, st, &lens);
+            let (wide, high) = views::size(st, &gfx.shared, cx.ctx, &w);
+            let page = page.get_or_insert_with(|| Page::new(&cx, &glass).unwrap());
+            page.paint(&cx, &glass, &w, rect(0.0, 0.0, wide, high), false).unwrap();
+            page.named(name, Place::Body(was))
+        };
+        let net = |ssid: &str, connected| smooth_platform::net::Wifi { ssid: ssid.into(), connected, ..Default::default() };
+        (st.net.wifi, st.net.networks) = (Some(true), vec![net("Home", true), net("Office", false)]);
+        assert_eq!(find(&st, "Office", 1), Some(Place::Body(1)));
+        st.net.networks = vec![net("Office", true), net("Home", false)];
+        assert_eq!(find(&st, "Office", 1), Some(Place::Body(0)), "the one in use comes first");
+        st.net.networks.remove(0);
+        assert_eq!(find(&st, "Office", 0), None);
     }
 
     #[test]

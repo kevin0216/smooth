@@ -1853,10 +1853,7 @@ impl App {
         let swapped: Vec<(isize, Slot)> = self.screens.iter_mut().flat_map(|s| s.swapped().into_iter().map(move |slot| (s.input, slot))).collect();
         if let Some((w, slot, p)) = self.focus.filter(|f| swapped.contains(&(f.0, f.1))) {
             // The tab that was pressed is still there, and the keyboard goes on from it.
-            let there = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| {
-                let same = |p: &Place| s.page.spot(*p).is_some_and(|x| x.label == self.focus_name);
-                Some(p).filter(same).or_else(|| s.page.order().into_iter().find(same))
-            });
+            let there = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| s.page.named(&self.focus_name, p));
             self.show_focus(there.map(|p| (w, slot, p)));
         }
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
@@ -1900,6 +1897,9 @@ impl App {
             }
         } else if let Some((w, slot, p)) = self.focus {
             let at = self.index(w).map(|n| &self.screens[n]);
+            // A network moves up once it is in use. The keyboard goes along
+            let moving = matches!(self.panel(), Some(What::Quick(Quick::Wifi)));
+            let p = at.filter(|_| moving).and_then(|s| s.surface(slot)?.page.named(&self.focus_name, p)).unwrap_or(p);
             let there = at.is_some_and(|s| s.spot(slot, p).is_some());
             // Shown again it would also be brought into view again, away from where the wheel has scrolled to
             if !at.is_some_and(|s| s.surface(slot).is_some_and(|f| f.page.focused(s.scale, p))) {
